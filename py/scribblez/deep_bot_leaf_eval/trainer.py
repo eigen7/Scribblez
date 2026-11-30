@@ -2,10 +2,12 @@
 (position_eval/trainer.py describes it) for the leaf eval model.
 
 Per generation it waits for self-play to complete the cursor generation,
-trains one epoch over the window, fits a win table from the window, evaluates
-the model and both win tables (the fitted one and Macondo's) on the held-out
-games, checkpoints, and delivers the table, the checkpoint, the cursor and
-last the record. onnx_export.py exports a checkpoint for the engine's
+trains one epoch over the window (`belief_fraction` of the rows in belief
+mode), fits a win table from the window, evaluates the model and both win
+tables (the fitted one and Macondo's) on the held-out games, reads the model's
+belief mode against the true leave and DeepBot's draws there (belief_read.py),
+checkpoints, and delivers the table, the checkpoint, the cursor and last the
+record. onnx_export.py exports a checkpoint for the engine's
 TensorRT loader (nn::LeafEvalSpec).
 
 Before training on a generation it writes the .forgone and .belief sidecars
@@ -140,11 +142,14 @@ def _checkpoint_and_eval(unit, recorder, paths, params, state, gen, result, elap
     record = _record(state, gen, result, elapsed, unit.optim_arm)
     table = fit_win_table(paths, params, gen, window, ctx["tag"])
     record.update(unit.evaluate(ctx["holdout"].dir, ctx["cpu"], table))
+    record.update(unit.belief_read(list(ctx["holdout"].slogs)))
     timed_print(
         f"[gen {gen}] rows={state.rows_trained} loss={record['loss']:.4f} "
         f"logloss model={record['eval_model_logloss']:.4f} "
         f"wintable={record['eval_wintable_logloss']:.4f} "
-        f"macondo={record['eval_wintable_macondo_logloss']:.4f}"
+        f"macondo={record['eval_wintable_macondo_logloss']:.4f} "
+        f"belief read: belief={record['eval_belief_read_belief']:.4f} "
+        f"drawn={record['eval_belief_read_drawn']:.4f} known={record['eval_belief_read_known']:.4f}"
     )
     export_generation(paths, gen, unit, ctx["tag"])
     checkpoint.save(paths, unit.model, unit.optimizer, state, ctx["config"])

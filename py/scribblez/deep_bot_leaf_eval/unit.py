@@ -16,6 +16,7 @@ import torch
 
 from scribblez.activation_peak import ActivationPeak
 from scribblez.dataset import SlogDataset
+from scribblez.deep_bot_leaf_eval import belief_read
 from scribblez.deep_bot_leaf_eval.evaluation import evaluate
 from scribblez.deep_bot_leaf_eval.model import (
     LAYOUT,
@@ -115,7 +116,13 @@ class LeafEvalUnit:
         resume_training()."""
         params = self.params
         self._face_up_guard.check(window)
-        ds = SlogDataset(window, task=TASK, apply_symmetry=True, num_workers=cpu.dataloader_workers)
+        ds = SlogDataset(
+            window,
+            task=TASK,
+            apply_symmetry=True,
+            belief_fraction=params.belief_fraction,
+            num_workers=cpu.dataloader_workers,
+        )
         timed_print(
             f"generation {gen}: window {[d.name for d in window]} "
             f"({ds.num_games} games, {ds.num_samples} rows)"
@@ -160,6 +167,10 @@ class LeafEvalUnit:
                 self.model, batches, self.device, fitted_table, win_table.MACONDO_WIN_TABLE
             )
         return {**metrics, "activation_peak": peak.value()}
+
+    def belief_read(self, slogs: list[Path]) -> dict[str, float]:
+        """The held-out belief read (belief_read.py) on `slogs`."""
+        return belief_read.read(self.model, slogs, self.device)
 
     def export(self, path: Path, provenance: dict):
         """Export the model to `path` for the engine (GPU rollouts' leaf)."""

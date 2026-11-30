@@ -45,7 +45,9 @@ def rows_per_generation(params, kind: str) -> int:
 
 def unit_params(kind: str, seed_config: dict, params):
     """`kind`'s unit params: the seed's, with this tag's window, turns per
-    game, learning rate and rows-clocks."""
+    game, learning rate and rows-clocks. The leaf trains in known mode only:
+    DeepBot's games carry no .belief sidecars until it records the belief it
+    acted on (docs/plans/deep_bot_belief_leaf.md, phase 3)."""
     cls = PARAMS_CLASSES[kind]
     seed = cls(**{f.name: seed_config[f.name] for f in fields(cls) if f.name in seed_config})
     rows = rows_per_generation(params, kind)
@@ -57,6 +59,8 @@ def unit_params(kind: str, seed_config: dict, params):
         "max_rows": -1,
         "turns_per_game": getattr(params, f"{kind}_turns_per_game"),
     }
+    if kind == LEAF:
+        changes["belief_fraction"] = 0.0
     return replace(seed, **changes)
 
 
