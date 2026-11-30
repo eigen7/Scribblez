@@ -1,9 +1,9 @@
 """The DeepBot leaf eval task's rows through the FFI (engine
 training/leaf_eval_task.h): the DataLoader and decode_rows over .slog files
-written by the C++ test_slog_writer binary. The join planes are recomputed here
-from each row's own board and cross-check planes, and the per-square fates from
-the boards and score differentials of the game's later rows, and the
-end-of-game labels against the game's end."""
+written by the C++ test_slog_writer binary. The rows are in known mode, their
+belief slots empty. The per-square fates are recomputed from the boards and
+score differentials of the game's later rows, and the end-of-game labels
+against the game's end."""
 
 import subprocess
 from pathlib import Path
@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from scribblez import ffi
 from scribblez.dataset import SlogDataset
+from scribblez.deep_bot_leaf_eval.evaluation import refills_empty_bag
 from scribblez.selfplay import hasty_player_spec, run_games
 from scribblez.supply_registers import TILE_COUNTS
 
@@ -25,11 +26,13 @@ LETTERS = 26
 TILE_KINDS = 27
 BLANK_PLANE = 26
 CROSS_CHECK0 = 31
-JOIN0 = CROSS_CHECK0 + 2 * LETTERS
-SPATIAL_PLANES = JOIN0 + 12
-MY_LEAVE0, OPP_LEAVE0, POOL0 = 0, 27, 54
-SCORE_DIFF, MY_LEAVE_VALUE, OPP_LEAVE_VALUE, POOL_SIZE = 81, 82, 83, 84
-BAG0, BAG_BUCKETS = 85, 9  # the bag after both refills: 0 through 7, then 8 or more
+SPATIAL_PLANES = CROSS_CHECK0 + 2 * LETTERS
+# The per-tile blocks.
+MY_LEAVE0, OPP_LEAVE0, UNSEEN0, OPP_TILT0 = 0, 27, 54, 81
+# The globals.
+SCORE_DIFF, MY_LEAVE_VALUE, OPP_VALUE_MEAN, OPP_VALUE_SD = 108, 109, 110, 111
+OPP_TILT_A, OPP_TILT_B, OPP_LENGTH, BELIEF_MODE, POOL_SIZE = 112, 113, 114, 115, 116
+BAG0, BAG_BUCKETS = 117, 9  # the bag after both refills: 0 through 7, then 8 or more
 SCALARS = BAG0 + BAG_BUCKETS
 # Square fates (encoding/square_fates.h).
 FILLED, OWN_BINGO, OWN_OTHER, OPP_BINGO, OPP_OTHER, STAYS_EMPTY = -1, 0, 1, 2, 3, 4
@@ -38,9 +41,6 @@ UNLABELLED, I_GO_OUT, OPP_GOES_OUT, NOBODY_GOES_OUT = -1, 0, 1, 2
 # Label offsets after wld (3) and score_diff (1) and the two per-square maps.
 GOING_OUT_LABEL, END_POINTS_LABEL = 4 + 2 * N * N, 5 + 2 * N * N
 SCORE_DIFF_SCALE = 100.0
-TILE_VALUES = np.array(
-    [1, 3, 3, 2, 1, 4, 2, 4, 1, 8, 5, 1, 3, 1, 1, 3, 10, 1, 1, 1, 1, 4, 4, 8, 4, 10, 0]
-)
 
 
 def _write_slogs(out_dir: Path) -> list[Path]:
@@ -58,8 +58,8 @@ def slogs(tmp_path_factory) -> list[Path]:
 
 @pytest.fixture(scope="module")
 def batch(slogs) -> tuple[np.ndarray, np.ndarray, dict]:
-    """(spatial (B, planes, 15, 15), scalar (B, 94), targets), transposed rows
-    included."""
+    """(spatial (B, planes, 15, 15), scalar (B, SCALARS), targets), transposed
+    rows included."""
     ds = SlogDataset(slogs[0].parent, task=_TASK, apply_symmetry=True)
     b = next(ds.iter_batches(batch_size=256, seed=3))
     return b["input_spatial"].numpy(), b["input_scalar"].numpy(), b
@@ -69,29 +69,11 @@ def _occupied(spatial: np.ndarray) -> np.ndarray:
     return spatial[:, :LETTERS].sum(axis=1) > 0
 
 
-def _hook_squares(occupied: np.ndarray, axis: int) -> np.ndarray:
-    """Empty squares with a tile above or below (axis 0, a horizontal play) or
-    left or right (axis 1)."""
-    pad = np.pad(occupied, ((0, 0), (1, 1), (1, 1)))
-    if axis == 0:
-        neighbor = pad[:, :-2, 1:-1] | pad[:, 2:, 1:-1]
-    else:
-        neighbor = pad[:, 1:-1, :-2] | pad[:, 1:-1, 2:]
-    return neighbor & ~occupied
-
-
-def _expected_join(seat: np.ndarray, masks: np.ndarray, fractional: bool) -> np.ndarray:
-    """(B, 2, 15, 15) fit and face-value planes for one seat's (B, 27) counts
-    against (B, 26, 15, 15) cross-check masks, before the hook-square cut."""
-    fits = np.concatenate([masks, masks.any(axis=1, keepdims=True)], axis=1)  # blank last
-    fitting = fits * seat[:, :, None, None]
-    n = fitting.sum(axis=1)
-    if fractional:
-        fit = np.where(n > 0, n / np.maximum(seat.sum(axis=1), 1)[:, None, None], 0.0)
-    else:
-        fit = (n > 0).astype(np.float64)
-    values = np.where(fitting > 0, TILE_VALUES[None, :, None, None], 0)
-    return np.stack([fit, values.max(axis=1) / 10.0], axis=1)
+def _sizes(scalar: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per row, my leave's, the opponent's and the pool's tile counts."""
+    my = scalar[:, MY_LEAVE0:OPP_LEAVE0].sum(axis=1)
+    opp = scalar[:, OPP_LEAVE0:UNSEEN0].sum(axis=1)
+    return my, opp, scalar[:, UNSEEN0:OPP_TILT0].sum(axis=1) - opp
 
 
 def test_shapes_cover_the_row():
@@ -113,7 +95,7 @@ def test_shapes_cover_the_row():
     assert total == ffi.task_row_floats(_TASK)
 
 
-def test_board_leaves_and_pool_hold_every_tile_once(batch):
+def test_the_board_my_leave_and_the_unseen_tiles_hold_every_tile_once(batch):
     spatial, scalar, _ = batch
     blanks_on_board = spatial[:, BLANK_PLANE].sum(axis=(1, 2))
     blank_letters = (spatial[:, :LETTERS] * spatial[:, BLANK_PLANE : BLANK_PLANE + 1]).sum(
@@ -122,35 +104,23 @@ def test_board_leaves_and_pool_hold_every_tile_once(batch):
     board = np.concatenate(
         [spatial[:, :LETTERS].sum(axis=(2, 3)) - blank_letters, blanks_on_board[:, None]], axis=1
     )
-    seats = scalar[:, MY_LEAVE0:POOL0].reshape(-1, 2, TILE_KINDS).sum(axis=1)
-    pool = scalar[:, POOL0 : POOL0 + TILE_KINDS]
-    np.testing.assert_array_equal(board + seats + pool, np.tile(TILE_COUNTS, (len(scalar), 1)))
-    np.testing.assert_allclose(scalar[:, POOL_SIZE], pool.sum(axis=1) / 100.0, rtol=1e-6)
-    assert (scalar[:, MY_LEAVE0:OPP_LEAVE0].sum(axis=1) <= 7).all()
-    assert (scalar[:, OPP_LEAVE0:POOL0].sum(axis=1) <= 7).all()
+    mine = scalar[:, MY_LEAVE0:OPP_LEAVE0]
+    unseen = scalar[:, UNSEEN0:OPP_TILT0]
+    np.testing.assert_array_equal(board + mine + unseen, np.tile(TILE_COUNTS, (len(scalar), 1)))
+    # The opponent's leave is among the unseen tiles.
+    assert (scalar[:, OPP_LEAVE0:UNSEEN0] <= unseen).all()
+    my, opp, pool = _sizes(scalar)
+    np.testing.assert_allclose(scalar[:, POOL_SIZE], pool / 100.0, rtol=1e-6)
+    np.testing.assert_allclose(scalar[:, OPP_LENGTH], opp / 7.0, rtol=1e-6)
+    assert (my <= 7).all() and (opp <= 7).all()
 
 
-def test_join_planes_match_a_recomputation(batch):
-    spatial, scalar, _ = batch
-    occupied = _occupied(spatial)
-    seats = [
-        (scalar[:, MY_LEAVE0:OPP_LEAVE0], False),
-        (scalar[:, OPP_LEAVE0:POOL0], False),
-        (scalar[:, POOL0 : POOL0 + TILE_KINDS], True),
-    ]
-    for axis in range(2):
-        masks = spatial[:, CROSS_CHECK0 + axis * LETTERS : CROSS_CHECK0 + (axis + 1) * LETTERS] > 0
-        hooks = _hook_squares(occupied, axis)[:, None]
-        for s, (counts, fractional) in enumerate(seats):
-            plane0 = JOIN0 + (s * 2 + axis) * 2
-            expected = np.where(hooks, _expected_join(counts, masks, fractional), 0.0)
-            np.testing.assert_allclose(spatial[:, plane0 : plane0 + 2], expected, atol=1e-6)
-    # The batch exercises the planes: some hook squares fit and some do not.
-    leave_fit = spatial[:, JOIN0 : JOIN0 + 4 : 2]
-    assert leave_fit.max() == 1.0
-    assert (
-        leave_fit[np.broadcast_to(_hook_squares(occupied, 0)[:, None], leave_fit.shape)] == 0
-    ).any()
+def test_known_mode_leaves_the_belief_slots_empty(batch):
+    """The tilt, a, b, the value's SD and the mode flag are belief mode's."""
+    _, scalar, _ = batch
+    assert (scalar[:, OPP_TILT0:SCORE_DIFF] == 0).all()
+    for k in (OPP_VALUE_SD, OPP_TILT_A, OPP_TILT_B, BELIEF_MODE):
+        assert (scalar[:, k] == 0).all(), k
 
 
 def test_targets_are_the_movers_outcome(batch):
@@ -167,8 +137,9 @@ def test_first_turn_row_has_no_opponent_leave(slogs):
     in the pool, which is the leaf the model sees after a bingo too."""
     rows = ffi.decode_rows(slogs[0], np.array([0]), np.array([0]), post_move=True, task=_TASK)
     scalar = rows[0, SPATIAL_PLANES * N * N : SPATIAL_PLANES * N * N + SCALARS]
-    assert scalar[OPP_LEAVE0:POOL0].sum() == 0
-    assert scalar[OPP_LEAVE_VALUE] == 0
+    assert scalar[OPP_LEAVE0:UNSEEN0].sum() == 0
+    assert scalar[OPP_LENGTH] == 0
+    assert scalar[OPP_VALUE_MEAN] == 0
     assert scalar[MY_LEAVE0:OPP_LEAVE0].sum() > 0
 
 
@@ -202,7 +173,7 @@ def _expected_leave_values(counts: np.ndarray) -> np.ndarray:
 
 def test_leave_values_are_hastybots(batch):
     _, scalar, _ = batch
-    for offset, value_index in ((MY_LEAVE0, MY_LEAVE_VALUE), (OPP_LEAVE0, OPP_LEAVE_VALUE)):
+    for offset, value_index in ((MY_LEAVE0, MY_LEAVE_VALUE), (OPP_LEAVE0, OPP_VALUE_MEAN)):
         counts = scalar[:, offset : offset + TILE_KINDS].astype(np.int64)
         # An empty leave, or a whole rack kept by a pass, is not in the table.
         expected = _expected_leave_values(counts)
@@ -212,19 +183,27 @@ def test_leave_values_are_hastybots(batch):
 
 def test_format_layout_serves_the_offsets_these_tests_assume():
     layout = ffi.format_layout()["constants"][_TASK]
-    assert layout["format_version"] >= 1
-    assert (layout["join_plane0"], layout["join_planes"]) == (JOIN0, SPATIAL_PLANES - JOIN0)
-    offsets = ("my_leave0", "opp_leave0", "pool0", "score_diff", "my_leave_value")
-    assert tuple(layout[k] for k in offsets) == (
-        MY_LEAVE0,
-        OPP_LEAVE0,
-        POOL0,
-        SCORE_DIFF,
-        MY_LEAVE_VALUE,
-    )
-    assert (layout["opp_leave_value"], layout["pool_size"]) == (OPP_LEAVE_VALUE, POOL_SIZE)
-    assert (layout["bag_after_refills0"], layout["bag_buckets"]) == (BAG0, BAG_BUCKETS)
-    assert layout["scalar_floats"] == SCALARS
+    assert layout["format_version"] == 3
+    expected = {
+        "spatial_planes": SPATIAL_PLANES,
+        "my_leave0": MY_LEAVE0,
+        "opp_leave0": OPP_LEAVE0,
+        "unseen0": UNSEEN0,
+        "opp_tilt0": OPP_TILT0,
+        "score_diff": SCORE_DIFF,
+        "my_leave_value": MY_LEAVE_VALUE,
+        "opp_leave_value_mean": OPP_VALUE_MEAN,
+        "opp_leave_value_sd": OPP_VALUE_SD,
+        "opp_tilt_a": OPP_TILT_A,
+        "opp_tilt_b": OPP_TILT_B,
+        "opp_leave_length": OPP_LENGTH,
+        "belief_mode": BELIEF_MODE,
+        "pool_size": POOL_SIZE,
+        "bag_after_refills0": BAG0,
+        "bag_buckets": BAG_BUCKETS,
+        "scalar_floats": SCALARS,
+    }
+    assert {k: layout[k] for k in expected} == expected
 
 
 @pytest.fixture(scope="module")
@@ -243,9 +222,7 @@ def test_the_rows_reach_into_the_endgame(played_games):
     include leaves whose refills empty the bag, down to an empty pool."""
     ds = SlogDataset(played_games, task=_TASK, apply_symmetry=False, num_workers=1)
     scalar = np.concatenate([b["input_scalar"].numpy() for b in ds.iter_batches(256, seed=0)])
-    my = scalar[:, MY_LEAVE0:OPP_LEAVE0].sum(axis=1)
-    opp = scalar[:, OPP_LEAVE0:POOL0].sum(axis=1)
-    pool = scalar[:, POOL0 : POOL0 + TILE_KINDS].sum(axis=1)
+    my, opp, pool = _sizes(scalar)
     assert (pool > (7 - opp) + (7 - my)).any()
     assert (pool <= (7 - opp) + (7 - my)).any()
     assert (pool == 0).any()
@@ -257,14 +234,22 @@ def test_the_bag_bucket_is_what_both_refills_leave(played_games):
     (test_gpu_kernels.cpp covers every bucket.)"""
     ds = SlogDataset(played_games, task=_TASK, apply_symmetry=False, num_workers=1)
     scalar = np.concatenate([b["input_scalar"].numpy() for b in ds.iter_batches(256, seed=0)])
-    my = scalar[:, MY_LEAVE0:OPP_LEAVE0].sum(axis=1)
-    opp = scalar[:, OPP_LEAVE0:POOL0].sum(axis=1)
-    pool = scalar[:, POOL0 : POOL0 + TILE_KINDS].sum(axis=1)
+    my, opp, pool = _sizes(scalar)
     expected = np.clip(pool - (7 - my) - (7 - opp), 0, BAG_BUCKETS - 1).astype(int)
     one_hot = scalar[:, BAG0 : BAG0 + BAG_BUCKETS]
     np.testing.assert_array_equal(one_hot.sum(axis=1), 1.0)
     np.testing.assert_array_equal(one_hot.argmax(axis=1), expected)
     assert {0, BAG_BUCKETS - 1} <= set(expected)
+
+
+def test_the_held_out_reads_bag_split_is_the_rows_empty_bag_bucket(played_games):
+    """evaluation.refills_empty_bag reads the pool as the unseen tiles less the
+    opponent's leave length, not from a slot of its own."""
+    ds = SlogDataset(played_games, task=_TASK, apply_symmetry=False, num_workers=1)
+    scalar = np.concatenate([b["input_scalar"].numpy() for b in ds.iter_batches(256, seed=0)])
+    empty = refills_empty_bag(scalar)
+    np.testing.assert_array_equal(empty, scalar[:, BAG0] == 1.0)
+    assert empty.any() and not empty.all()
 
 
 def test_each_game_drops_only_its_last_turn(played_games):
