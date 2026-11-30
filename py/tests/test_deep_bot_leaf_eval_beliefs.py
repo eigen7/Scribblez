@@ -1,7 +1,8 @@
 """deep_bot_leaf_eval's .belief sidecars (deep_bot_leaf_eval/beliefs.py): a
 generation gets its .forgone and then its .belief sidecars once, a partial
-set is written again, and the held-out set's store DeepBot's draws. The tools
-are faked; the engine's tests cover what they write."""
+set is written again, the held-out set's store DeepBot's draws, and the trainer's
+writer works one generation ahead in the background. The tools are faked; the
+engine's tests cover what they write."""
 
 import subprocess
 from pathlib import Path
@@ -68,3 +69,31 @@ def test_the_held_out_sidecars_store_deep_bots_draws(tmp_path, tools):
     assert [name for name, _ in tools] == [beliefs.TOOL.name]
     assert tools[0][1]["--draws"] == str(beliefs.HOLDOUT_DRAWS)
     assert not beliefs.ensure_holdout(held, MODEL, threads=4)
+
+
+def test_the_writer_writes_the_next_generation_in_the_background(tmp_path, tools):
+    window = [_slogs(tmp_path / "gen_000003")]
+    ahead = _slogs(tmp_path / "gen_000004")
+    writer = beliefs.SidecarWriter(MODEL, threads=4)
+    writer.ensure(window)
+    writer.start_ahead(ahead)
+    # The next ensure waits for it, and then finds it done.
+    writer.ensure([*window, ahead])
+    assert beliefs.complete(ahead)
+    assert [args["--slog-dir"] for name, args in tools if name == beliefs.TOOL.name] == [
+        str(window[0]),
+        str(ahead),
+    ]
+    writer.close()
+
+
+def test_a_background_failure_stops_the_trainer(tmp_path, monkeypatch):
+    def failing_run(cmd, check):
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(subprocess, "run", failing_run)
+    writer = beliefs.SidecarWriter(MODEL, threads=4)
+    writer.start_ahead(_slogs(tmp_path / "gen_000004"))
+    with pytest.raises(subprocess.CalledProcessError):
+        writer.ensure([])
+    writer.close()

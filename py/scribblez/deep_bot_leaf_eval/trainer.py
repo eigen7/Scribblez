@@ -12,7 +12,8 @@ TensorRT loader (nn::LeafEvalSpec).
 
 Before training on a generation it writes the .forgone and .belief sidecars
 of every generation in the window that lacks them, under the tag's pinned
-leave inference model (beliefs.py). The held-out games are leave inference's
+leave inference model, and starts the next generation's in the background
+(beliefs.py). The held-out games are leave inference's
 (leave_inference/holdout.py), played by the trainer itself at a fixed seed,
 with .belief sidecars that also store DeepBot's draws. The rows' format version and
 the hash of the leave values they read are recorded in the checkpoint config,
@@ -171,14 +172,17 @@ def _checkpoint_and_eval(unit, recorder, paths, params, state, gen, result, elap
     return time.time() - t0
 
 
-def write_window_sidecars(window: list[Path], leave_model: Path) -> float:
-    """Write the sidecars of each generation in `window` that lacks them.
-    Returns the seconds spent."""
+def write_window_sidecars(
+    paths: TagPaths, window: list[Path], gen: int, writer: beliefs.SidecarWriter
+) -> float:
+    """Write the sidecars `window` lacks, then start generation `gen` + 1's in
+    the background if it is complete, to be ready when the trainer reaches it.
+    Returns the seconds the trainer waited."""
     t0 = time.time()
-    for gen_dir in window:
-        t = time.time()
-        if beliefs.ensure_generation(gen_dir, leave_model, default_thread_count()):
-            timed_print(f"wrote {gen_dir.name}'s sidecars in {time.time() - t:.1f} s")
+    writer.ensure(window)
+    ahead = paths.generation_dir(gen + 1)
+    if lifecycle.is_complete(ahead):
+        writer.start_ahead(ahead)
     return time.time() - t0
 
 
@@ -188,7 +192,7 @@ def train_one_generation(unit, recorder, paths, params, state, ctx):
     generation's index."""
     gen = state.generation_index
     window = lifecycle.window_dirs(paths, gen, params.window)
-    sidecar_seconds = write_window_sidecars(window, ctx["leave_model"])
+    sidecar_seconds = write_window_sidecars(paths, window, gen, ctx["sidecars"])
     rows_before = state.rows_trained
     result, elapsed = unit.train(window, gen, state.rows_trained, ctx["cpu"])
     state.rows_trained = result.rows_trained
@@ -257,7 +261,7 @@ def run(ctx: WorkerContext) -> int:
         "sink": ctx.sink,
         "read_controls": functools.partial(read_controls, ctx.sink),
         "holdout": held,
-        "leave_model": leave_model,
+        "sidecars": beliefs.SidecarWriter(leave_model, default_thread_count()),
         "stats": WorkerStats(ctx),
         "deliverer": OutputDeliverer(),
     }
@@ -275,4 +279,5 @@ def run(ctx: WorkerContext) -> int:
         timed_print("Stopped; last completed epoch is checkpointed.")
     finally:
         run_ctx["deliverer"].drain()
+        run_ctx["sidecars"].close()
     return 0
