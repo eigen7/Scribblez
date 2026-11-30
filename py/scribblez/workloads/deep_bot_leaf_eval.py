@@ -135,11 +135,6 @@ class DeepBotLeafEvalParams:
         "'conv': the residual conv tower, ~3x the transformer's TensorRT throughput at equal FLOPs",
         choices=TRUNKS,
     )
-    join_planes: bool = param(
-        True,
-        "read the row's join planes: per seat (my leave, the opponent's, the pool) and play "
-        "axis, how well its tiles fit each hook square's cross-check. Off measures what they give",
-    )
     width: int = param(64, "trunk width (channels)")
     depth: int = param(4, "transformer layers, or conv residual blocks")
     num_heads: int = param(2, "transformer attention heads (head dim = width / heads)")
@@ -186,7 +181,8 @@ class DeepBotLeafEvalParams:
 # The trainer's peak GPU memory in GiB, measured 2026-10-23 on the RTX 5000 Ada
 # as position_eval's figures are (workloads/position_eval.py): the process as
 # nvidia-smi sees it, CUDA context included, over generations of training
-# (compiled, bf16) and the held-out eval that follows each, join planes on.
+# (compiled, bf16) and the held-out eval that follows each, on version 2 rows
+# with the join planes. Version 3's rows are smaller, so these bound it.
 #
 #   transformer  1.76 GiB  (torch peak reserved 1.50)
 #   conv         1.01 GiB  (torch peak reserved 0.71)

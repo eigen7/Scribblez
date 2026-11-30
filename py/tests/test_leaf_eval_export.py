@@ -1,7 +1,7 @@
-"""The DeepBot leaf eval model's ONNX export: the graph takes the full row
-(join planes included, whether or not the model reads them), emits every
-head, and carries the metadata the engine's LeafEvalSpec gates on; and the
-trainer's per-generation export, which the tag's matches and analyses read."""
+"""The DeepBot leaf eval model's ONNX export: the graph takes the row, emits
+every head, and carries the metadata the engine's LeafEvalSpec gates on; and
+the trainer's per-generation export, which the tag's matches and analyses
+read."""
 
 from pathlib import Path
 
@@ -28,7 +28,7 @@ from scribblez.deep_bot_leaf_eval.unit import LeafEvalUnit  # noqa: E402
 from scribblez.paths import TagPaths  # noqa: E402
 from scribblez.workloads.deep_bot_leaf_eval import DeepBotLeafEvalParams  # noqa: E402
 
-SPATIAL_PLANES = LAYOUT["join_plane0"] + LAYOUT["join_planes"]
+SPATIAL_PLANES = LAYOUT["spatial_planes"]
 SCALARS = LAYOUT["scalar_floats"]
 
 
@@ -36,12 +36,9 @@ def _dims(value_info) -> list:
     return [d.dim_param or d.dim_value for d in value_info.type.tensor_type.shape.dim]
 
 
-@pytest.mark.parametrize("join_planes", [False, True])
-def test_export_carries_the_row_and_the_metadata(tmp_path, join_planes):
+def test_export_carries_the_row_and_the_metadata(tmp_path):
     torch.manual_seed(0)
-    model = LeafEvalModel(
-        LeafEvalShape(trunk="conv", join_planes=join_planes, width=8, depth=1, num_heads=1)
-    )
+    model = LeafEvalModel(LeafEvalShape(trunk="conv", width=8, depth=1, num_heads=1))
     path = tmp_path / "leaf.onnx"
     export_onnx(model, path, leave_values="abc123", provenance={"tag": "t", "generation": 3})
     graph = onnx.load(str(path))
@@ -49,7 +46,6 @@ def test_export_carries_the_row_and_the_metadata(tmp_path, join_planes):
     assert meta["graph"] == GRAPH
     assert meta[FORMAT_KEY] == str(LAYOUT["format_version"])
     assert meta[TABLE_KEY] == "abc123"
-    assert meta["join_planes"] == ("1" if join_planes else "0")
     assert meta["tag"] == "t" and meta["generation"] == "3"
     inputs = {i.name: _dims(i) for i in graph.graph.input}
     assert inputs["input_spatial"] == ["batch", SPATIAL_PLANES, 15, 15]
@@ -66,7 +62,7 @@ def test_export_carries_the_row_and_the_metadata(tmp_path, join_planes):
 
 def test_each_generation_exports_into_the_tags_models(tmp_path):
     torch.manual_seed(0)
-    params = DeepBotLeafEvalParams(trunk="conv", join_planes=True, width=8, depth=1, num_heads=1)
+    params = DeepBotLeafEvalParams(trunk="conv", width=8, depth=1, num_heads=1)
     unit = LeafEvalUnit(params, torch.device("cpu"))
     paths = TagPaths("leaf", WORKLOAD, tmp_path)
     paths.onnx_dir.mkdir(parents=True)
