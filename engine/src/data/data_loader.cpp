@@ -3,6 +3,8 @@
 #include "data/binary_log.h"
 #include "data/block_decoder.h"
 #include "lexicon/dictionary.h"
+#include "lexicon/hasty_equity.h"
+#include "lexicon/leave_values.h"
 #include "util/assert.h"
 #include "util/exception.h"
 
@@ -95,6 +97,19 @@ TurnIndex read_turn_index(const std::string& path, int64_t& num_games, int64_t n
   return idx;
 }
 
+// What `params`' rows check their sidecars against.
+DataLoader::SidecarKeys sidecar_keys(const DataLoader::Params& params) {
+  DataLoader::SidecarKeys keys;
+  if (BlockDecoder::reads_forgone(params.task))
+    keys.forgone_lexicon = &params.spec.dict->content_hash();
+  if (params.read_beliefs) {
+    RELEASE_ASSERT(BlockDecoder::has_belief_mode(params.task),
+                   "read_beliefs for a task without one");
+    keys.belief_leave_values = &HastyEquity::instance().leave_values().content_hash();
+  }
+  return keys;
+}
+
 }  // namespace
 
 // ===========================================================================
@@ -102,23 +117,31 @@ TurnIndex read_turn_index(const std::string& path, int64_t& num_games, int64_t n
 // ===========================================================================
 
 DataLoader::DataFile::DataFile(const std::string& path, int64_t num_games, int64_t file_size,
-                               DecodeTask task, const std::string* forgone_lexicon)
-    : path_(path), file_size_(file_size), forgone_lexicon_(forgone_lexicon) {
+                               DecodeTask task, const SidecarKeys& keys)
+    : path_(path), file_size_(file_size), keys_(keys) {
   TurnIndex idx = read_turn_index(path_, num_games_, num_games, task);
   cumulative_turns_ = std::move(idx.cum);
   first_turns_ = std::move(idx.first_turn);
   num_positions_ = cumulative_turns_.back();
-  if (forgone_lexicon_) check_forgone(idx.metas);
+  check_sidecars(idx.metas);
 }
 
-void DataLoader::DataFile::check_forgone(const std::vector<GameMetadata>& metas) {
+void DataLoader::DataFile::check_sidecars(const std::vector<GameMetadata>& metas) {
+  if (!keys_.forgone_lexicon && !keys_.belief_leave_values) return;
   if (metas.size() != size_t(num_games_)) {
     throw util::Exception("DataLoader: cannot read the game table of {}", path_);
   }
-  const std::string sidecar = forgone_path_of(path_);
-  validate_forgone_file(sidecar, uint32_t(num_games_), *forgone_lexicon_,
-                        forgone_slog_binding(metas.data(), uint32_t(num_games_)));
-  forgone_size_ = int64_t(std::filesystem::file_size(sidecar));
+  const std::string binding = forgone_slog_binding(metas.data(), uint32_t(num_games_));
+  if (keys_.forgone_lexicon) {
+    const std::string sidecar = forgone_path_of(path_);
+    validate_forgone_file(sidecar, uint32_t(num_games_), *keys_.forgone_lexicon, binding);
+    forgone_size_ = int64_t(std::filesystem::file_size(sidecar));
+  }
+  if (keys_.belief_leave_values) {
+    const std::string sidecar = belief_path_of(path_);
+    validate_belief_file(sidecar, uint32_t(num_games_), *keys_.belief_leave_values, binding);
+    belief_size_ = int64_t(std::filesystem::file_size(sidecar));
+  }
 }
 
 DataLoader::DataFile::~DataFile() { unload(); }
@@ -140,7 +163,7 @@ void DataLoader::DataFile::load() {
   std::unique_lock<std::mutex> lock(mutex_);
   if (!buffer_) {
     buffer_ = read_whole_file(path_, file_size_);
-    if (buffer_ && forgone_lexicon_ && !load_forgone()) {
+    if (buffer_ && !load_sidecars()) {
       delete[] buffer_;
       buffer_ = nullptr;
     }
@@ -151,9 +174,16 @@ void DataLoader::DataFile::load() {
   cv_.notify_all();
 }
 
-bool DataLoader::DataFile::load_forgone() {
+bool DataLoader::DataFile::load_sidecars() {
   try {
-    forgone_ = std::make_unique<ForgoneSidecar>(forgone_path_of(path_), buffer_, *forgone_lexicon_);
+    if (keys_.forgone_lexicon) {
+      forgone_ =
+        std::make_unique<ForgoneSidecar>(forgone_path_of(path_), buffer_, *keys_.forgone_lexicon);
+    }
+    if (keys_.belief_leave_values) {
+      belief_ =
+        std::make_unique<BeliefSidecar>(belief_path_of(path_), buffer_, *keys_.belief_leave_values);
+    }
     return true;
   } catch (const std::exception& e) {
     std::cerr << "DataLoader: " << e.what() << "\n";
@@ -167,6 +197,7 @@ int64_t DataLoader::DataFile::unload() {
   delete[] buffer_;
   buffer_ = nullptr;
   forgone_.reset();
+  belief_.reset();
   lock.unlock();
   cv_.notify_all();
   return resident_size();
@@ -291,11 +322,8 @@ void DataLoader::PrefetchThread::loop() {
 // ===========================================================================
 
 DataLoader::FileManager::FileManager(int64_t memory_budget, int num_prefetch_threads,
-                                     DecodeTask task, const std::string* forgone_lexicon)
-    : memory_budget_(memory_budget),
-      task_(task),
-      forgone_lexicon_(forgone_lexicon),
-      thread_table_(num_prefetch_threads) {
+                                     DecodeTask task, const SidecarKeys& keys)
+    : memory_budget_(memory_budget), task_(task), keys_(keys), thread_table_(num_prefetch_threads) {
   for (int i = 0; i < num_prefetch_threads; ++i) {
     prefetch_threads_.push_back(new PrefetchThread(&thread_table_, i));
   }
@@ -314,7 +342,7 @@ DataLoader::FileManager::~FileManager() {
 void DataLoader::FileManager::append(const std::string& path, int64_t num_games,
                                      int64_t file_size) {
   // Tally the DataFile's row count, read from the file, not the caller's hint.
-  auto* f = new DataFile(path, num_games, file_size, task_, forgone_lexicon_);
+  auto* f = new DataFile(path, num_games, file_size, task_, keys_);
   std::lock_guard<std::mutex> lock(mutex_);
   num_positions_ += f->num_positions();
   all_files_.push_back(f);
@@ -525,7 +553,7 @@ void DataLoader::WorkerThread::do_work() {
     GameTurn game_turn = file->sample_to_game_turn(unit_.local_positions[i]);
     decoder_.decode_one(buf, file->path(), game_turn.game_idx, game_turn.turn_idx,
                         unit_.augments[i], config_.post_move,
-                        /*output_row=*/unit_.output_indices[i], output_, file->forgone());
+                        /*output_row=*/unit_.output_indices[i], output_, file->sidecars());
   }
 }
 
@@ -641,6 +669,12 @@ void DataLoader::SamplingManager::build_augments(const EpochConfig& config) {
     std::bernoulli_distribution coin(config.hide_private_fraction);
     for (RowAugment& a : augments_) a.hide_private = coin(hide_rng);
   }
+  if (config.belief_fraction > 0) {
+    std::mt19937_64 belief_rng(config.seed ^ 0xBE11EF5EEDULL);
+    std::bernoulli_distribution coin(config.belief_fraction);
+    for (RowAugment& a : augments_)
+      a.opp_leave = coin(belief_rng) ? kOppLeaveBelief : kOppLeaveTrue;
+  }
 }
 
 int DataLoader::SamplingManager::next_batch(std::deque<WorkUnit>& work_units,
@@ -683,9 +717,8 @@ int DataLoader::SamplingManager::next_batch(std::deque<WorkUnit>& work_units,
 
 DataLoader::DataLoader(const Params& params)
     : params_(params),
-      file_manager_(
-        params.memory_budget, std::max(params.num_prefetch_threads, 1), params.task,
-        BlockDecoder::reads_forgone(params.task) ? &params.spec.dict->content_hash() : nullptr),
+      file_manager_(params.memory_budget, std::max(params.num_prefetch_threads, 1), params.task,
+                    sidecar_keys(params)),
       work_manager_(&file_manager_, &load_failure_, std::max(params.num_worker_threads, 1),
                     params.spec, params.task) {}
 
@@ -702,6 +735,10 @@ int DataLoader::num_files() const { return file_manager_.num_files(); }
 int64_t DataLoader::resident_bytes() const { return file_manager_.memory_usage(); }
 
 int DataLoader::epoch_start(const EpochConfig& config) {
+  if (config.belief_fraction > 0 && !params_.read_beliefs) {
+    throw util::Exception("DataLoader: belief_fraction {} without read_beliefs",
+                          config.belief_fraction);
+  }
   file_manager_.reset_prefetch_loop();
 
   std::lock_guard<std::mutex> lock(epoch_mu_);

@@ -18,7 +18,8 @@ concept RecordsSquareFates = requires { requires Task::kRecordsSquareFates; };
 template <typename Task>
 void PositionEncoder::encode_row(const GameLog& g, int sampled_turn, bool post_move,
                                  RowAugment augment, float* out_row,
-                                 std::span<const belief::ForgonePlays> forgone) {
+                                 std::span<const belief::ForgonePlays> forgone,
+                                 const OppLeaveOverride& opp) {
   LeaveHistory* history = RecordsLeaveHistory<Task> ? &history_ : nullptr;
   const int mover = replay_to_sampled(g, sampled_turn, post_move, history);
   if (history) {
@@ -31,6 +32,8 @@ void PositionEncoder::encode_row(const GameLog& g, int sampled_turn, bool post_m
   }
   EncodeContext ctx = make_context(g, sampled_turn, mover, post_move);
   ctx.leave_history = history;
+  if (opp.leave) ctx.opp_known_leave = *opp.leave;
+  ctx.opp_belief = opp.belief;
   if constexpr (RecordsSquareFates<Task>) {
     RELEASE_ASSERT(post_move, "square fates label a post-move position");
     fates_ = square_fates(g, sampled_turn, enc_.board());

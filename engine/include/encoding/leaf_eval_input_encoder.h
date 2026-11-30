@@ -4,9 +4,9 @@
 // model.py): a rollout's leaf, after one player moved from a full rack and the
 // other replied, neither drawing. The row is from the side of the player who
 // just moved. The opponent's leave is either known (known mode) or a belief
-// about it (belief mode, docs/plans/deep_bot_belief_leaf.md); only known mode
-// is encoded so far. The unseen tiles are every tile on neither the board nor
-// my leave: the opponent's leave and the pool both refills come from.
+// about it (belief mode, docs/plans/deep_bot_belief_leaf.md). The unseen tiles
+// are every tile on neither the board nor my leave: the opponent's leave and
+// the pool both refills come from.
 //
 // A row is kSpatialPlanes 15x15 planes, channel-major, then kScalarFloats
 // scalars.
@@ -48,6 +48,7 @@
 // opponent threatened a bingo, valuing a play that leaves one tile in the bag
 // like one that empties it, so the row states it outright.
 
+#include "belief/leave_summary.h"
 #include "encoding/board_planes.h"
 #include "encoding/input_encoder.h"
 #include "game/board.h"
@@ -66,8 +67,11 @@ inline constexpr int kLeafEvalFormatVersion = 3;
 struct LeafEvalInput {
   const Board* board;
   Rack my_leave;
-  Rack opp_leave;
+  Rack opp_leave;  // known mode's; unread in belief mode
   int score_diff;  // my score minus the opponent's
+  // Belief mode when set: my belief about the opponent's leave, over the same
+  // leave values the encoder is given.
+  const belief::LeaveSummary* opp_belief = nullptr;
 };
 
 struct LeafEvalInputEncoder {
@@ -100,8 +104,9 @@ struct LeafEvalInputEncoder {
   // The bag bucket of a board with `off_board` tiles not on it.
   static int bag_bucket(int off_board);
 
-  // Writes kInputFloats into `out`, in known mode. Builds the board's
-  // move-generation caches from `dict` if needed.
+  // Writes kInputFloats into `out`, in belief mode if `in.opp_belief` is set
+  // and known mode otherwise. Builds the board's move-generation caches from
+  // `dict` if needed.
   static void encode(const LeafEvalInput& in, const Dictionary& dict,
                      const LeaveValues& leave_values, float* out);
 };

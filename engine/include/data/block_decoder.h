@@ -6,6 +6,7 @@
 // A decoder keeps its encoder and scratch turn buffer across calls to avoid
 // reallocating them, so each DataLoader worker thread owns one.
 
+#include "data/belief_log.h"
 #include "data/binary_log.h"
 #include "encoding/input_encoder.h"
 #include "encoding/position_encoder.h"
@@ -20,6 +21,12 @@ namespace scribblez {
 class ForgoneSidecar;
 
 namespace binlog {
+
+// The loaded sidecars of a .slog a row may read, null where not loaded.
+struct Sidecars {
+  const ForgoneSidecar* forgone = nullptr;
+  const BeliefSidecar* belief = nullptr;
+};
 
 // Which training task a decoder emits. This fixes the row layout and, in the
 // DataLoader, which of a game's turns become rows:
@@ -62,14 +69,19 @@ class BlockDecoder {
 
   // Whether `task` rows read the .slog's .forgone sidecar.
   static bool reads_forgone(DecodeTask task);
+  // Whether `task` rows can read the .slog's .belief sidecar: those whose
+  // RowAugment::opp_leave is not kOppLeaveTrue must.
+  static bool has_belief_mode(DecodeTask task);
 
   // Encodes one row for an explicit turn; the DataLoader's entry point.
-  // `forgone` is the .slog's sidecar, required iff reads_forgone(task). Throws
+  // `sidecars.forgone` is required iff reads_forgone(task), and
+  // `sidecars.belief` by a row that reads a belief or a stored draw. Throws
   // util::Exception for a leave inference turn outside the game's eligible
-  // region, whose history the sidecar does not cover.
+  // region, whose history the sidecar does not cover, and for a stored draw
+  // the sidecar does not hold.
   void decode_one(const char* buf, const std::string& path, uint32_t game_idx, uint32_t turn_idx,
                   RowAugment augment, bool post_move, int64_t output_row, float* output,
-                  const ForgoneSidecar* forgone = nullptr);
+                  const Sidecars& sidecars = {});
 
   // The board decode_one last encoded, after its transpose, with its
   // move-generation caches built: for consumers that derive per-candidate
@@ -101,10 +113,21 @@ class BlockDecoder {
                         uint32_t game_idx, uint32_t turn_idx, RowAugment augment, float* out,
                         const ForgoneSidecar& forgone);
 
+  // What a leaf eval row reads in place of the opponent's true leave, per
+  // `opp_leave` (RowAugment's), from `belief`. Past the game's eligible region
+  // the bag is empty and the opponent holds every unseen tile, so the belief
+  // is certain and the sidecar has no entry: the row reads the true leave.
+  OppLeaveOverride opp_leave_override(const char* buf, const std::string& path, uint32_t game_idx,
+                                      uint32_t turn_idx, int opp_leave,
+                                      const BeliefSidecar* belief);
+
   DecodeTask task_;
   int row_floats_;
   PositionEncoder pos_;
   std::vector<TurnRecord> scratch_;
+  // What the last opp_leave_override pointed into.
+  LeaveBelief opp_belief_;
+  Rack opp_draw_;
 };
 
 }  // namespace binlog

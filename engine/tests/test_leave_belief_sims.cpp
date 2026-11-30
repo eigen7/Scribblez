@@ -270,7 +270,7 @@ std::vector<float> hidden_training_row(const std::vector<char>& slog, const std:
   binlog::BlockDecoder decoder(spec, task);
   std::vector<float> row(binlog::BlockDecoder::row_floats_for(task, spec));
   decoder.decode_one(slog.data(), path, 0, turn, {.hide_private = true}, /*post_move=*/false,
-                     /*output_row=*/0, row.data(), &forgone);
+                     /*output_row=*/0, row.data(), {.forgone = &forgone});
   return row;
 }
 
@@ -387,7 +387,7 @@ TEST_F(LeaveBeliefSimsTest, RecordedQueriesAreTheTrainingRows) {
     for (const auto& [turn, q] : a->queries) {
       if (turn + 1 >= g.num_records) continue;  // past the eligible region
       decoder.decode_one(slog.data(), path, 0, turn, /*augment=*/{}, /*post_move=*/false,
-                         /*output_row=*/0, row.data(), &forgone);
+                         /*output_row=*/0, row.data(), {.forgone = &forgone});
       const float* target = row.data() + kInput;
       ASSERT_EQ(q.input, std::vector<float>(row.begin(), row.begin() + kInput)) << "turn " << turn;
       EXPECT_EQ(q.length, int(target[OppLeaveTarget::kLengthOffset])) << "turn " << turn;

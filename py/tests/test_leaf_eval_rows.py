@@ -1,9 +1,9 @@
 """The DeepBot leaf eval task's rows through the FFI (engine
 training/leaf_eval_task.h): the DataLoader and decode_rows over .slog files
 written by the C++ test_slog_writer binary. The rows are in known mode, their
-belief slots empty. The per-square fates are recomputed from the boards and
-score differentials of the game's later rows, and the end-of-game labels
-against the game's end."""
+belief slots empty, unless a belief_fraction puts some in belief mode. The
+per-square fates are recomputed from the boards and score differentials of the
+game's later rows, and the end-of-game labels against the game's end."""
 
 import subprocess
 from pathlib import Path
@@ -43,17 +43,24 @@ GOING_OUT_LABEL, END_POINTS_LABEL = 4 + 2 * N * N, 5 + 2 * N * N
 SCORE_DIFF_SCALE = 100.0
 
 
-def _write_slogs(out_dir: Path) -> list[Path]:
+def _write_slogs(out_dir: Path, *flags: str) -> list[Path]:
     binary = _ENGINE_DIR / "test_slog_writer"
     if not binary.is_file():
         pytest.skip("test_slog_writer not built -- run py/build.py first")
-    subprocess.run([str(binary), str(out_dir), "8", "4"], check=True, capture_output=True)
+    subprocess.run([str(binary), str(out_dir), "8", "4", *flags], check=True, capture_output=True)
     return sorted(out_dir.glob("*.slog"))
 
 
 @pytest.fixture(scope="module")
 def slogs(tmp_path_factory) -> list[Path]:
     return _write_slogs(tmp_path_factory.mktemp("slogs"))
+
+
+@pytest.fixture(scope="module")
+def belief_slogs(tmp_path_factory) -> list[Path]:
+    """The same games with .belief sidecars under test_slog_writer's stub
+    model, two stored draws per turn."""
+    return _write_slogs(tmp_path_factory.mktemp("belief_slogs"), "--beliefs=2")
 
 
 @pytest.fixture(scope="module")
@@ -121,6 +128,47 @@ def test_known_mode_leaves_the_belief_slots_empty(batch):
     assert (scalar[:, OPP_TILT0:SCORE_DIFF] == 0).all()
     for k in (OPP_VALUE_SD, OPP_TILT_A, OPP_TILT_B, BELIEF_MODE):
         assert (scalar[:, k] == 0).all(), k
+
+
+def test_a_belief_fraction_puts_that_share_of_rows_in_belief_mode(belief_slogs):
+    """test_slog_writer's games never empty the bag, so every row's turn has
+    a belief to read."""
+    ds = SlogDataset(belief_slogs[0].parent, task=_TASK, apply_symmetry=False, belief_fraction=0.5)
+    scalar = np.concatenate([b["input_scalar"].numpy() for b in ds.iter_batches(256, seed=0)])
+    mode = scalar[:, BELIEF_MODE]
+    assert set(np.unique(mode)) == {0.0, 1.0}
+    assert 0.35 < mode.mean() < 0.65
+    believed = mode == 1
+    # A belief row's tilt is the stub model's, or empty where the model has no
+    # belief (before the opponent's first move, an empty leave, a pass); a
+    # known row's is empty.
+    assert set(np.unique(scalar[believed, OPP_TILT0])) == {0.0, 1.5}
+    assert (scalar[~believed, OPP_TILT0:SCORE_DIFF] == 0).all()
+
+
+def test_a_belief_fraction_needs_the_sidecars(slogs):
+    with pytest.raises(OSError, match="belief"):
+        SlogDataset(slogs[0].parent, task=_TASK, belief_fraction=0.5)
+
+
+def test_a_rows_three_readings_differ_only_on_the_opponents_side(belief_slogs):
+    """decode_rows' opp_leave: the true leave, the belief, a stored draw."""
+    path, games, turns = belief_slogs[0], np.array([0, 0, 1]), np.array([1, 3, 2])
+    rows = {
+        way: ffi.decode_rows(path, games, turns, task=_TASK, opp_leave=way)
+        for way in (ffi.OPP_LEAVE_TRUE, ffi.OPP_LEAVE_BELIEF, 1)
+    }
+    spatial = SPATIAL_PLANES * N * N
+    for way, row in rows.items():
+        np.testing.assert_array_equal(row[:, :spatial], rows[ffi.OPP_LEAVE_TRUE][:, :spatial])
+        scalar = row[:, spatial:]
+        np.testing.assert_array_equal(scalar[:, BELIEF_MODE], way == ffi.OPP_LEAVE_BELIEF)
+        unseen = scalar[:, UNSEEN0:OPP_TILT0]
+        np.testing.assert_array_equal(
+            unseen, rows[ffi.OPP_LEAVE_TRUE][:, spatial:][:, UNSEEN0:OPP_TILT0]
+        )
+    with pytest.raises(OSError):
+        ffi.decode_rows(path, games, turns, task=_TASK, opp_leave=2)  # two draws stored
 
 
 def test_targets_are_the_movers_outcome(batch):

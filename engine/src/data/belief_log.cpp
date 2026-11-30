@@ -145,22 +145,27 @@ BeliefFileHeader file_header(const char* slog, const LeaveValueArrays& table,
   return h;
 }
 
-void check_header(const std::string& path, const BeliefFileHeader& h, const char* slog,
-                  const std::string& leave_values_hash) {
+void check_header(const std::string& path, const BeliefFileHeader& h, uint32_t num_games,
+                  const std::string& leave_values_hash, const std::string& slog_binding) {
   if (h.magic != kBeliefMagic) throw util::Exception("{}: not a .belief file", path);
   if (h.version != kBeliefVersion) {
     throw util::Exception("{}: version {}, expected {}", path, h.version, kBeliefVersion);
   }
-  if (h.num_games != slog_num_games(slog)) {
-    throw util::Exception("{}: {} games, its .slog has {}", path, h.num_games,
-                          slog_num_games(slog));
+  if (h.num_games != num_games) {
+    throw util::Exception("{}: {} games, its .slog has {}", path, h.num_games, num_games);
   }
   if (!text_equals(h.leave_values_hash, leave_values_hash)) {
     throw util::Exception("{}: summarized over other leave values", path);
   }
-  if (!text_equals(h.slog_binding, forgone_slog_binding(slog))) {
+  if (!text_equals(h.slog_binding, slog_binding)) {
     throw util::Exception("{}: does not match its .slog (regenerated since?)", path);
   }
+}
+
+std::ifstream open_sidecar(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) throw util::Exception("{}: missing (every .slog needs its .belief sidecar)", path);
+  return in;
 }
 
 }  // namespace
@@ -239,13 +244,22 @@ void write_belief_sidecar(const std::vector<char>& slog, const std::string& slog
   write_atomically(path, bytes);
 }
 
+void validate_belief_file(const std::string& path, uint32_t num_games,
+                          const std::string& leave_values_hash, const std::string& slog_binding) {
+  std::ifstream in = open_sidecar(path);
+  BeliefFileHeader h;
+  if (!in.read(reinterpret_cast<char*>(&h), sizeof(h))) {
+    throw util::Exception("{}: truncated header", path);
+  }
+  check_header(path, h, num_games, leave_values_hash, slog_binding);
+}
+
 BeliefSidecar::BeliefSidecar(const std::string& path, const char* slog,
                              const std::string& leave_values_hash) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in) throw util::Exception("{}: missing (every .slog needs its .belief sidecar)", path);
+  std::ifstream in = open_sidecar(path);
   bytes_.assign(std::istreambuf_iterator<char>(in), {});
   if (bytes_.size() < sizeof(BeliefFileHeader)) throw util::Exception("{}: truncated header", path);
-  check_header(path, header(), slog, leave_values_hash);
+  check_header(path, header(), slog_num_games(slog), leave_values_hash, forgone_slog_binding(slog));
   if (bytes_.size() < entries_offset()) throw util::Exception("{}: truncated index", path);
   const size_t entries = first_entry()[header().num_games];
   const size_t expected =
