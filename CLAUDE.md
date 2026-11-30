@@ -2,33 +2,21 @@
 
 Scribblez is a Scrabble AI: a C++ engine (move generation, self-play,
 training-data logging, TensorRT inference) in engine/, Python training and
-tooling in py/, and a React web UI in web/. The long-term goal is an engine
-that beats existing AIs by replacing their context-blind static evaluation
-with learned, belief-aware evaluation.
+tooling in py/, and a React web UI in web/.
 
-Read docs when the task touches their subject, not up front:
-
-- docs/design.md -- the north-star design; read it for engine/model strategy
-  work.
-- docs/architecture.md -- how self-play games become encoded training tensors:
-  the component chain, the `.slog` format, and the replay-reconstruction
-  invariant (inputs are recomputed by replaying moves; targets come from
-  stored final scores).
-- docs/roadmap.md -- the model roadmap and rationale.
-- docs/README.md -- the index of all documentation.
-
-Routine build/refactor/tooling tasks rarely need any of them.
+Read docs when the task touches their subject, not up front; docs/README.md
+indexes them. Two matter most: docs/design.md (engine/model strategy) and
+docs/architecture.md (self-play games to training tensors; its
+replay-reconstruction invariant: inputs are recomputed by replaying moves,
+targets come from stored final scores).
 
 # Vendored subtrees
 
-`subtrees/<dir>/` holds vendored git subtrees: read-only copies of repos within
-our complete control — notably `devenv_utils`, which provides the dev-container
-setup and the worktree/PR tooling. They are never edited in place (a pre-commit
-hook enforces this): a change is authored in the source repo's working clone at
-/workspace/mount/devenv_utils and lands through that repo's own PR, after which
-this repo pulls the update. The rules — updating the copy, the authoring
-workflow, coordinated changes — live in subtrees/devenv_utils/SUBTREES.md; read
-it before touching anything under subtrees/.
+`subtrees/<dir>/` holds read-only vendored copies of repos we control, notably
+`devenv_utils` (dev-container setup, worktree/PR tooling). A pre-commit hook
+blocks in-place edits: changes are authored in the source repo's clone at
+/workspace/mount/devenv_utils. Read subtrees/devenv_utils/SUBTREES.md before
+touching anything under subtrees/.
 
 # Worktrees and PR review
 
@@ -51,15 +39,11 @@ Scribblez specifics for that workflow:
   baked with the absolute path /workspace/repo/py (see "Python code" below),
   and that path doesn't follow you into a worktree -- without the override,
   Python silently imports the main checkout's py/ instead of the worktree's.
-- A Python-only change can borrow the main checkout's build rather than
-  building its own: `ln -s /workspace/repo/target <worktree>/target`
-  (py/scribblez/paths.py finds the engine at the checkout's target/engine).
-  This holds only while the branch's engine sources match what main's build was
-  built from; a test that cannot find an engine binary or FFI symbol, or whose
-  engine fails TensorRT's CUDA initialization (an engine older than the
-  synthetic models falls through to TensorRT, and the suite hides the GPU),
-  means main's build is stale. Remove the link before running py/build.py in the worktree, which
-  would otherwise build into main's tree through it.
+- A Python-only change can borrow main's build: `ln -s /workspace/repo/target
+  <worktree>/target`. Valid only while the branch's engine sources match main's
+  build; a missing engine binary or FFI symbol, or a TensorRT CUDA-init failure
+  in a test, means main's build is stale. Remove the link before running
+  py/build.py in the worktree, or it builds into main's tree.
 - Builds are warning-free: a warning from py/build.py is fixed in the code, not
   left for later or silenced with a flag. Where gcc is provably wrong, rewrite so
   the compiler sees it (a comment says why); a `#pragma GCC diagnostic` is the
@@ -98,7 +82,7 @@ Layout -- where data lives and what provisions it:
     SCRIBBLEZ_DEFAULT_KWG points at NWL23.kwg here.
   - ccache/ -- the compiler cache every checkout's engine build shares
     (CCACHE_DIR, set by the dev image).
-  - macondo/ -- Macondo checkout, cloned at a pinned tag by py/build.py. It
+  - macondo/ -- Macondo checkout (look here for Macondo questions), cloned at a pinned tag by py/build.py. It
     bundles the leave values (data/strategy/\<lexicon\>/leaves.klv2) and
     pre-endgame table that `HastyEquity::default_leaves_path()` /
     `default_peg_path()` read.
@@ -150,9 +134,8 @@ experiments, so tests stay cheap:
   src/nn or engine/include/nn, the agents' model sessions, ONNX export
   (py/scribblez/onnx_export_util.py, */onnx_export.py),
   a model definition, or the input/move encodings a model consumes.
-- **Small configurations.** Search budgets, game counts, epochs and corpus
-  sizes are the smallest that still exercise what the test asserts; a case
-  over ~0.5 s needs a reason.
+- **Small configurations.** Use the smallest budgets, game counts, epochs and
+  corpora that still exercise the assertion; a case over ~0.5 s needs a reason.
 
 # Recording gotchas
 
@@ -169,36 +152,20 @@ plan instead.
 
 Follow the shared doctrine in subtrees/devenv_utils/COMMENTS.md.
 
-# Macondo repo
-
-It is checked out at /workspace/mount/macondo/
-
-If you are asked questions regarding Macondo, please look there.
-
 # Python code
 
-Note that the Docker image makes `py/` importable by baking the absolute
-path `/workspace/repo/py` into a site-packages `.pth` file at build time (not
-a `PYTHONPATH` env var, which would conflict with pytest's rootdir
-resolution). That path is fixed to the main checkout, so it does not follow
-you into a worktree -- see "Worktrees and PR review" above.
+The Docker image makes `py/` importable through a `.pth` file hardcoding
+/workspace/repo/py (not a `PYTHONPATH` var, which would conflict with pytest's
+rootdir resolution), so a worktree needs the `PYTHONPATH` override described
+under "Worktrees and PR review".
 
-Do not add `import` statements inside of functions without good reason. By default, they should go
-atop the file.
+Do not add `import` statements inside of functions without good reason; they go atop the file.
+If a function's return type is `None`, omit the ` -> None` annotation.
 
-Minor style note: if a function's return type is `None`, don't bother with the ` -> None`
-type annotation.
-
-## Ruff
-
-After editing any file, make sure to sanitize it with ruff. Alternatively, you can run
-`py/tools/ruff_format_all_py_files.py`.
+A PostToolUse hook (.claude/hooks/format_edited_file.sh) runs ruff on every edited Python file;
+`py/tools/ruff_format_all_py_files.py` formats the whole tree.
 
 # C++ Code
-
-## Building
-
-Build by running py/build.py
 
 ## Inline methods
 
@@ -212,19 +179,10 @@ Build by running py/build.py
 
 ## Style
 
-- Functions should be short. They should obey the "one thing and one thing only" principle. After
-  writing a function, you should review it to see if it can be shortened by pulling some part of it
-  out into a helper that has a clear semantic meaning with a clear API boundary. If so, do it.
-- Classes similarly should have a clear purpose - no "god" classes.
-- If code starts to look similar in multiple spots, determine whether it can be refactored
-  so that common components can be shared. If this can be done reasonably, be aggressive in
-  achieving it.
-- Don't define structs or lambdas within functions, unless there is a very good reason. This is
-  almost always a violation of the above principles. Instead, define them outside the function.
-- Aim for high modularity. You want small, self-contained components with well-defined API
-  boundaries, which can be reasoned about and optimized in isolation. Then, you want higher-level
-  components built on top of them. If you ever spot code that would permit this sort of separation,
-  suggest a change.
+- Keep functions short and single-purpose; extract helpers with a clear API boundary. Be
+  aggressive about sharing code that starts to repeat.
+- Don't define structs or lambdas within functions without a very good reason; define them
+  outside the function.
 
 ## Heavy resources are process singletons
 
@@ -249,8 +207,8 @@ pipeline stages (a GPU feeder, a progress monitor).
 
 ## Clang-format
 
-After editing any file, make sure to sanitize it with clang-format. Alternatively, you can run
-`py/tools/clang_format_all_cpp_files.py`.
+A PostToolUse hook (.claude/hooks/format_edited_file.sh) runs clang-format on every edited C++
+file; `py/tools/clang_format_all_cpp_files.py` formats the whole tree.
 
 ## Backwards compatibility
 
