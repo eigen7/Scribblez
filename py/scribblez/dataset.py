@@ -65,6 +65,7 @@ class SlogDataset:
         post_move: bool = True,
         apply_symmetry: bool = True,
         hide_private_fraction: float = 0.0,
+        belief_fraction: float = 0.0,
         memory_budget: int = 512 * 1024 * 1024,
         num_workers: int = 4,
         num_prefetch: int = 2,
@@ -81,13 +82,18 @@ class SlogDataset:
         # Leave inference: the fraction of rows whose observer's private history
         # is hidden (the engine's LeaveHistory::hide_private).
         self.hide_private_fraction = hide_private_fraction
+        # Leaf eval: the fraction of rows in belief mode, which read each
+        # .slog's .belief sidecar (the engine's DataLoader::EpochConfig).
+        self.belief_fraction = belief_fraction
 
         slog_files = sorted(f for d in self.data_dirs for f in d.glob("*.slog"))
         if not slog_files:
             dirs = ", ".join(str(d) for d in self.data_dirs)
             raise FileNotFoundError(f"No .slog files in {dirs}")
 
-        self._loader = NativeDataLoader(memory_budget, num_workers, num_prefetch, task=task)
+        self._loader = NativeDataLoader(
+            memory_budget, num_workers, num_prefetch, task=task, read_beliefs=belief_fraction > 0
+        )
         self._num_games = 0
         for path in slog_files:
             num_games, file_size = read_file_header(path)
@@ -136,7 +142,14 @@ class SlogDataset:
         pm = post_move if post_move is not None else self.post_move
         sym = apply_symmetry if apply_symmetry is not None else self.apply_symmetry
         self._loader.epoch_start(
-            batch_size, pm, sym, seed, turns_per_game, epoch_index, self.hide_private_fraction
+            batch_size,
+            pm,
+            sym,
+            seed,
+            turns_per_game,
+            epoch_index,
+            self.hide_private_fraction,
+            self.belief_fraction,
         )
         while True:
             batch_data = self._loader.load_batch()

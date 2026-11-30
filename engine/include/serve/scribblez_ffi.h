@@ -78,9 +78,12 @@ int scribblez_task_row_floats(ScribblezSession* s, int task);
 // For consumers that pair rows with per-position data (such as a held-out
 // set's cached results) and so must address positions directly. `hide_private` hides a leave
 // inference row's observer's private history (LeaveHistory::hide_private); other tasks ignore it.
+// `opp_leave` picks the opponent's leave a leaf eval row reads (RowAugment::opp_leave): -1 the
+// true one, -2 the .belief sidecar's belief (belief mode), i >= 0 its i-th stored draw. A value
+// other than -1 needs the .belief sidecar, and fails (-1) for any other task.
 int scribblez_decode_rows(ScribblezSession* s, int task, const char* path, const int64_t* game_idx,
                           const int64_t* turn_idx, int64_t n, int post_move, int hide_private,
-                          float* out);
+                          int opp_leave, float* out);
 
 // The win table's fitting samples from one .slog (sim/win_table_feature.h):
 // one WinTableSample record per fittable pre-move position of every game, its
@@ -213,9 +216,11 @@ typedef struct DataLoaderHandle DataLoaderHandle;
 // scribblez_task_input_shapes); each game's turns while the bag is non-empty
 // become rows.
 // Returns NULL for an unknown task, or one whose data (e.g. leave values)
-// fails to load.
+// fails to load. `read_beliefs` registers each file's .belief sidecar, for a
+// leaf eval loader whose epochs have a belief_fraction; NULL for another task.
 DataLoaderHandle* scribblez_dl_new(ScribblezSession* s, int64_t memory_budget,
-                                   int num_worker_threads, int num_prefetch_threads, int task);
+                                   int num_worker_threads, int num_prefetch_threads, int task,
+                                   int read_beliefs);
 
 void scribblez_dl_delete(DataLoaderHandle* h);
 
@@ -236,10 +241,12 @@ int64_t scribblez_dl_num_positions(const DataLoaderHandle* h);
 // draws k per game, with `epoch_index` choosing which so that successive
 // epochs cover different turns (DataLoader::EpochConfig). A leave inference
 // loader hides the observer's private history in each row with probability
-// `hide_private_fraction`.
+// `hide_private_fraction`, and a leaf eval loader made with read_beliefs puts
+// each row in belief mode with probability `belief_fraction`. Returns -1 for
+// a belief_fraction without read_beliefs.
 int scribblez_dl_epoch_start(DataLoaderHandle* h, int batch_size, int post_move, int apply_symmetry,
                              uint64_t seed, int turns_per_game, int epoch_index,
-                             double hide_private_fraction);
+                             double hide_private_fraction, double belief_fraction);
 
 // Returns the rows written, 0 once the epoch is exhausted, or -1 if a file
 // became unreadable mid-epoch. `output` needs room for batch_size rows.

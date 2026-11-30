@@ -38,7 +38,7 @@ LeaveQuery SlogLeaveBeliefs::query(const binlog::GamePositionIndex& at) const {
   BlockDecoder decoder(spec, DecodeTask::kLeaveInference);
   std::vector<float> row(BlockDecoder::row_floats_for(DecodeTask::kLeaveInference, spec));
   decoder.decode_one(slog_.data(), slog_path_, at.game_idx, at.turn_idx, /*augment=*/{},
-                     /*post_move=*/false, /*output_row=*/0, row.data(), &forgone_);
+                     /*post_move=*/false, /*output_row=*/0, row.data(), {.forgone = &forgone_});
   LeaveQuery q;
   read_target(row.data() + LeaveInferenceTask::kInputFloats, &q);
   row.resize(LeaveInferenceTask::kInputFloats);

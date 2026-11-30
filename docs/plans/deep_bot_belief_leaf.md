@@ -1,6 +1,6 @@
 # DeepBot phase 2: the belief-input leaf
 
-**Status: proposed 2026-11-25, plan-reviewed; PRs 1 and 2 built.** This is phase 2 of
+**Status: proposed 2026-11-25, plan-reviewed; PRs 1 to 3 built.** This is phase 2 of
 [deep_bot.md](deep_bot.md#phases) sliced into pull requests. What each
 measures shapes the next; no pass or kill thresholds are fixed in advance.
 
@@ -209,6 +209,25 @@ losses of the mover's expected score:
 - the mean over the 16 drawn rows, DeepBot's average today.
 
 Belief mode against that average is phase 2's main measurement.
+
+**As built:**
+- **Which sidecars a loader reads**: the `.forgone` by task, as before, and
+  the `.belief` when the loader is made with `read_beliefs`, which a
+  `belief_fraction` needs. It is a loader choice, not a task's, because
+  deep_bot_generation's leaf trains on DeepBot's games, which have no
+  `.belief` until phase 3. That trainer's leaf keeps `belief_fraction` 0.
+- **The per-row draw** comes from the epoch's seed, as the private-history
+  hiding of leave inference does, rather than from the game, the turn and the
+  epoch. Either way the draw is fixed per epoch and independent of the
+  transposes.
+- **Rows past the region** (the turns that begin with an empty bag) stay in
+  known mode: the opponent holds every unseen tile. So at 0.5, 45% of the
+  rows of v8's held-out games are in belief mode. Loading is as fast with
+  belief rows as without.
+- **The held-out read** takes 2000 rows of the region, fixed by seed, and
+  records `eval_belief_read_belief`, `_known` and `_drawn` per generation.
+  At that size it takes about 8.5 s (16 draws, the 64×4 transformer, on the
+  RTX 5000 Ada), most of it decoding the 36,000 rows.
 
 ## 4. The run
 

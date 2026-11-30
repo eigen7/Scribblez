@@ -167,6 +167,7 @@ def _setup_lib(lib: ctypes.CDLL):
         ctypes.c_int64,
         ctypes.c_int,  # post_move
         ctypes.c_int,  # hide_private
+        ctypes.c_int,  # opp_leave
         ctypes.POINTER(ctypes.c_float),
     ]
 
@@ -244,6 +245,7 @@ def _setup_lib(lib: ctypes.CDLL):
         ctypes.c_int,
         ctypes.c_int,
         ctypes.c_int,
+        ctypes.c_int,  # read_beliefs
     ]
 
     lib.scribblez_dl_delete.restype = None
@@ -272,6 +274,7 @@ def _setup_lib(lib: ctypes.CDLL):
         ctypes.c_int,
         ctypes.c_int,
         ctypes.c_double,  # hide_private_fraction
+        ctypes.c_double,  # belief_fraction
     ]
 
     lib.scribblez_dl_load_batch.restype = ctypes.c_int
@@ -428,6 +431,13 @@ def task_input_floats(task: str = "position_eval") -> int:
     return sum(int(np.prod(s.dims)) for s in task_input_shapes(task))
 
 
+# decode_rows' opp_leave: the opponent's true leave, or the .belief sidecar's
+# belief; an index of 0 or more is its stored draw (the engine's
+# RowAugment::opp_leave).
+OPP_LEAVE_TRUE = -1
+OPP_LEAVE_BELIEF = -2
+
+
 def decode_rows(
     path: str | Path,
     game_idx: np.ndarray,
@@ -435,6 +445,7 @@ def decode_rows(
     post_move: bool = True,
     task: str = "position_eval",
     hide_private: bool = False,
+    opp_leave: int = OPP_LEAVE_TRUE,
 ) -> np.ndarray:
     """Decode specific training rows of `task` from one .slog, addressed by
     (game_idx[j], turn_idx[j]).
@@ -444,7 +455,9 @@ def decode_rows(
     rows with per-position data, such as a held-out set's cached results. The
     leave inference tasks are always pre-move.
     `hide_private` hides a leave inference row's observer's private history
-    (the engine's LeaveHistory::hide_private).
+    (the engine's LeaveHistory::hide_private). `opp_leave` picks the
+    opponent's leave a leaf eval row reads; any but OPP_LEAVE_TRUE reads the
+    .slog's .belief sidecar.
     """
     games = np.ascontiguousarray(game_idx, dtype=np.int64)
     turns = np.ascontiguousarray(turn_idx, dtype=np.int64)
@@ -460,6 +473,7 @@ def decode_rows(
         len(games),
         int(post_move),
         int(hide_private),
+        opp_leave,
         out.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
     )
     if rc != 0:
@@ -854,7 +868,8 @@ class NativeDataLoader:
     """The C++ DataLoader (engine/include/data/data_loader.h).
 
     `task` fixes which training row it decodes (TASK_CODES), over each game's
-    training-eligible turns.
+    training-eligible turns. `read_beliefs` registers each file's .belief
+    sidecar, which a leaf eval epoch's belief_fraction needs.
     """
 
     def __init__(
@@ -863,11 +878,14 @@ class NativeDataLoader:
         num_workers: int = 4,
         num_prefetch: int = 2,
         task: str = "position_eval",
+        read_beliefs: bool = False,
     ):
         self._lib = _lib()
         self._handle = self._lib.scribblez_dl_new(
-            _session(), memory_budget, num_workers, num_prefetch, _task_code(task)
+            _session(), memory_budget, num_workers, num_prefetch, _task_code(task), read_beliefs
         )
+        if not self._handle:
+            raise ValueError(f"no DataLoader for task {task} (read_beliefs={read_beliefs})")
         self._row_floats = task_row_floats(task)
 
     def __del__(self):
@@ -876,8 +894,9 @@ class NativeDataLoader:
             self._handle = None
 
     def add_file(self, path: str | Path, num_games: int, file_size: int):
-        """Register a .slog. Raises OSError if the task's rows read a .forgone
-        sidecar that is missing or does not match the file."""
+        """Register a .slog. Raises OSError if a sidecar the rows read (a
+        .forgone, or a .belief under read_beliefs) is missing or does not
+        match the file."""
         err = ctypes.create_string_buffer(1024)
         rc = self._lib.scribblez_dl_add_file(
             self._handle, str(path).encode("utf-8"), num_games, file_size, err, len(err)
@@ -902,12 +921,14 @@ class NativeDataLoader:
         turns_per_game: int = 0,
         epoch_index: int = 0,
         hide_private_fraction: float = 0.0,
+        belief_fraction: float = 0.0,
     ) -> int:
         """Begin an epoch; returns the number of complete batches. See
-        SlogDataset.iter_batches for turns_per_game, epoch_index and
-        hide_private_fraction."""
+        SlogDataset for hide_private_fraction and belief_fraction, and
+        SlogDataset.iter_batches for turns_per_game and epoch_index. Raises
+        ValueError for a belief_fraction without read_beliefs."""
         self._batch_size = batch_size
-        return self._lib.scribblez_dl_epoch_start(
+        batches = self._lib.scribblez_dl_epoch_start(
             self._handle,
             batch_size,
             int(post_move),
@@ -916,7 +937,11 @@ class NativeDataLoader:
             turns_per_game,
             epoch_index,
             hide_private_fraction,
+            belief_fraction,
         )
+        if batches < 0:
+            raise ValueError(f"belief_fraction {belief_fraction} without read_beliefs")
+        return batches
 
     def load_batch(self) -> np.ndarray | None:
         """The next batch as a fresh array, or None when the epoch is done.

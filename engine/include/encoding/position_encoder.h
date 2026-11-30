@@ -7,6 +7,7 @@
 // A row from a live game is byte-identical to the same row decoded from a
 // .slog. It reuses its buffers between calls, so each worker thread owns one.
 
+#include "belief/leave_summary.h"
 #include "encoding/encode_context.h"
 #include "encoding/game_state_encoder.h"
 #include "encoding/leave_inference_input_encoder.h"
@@ -36,11 +37,27 @@ Rack leave_from_replay(const GameLog& g, int move_turn, const Rack& rack_now);
 Rack opp_leave_from_replay(const GameLog& g, int sampled_turn, const Rack& opp_rack_now);
 
 // How a training row is augmented.
+// RowAugment::opp_leave's values below 0; one of 0 or more is a .belief
+// sidecar's stored draw of that index.
+inline constexpr int kOppLeaveTrue = -1;    // the opponent's true leave (known mode)
+inline constexpr int kOppLeaveBelief = -2;  // the .belief sidecar's belief (belief mode)
+
 struct RowAugment {
   bool transpose = false;  // encode the transposed position (Board::transpose)
   // Leave inference: hide the observer's private history
   // (LeaveHistory::hide_private). Only tasks that record the history read it.
   bool hide_private = false;
+  // Leaf eval: which opponent's leave the row reads, kOppLeaveTrue,
+  // kOppLeaveBelief or a stored draw's index. The decoder resolves it into an
+  // OppLeaveOverride.
+  int opp_leave = kOppLeaveTrue;
+};
+
+// What a leaf eval row reads in place of the opponent's true leave: a belief
+// (belief mode), or another leave (known mode). Both null reads the true one.
+struct OppLeaveOverride {
+  const belief::LeaveSummary* belief = nullptr;
+  const Rack* leave = nullptr;
 };
 
 class PositionEncoder {
@@ -60,10 +77,11 @@ class PositionEncoder {
   // that augmentation.
   // A task that records the move history also reads `forgone`, the game's
   // forgone plays by turn (the .forgone sidecar's entries), which must cover
-  // every move the history holds.
+  // every move the history holds. `opp` replaces the opponent's leave.
   template <typename Task>
   void encode_row(const GameLog& g, int sampled_turn, bool post_move, RowAugment augment,
-                  float* out_row, std::span<const belief::ForgonePlays> forgone = {});
+                  float* out_row, std::span<const belief::ForgonePlays> forgone = {},
+                  const OppLeaveOverride& opp = {});
 
   // Valid after replay_to_sampled / encode_row.
   const GameStateEncoder& enc() const { return enc_; }

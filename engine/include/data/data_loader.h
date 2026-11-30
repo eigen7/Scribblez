@@ -28,6 +28,7 @@
 //   WorkManager     hands WorkUnits to the WorkerThreads
 //   SamplingManager builds the shuffled epoch plan and slices it into batches
 
+#include "data/belief_log.h"
 #include "data/block_decoder.h"
 #include "data/forgone_play_log.h"
 #include "encoding/input_encoder.h"
@@ -60,6 +61,10 @@ class DataLoader {
     int64_t memory_budget = 256LL * 1024 * 1024;  // bytes of resident file bodies
     int num_worker_threads = 4;
     int num_prefetch_threads = 2;
+    // A task with a belief mode (BlockDecoder::has_belief_mode): register each
+    // file's .belief sidecar, which an epoch's belief_fraction needs. Its leave
+    // values are HastyEquity's, which must be initialized.
+    bool read_beliefs = false;
   };
 
   explicit DataLoader(const Params& params);
@@ -70,9 +75,9 @@ class DataLoader {
 
   // `file_size` must be the file's size on disk. The row count is read from the file's own header;
   // `num_games` serves only as a fallback game count (one row per game) if
-  // that header cannot be read. For a task whose rows read the .forgone
-  // sidecar (BlockDecoder::reads_forgone), throws util::Exception if it is
-  // missing or does not match the file.
+  // that header cannot be read. Throws util::Exception if a sidecar the rows
+  // read (the .forgone, BlockDecoder::reads_forgone; the .belief,
+  // Params::read_beliefs) is missing or does not match the file.
   void add_file(const std::string& path, int64_t num_games, int64_t file_size);
 
   // Totals across all registered files.
@@ -100,10 +105,15 @@ class DataLoader {
     // (LeaveHistory::hide_private) in each row with this probability, so the
     // model also learns to read a row whose observer's past is unknown.
     double hide_private_fraction = 0.0;
+    // A task with a belief mode: put each row in belief mode
+    // (RowAugment::opp_leave) with this probability. Needs
+    // Params::read_beliefs.
+    double belief_fraction = 0.0;
   };
 
   // Returns the number of full batches in the epoch. A final partial batch, if
-  // any, comes on top of those.
+  // any, comes on top of those. Throws util::Exception for a belief_fraction
+  // without Params::read_beliefs.
   int epoch_start(const EpochConfig& config);
 
   // Returns the number of rows written: batch_size, fewer on the final batch,
@@ -123,20 +133,26 @@ class DataLoader {
   // game: BlockDecoder::row_turns says which turns `task` includes. The row
   // index is built at construction from the header and metadata table, so an
   // epoch can be planned before any body is loaded.
+  // What each sidecar the rows read is checked against; null for a sidecar
+  // they do not read.
+  struct SidecarKeys {
+    const std::string* forgone_lexicon = nullptr;      // a Dictionary::content_hash
+    const std::string* belief_leave_values = nullptr;  // a LeaveValues::content_hash
+  };
+
   class DataFile {
    public:
-    // A non-null `forgone_lexicon` (a Dictionary::content_hash) means rows read
-    // the file's .forgone sidecar: its header is checked here, so a missing or
-    // mismatched sidecar throws util::Exception on the registering thread, and
-    // it loads and unloads with the body.
+    // Each sidecar `keys` names has its header checked here, so a missing or
+    // mismatched one throws util::Exception on the registering thread, and it
+    // loads and unloads with the body.
     DataFile(const std::string& path, int64_t num_games, int64_t file_size, DecodeTask task,
-             const std::string* forgone_lexicon);
+             const SidecarKeys& keys);
     ~DataFile();
 
     const std::string& path() const { return path_; }
     int64_t num_positions() const { return num_positions_; }
-    // Bytes resident while loaded: the body and any sidecar.
-    int64_t resident_size() const { return file_size_ + forgone_size_; }
+    // Bytes resident while loaded: the body and its sidecars.
+    int64_t resident_size() const { return file_size_ + forgone_size_ + belief_size_; }
     bool is_loaded() const;
 
     // Blocking.
@@ -146,12 +162,12 @@ class DataLoader {
     int64_t unload();
 
     // Blocks until a load attempt resolves, then returns the body, or nullptr
-    // if the file (or its sidecar) could not be read.
+    // if the file (or a sidecar) could not be read.
     const char* buffer() const;
 
-    // The loaded sidecar, or null if rows do not read one. Valid while
+    // The loaded sidecars, null where rows do not read one. Valid while
     // buffer() is non-null.
-    const ForgoneSidecar* forgone() const { return forgone_.get(); }
+    Sidecars sidecars() const { return {forgone_.get(), belief_.get()}; }
 
     GameTurn sample_to_game_turn(int64_t sample_index) const;
 
@@ -163,18 +179,20 @@ class DataLoader {
     int64_t game_base(int64_t game) const { return cumulative_turns_[game]; }
 
    private:
-    // Checks the sidecar's header against the file's game table.
-    void check_forgone(const std::vector<GameMetadata>& metas);
-    // Loads the sidecar beside the body just read; false (logged) on failure.
-    bool load_forgone();
+    // Checks each sidecar's header against the file's game table.
+    void check_sidecars(const std::vector<GameMetadata>& metas);
+    // Loads the sidecars beside the body just read; false (logged) on failure.
+    bool load_sidecars();
 
     std::string path_;
     int64_t num_positions_;
     int64_t file_size_;
     int64_t num_games_ = 0;
-    const std::string* forgone_lexicon_;
+    SidecarKeys keys_;
     int64_t forgone_size_ = 0;
+    int64_t belief_size_ = 0;
     std::unique_ptr<ForgoneSidecar> forgone_;
+    std::unique_ptr<BeliefSidecar> belief_;
 
     // cumulative_turns_[g] is game g's first row index; the extra last entry is
     // num_positions_.
@@ -261,9 +279,9 @@ class DataLoader {
 
   class FileManager {
    public:
-    // `forgone_lexicon` as for DataFile.
+    // `keys` as for DataFile.
     FileManager(int64_t memory_budget, int num_prefetch_threads, DecodeTask task,
-                const std::string* forgone_lexicon);
+                const SidecarKeys& keys);
     ~FileManager();
 
     void append(const std::string& path, int64_t num_games, int64_t file_size);
@@ -293,7 +311,7 @@ class DataLoader {
 
     int64_t memory_budget_;
     DecodeTask task_;
-    const std::string* forgone_lexicon_;
+    SidecarKeys keys_;
 
     mutable std::mutex mutex_;
     mutable std::condition_variable cv_;
@@ -381,7 +399,8 @@ class DataLoader {
                            int turns_per_game, int epoch_index);
 
     // Each row's augmentation: a transpose with probability 1/2 under
-    // apply_symmetry, and a hidden private history at hide_private_fraction.
+    // apply_symmetry, a hidden private history at hide_private_fraction, and
+    // belief mode at belief_fraction.
     void build_augments(const EpochConfig& config);
 
     std::vector<EpochPosition> order_;

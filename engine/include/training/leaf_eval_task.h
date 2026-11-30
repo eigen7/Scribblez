@@ -9,6 +9,8 @@
 // is a rollout leaf: the opponent's draw after that move is back in the pool, a
 // uniform draw from it like the refill the model averages over. Before the
 // opponent's first move their leave is empty and their whole rack is that draw.
+// A belief-mode row (EncodeContext::opp_belief) reads the mover's belief about
+// the opponent's leave in its place.
 //
 // The static leave values are HastyBot's (HastyEquity), the rollout policy's.
 

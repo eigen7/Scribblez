@@ -88,6 +88,11 @@ class DeepBotLeafEvalParams:
     max_rows: int = param(
         -1, "stop the trainer after this many rows (-1 = run until paused)", end=True
     )
+    belief_fraction: float = param(
+        0.5,
+        "the fraction of training rows in belief mode, reading the opponent's leave as the "
+        "mover's belief about it (the generation's .belief sidecars) instead of the true leave",
+    )
     # Optimization.
     batch_size: int = param(256, "minibatch size")
     optimizer: str = param(

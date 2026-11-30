@@ -27,6 +27,7 @@
 // (absolute error up to length / 510 tiles).
 
 #include "belief/leave_params.h"
+#include "belief/leave_summary.h"
 #include "data/binary_log.h"
 #include "game/rack.h"
 #include "game/tile.h"
@@ -85,14 +86,10 @@ static_assert(sizeof(BeliefEntry) == 91, "BeliefEntry must be 91 bytes");
 
 #pragma pack(pop)
 
-// A BeliefEntry in full precision.
-struct LeaveBelief {
+// A BeliefEntry in full precision: its summary, and why the model has a
+// belief or not.
+struct LeaveBelief : belief::LeaveSummary {
   LeaveRowCause cause = LeaveRowCause::kValid;
-  int length = 0;
-  belief::LeaveParams params{};
-  double value_mean = 0;
-  double value_sd = 0;
-  std::array<double, TILE_KINDS> expected{};  // the expected count of each kind in the leave
 
   BeliefEntry pack() const;
   static LeaveBelief unpack(const BeliefEntry& e);
@@ -119,6 +116,12 @@ uint64_t belief_draw_seed(uint32_t game, int turn);
 void write_belief_sidecar(const std::vector<char>& slog, const std::string& slog_path,
                           const Dictionary& dict, const LeaveValueArrays& table,
                           const BeliefModel& model, int draws, const std::string& path);
+
+// Checks the header of the .belief file at `path` against its .slog's game
+// count and forgone_slog_binding and the leave table's content hash, without
+// reading the body. Throws util::Exception naming `path` on any mismatch.
+void validate_belief_file(const std::string& path, uint32_t num_games,
+                          const std::string& leave_values_hash, const std::string& slog_binding);
 
 // A whole .belief file in memory, checked against its .slog and leave table,
 // serving each game's entries. Which model it is under is the caller's to

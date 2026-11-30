@@ -18,7 +18,13 @@ if not (_ENGINE_DIR / "libscribblez_ffi.so").is_file():
 
 from scribblez import ffi, workloads  # noqa: E402
 from scribblez.dataset import SlogDataset  # noqa: E402
-from scribblez.deep_bot_leaf_eval import evaluation, trainer, unit  # noqa: E402
+from scribblez.deep_bot_leaf_eval import (  # noqa: E402
+    belief_read,
+    beliefs,
+    evaluation,
+    trainer,
+    unit,
+)
 from scribblez.deep_bot_leaf_eval.model import (  # noqa: E402
     FILLED,
     GLOBAL_SCALARS,
@@ -52,6 +58,19 @@ def corpus(tmp_path_factory) -> Path:
         pytest.skip("test_slog_writer not built")
     root = tmp_path_factory.mktemp("corpus")
     subprocess.run([str(binary), str(root), "8", "2"], check=True, capture_output=True)
+    return root
+
+
+@pytest.fixture(scope="module")
+def belief_corpus(tmp_path_factory) -> Path:
+    """Games with .belief sidecars holding the held-out set's draws, under
+    test_slog_writer's stub leave model."""
+    binary = _ENGINE_DIR / "test_slog_writer"
+    if not binary.is_file():
+        pytest.skip("test_slog_writer not built")
+    root = tmp_path_factory.mktemp("belief_corpus")
+    flags = [f"--beliefs={beliefs.HOLDOUT_DRAWS}"]
+    subprocess.run([str(binary), str(root), "4", "2", *flags], check=True, capture_output=True)
     return root
 
 
@@ -93,6 +112,28 @@ def test_scalar_features_normalize_counts_and_flag_zeros(batches):
     tilt = scalar[:, LAYOUT["opp_tilt0"] : LAYOUT["opp_tilt0"] + 27]
     torch.testing.assert_close(features[:, 6 * 27 : 7 * 27], tilt)
     torch.testing.assert_close(features[:, -GLOBAL_SCALARS:], scalar[:, LAYOUT["score_diff"] :])
+
+
+def test_the_belief_read_subsample_is_fixed(belief_corpus):
+    slogs = sorted(belief_corpus.glob("*.slog"))
+    picked = belief_read.positions(slogs, count=5)
+    assert sum(len(games) for _, games, _ in picked) == 5
+    again = belief_read.positions(slogs, count=5)
+    for (p, g, t), (q, h, u) in zip(picked, again, strict=True):
+        assert p == q and (g == h).all() and (t == u).all()
+
+
+def test_the_belief_read_reports_each_way(belief_corpus):
+    torch.manual_seed(0)
+    model = LeafEvalModel(_shape("transformer")).eval()
+    slogs = sorted(belief_corpus.glob("*.slog"))
+    m = belief_read.read(model, slogs, torch.device("cpu"))
+    # Fewer rows than the subsample's size: every one is read.
+    assert m["eval_belief_read_rows"] == sum(len(g) for _, g, _ in belief_read.positions(slogs))
+    ways = [m[f"eval_belief_read_{way}"] for way in ("belief", "known", "drawn")]
+    assert all(0 < w < 10 for w in ways)
+    # An untrained model reads the three rows of a position differently.
+    assert len(set(ways)) == 3
 
 
 def _game_metadata(path: Path) -> np.ndarray:

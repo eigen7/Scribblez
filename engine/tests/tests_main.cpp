@@ -1817,7 +1817,7 @@ TEST(ForgoneSidecar, DataLoaderReadsIt) {
   for (uint32_t gi = 0; gi < 4; ++gi) {
     for (int t = metas[gi].eligible_begin; t < metas[gi].eligible_end; ++t) {
       decoder.decode_one(slog.data(), corpus.slog.string(), gi, uint32_t(t), {}, false, 0,
-                         one.data(), &sidecar);
+                         one.data(), {.forgone = &sidecar});
       want.insert(one);
     }
   }

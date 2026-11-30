@@ -18,8 +18,12 @@ namespace binlog {
 
 namespace {
 
+const GameMetadata& metadata(const char* buf, uint32_t game_idx) {
+  return reinterpret_cast<const GameMetadata*>(buf + sizeof(FileHeader))[game_idx];
+}
+
 int eligible_end(const char* buf, uint32_t game_idx) {
-  return reinterpret_cast<const GameMetadata*>(buf + sizeof(FileHeader))[game_idx].eligible_end;
+  return metadata(buf, game_idx).eligible_end;
 }
 
 }  // namespace
@@ -67,6 +71,8 @@ bool BlockDecoder::reads_forgone(DecodeTask task) {
   return task == DecodeTask::kLeaveInference || task == DecodeTask::kPublicLeaveInference;
 }
 
+bool BlockDecoder::has_belief_mode(DecodeTask task) { return task == DecodeTask::kLeafEval; }
+
 GameLog BlockDecoder::game_view(const char* buf, uint32_t game_idx, uint32_t* sampled_turn) {
   return make_game_view(buf, game_idx, scratch_, sampled_turn);
 }
@@ -96,8 +102,9 @@ void BlockDecoder::decode(const char* buf, const std::string& path, int64_t loca
 
 void BlockDecoder::decode_one(const char* buf, const std::string& path, uint32_t game_idx,
                               uint32_t turn_idx, RowAugment augment, bool post_move,
-                              int64_t output_row, float* output, const ForgoneSidecar* forgone) {
-  RELEASE_ASSERT((forgone != nullptr) == reads_forgone(task_));
+                              int64_t output_row, float* output, const Sidecars& sidecars) {
+  RELEASE_ASSERT((sidecars.forgone != nullptr) == reads_forgone(task_));
+  RELEASE_ASSERT(augment.opp_leave == kOppLeaveTrue || has_belief_mode(task_));
   const FileHeader* hdr = reinterpret_cast<const FileHeader*>(buf);
   if (hdr->magic != kMagic) {
     std::cerr << "BlockDecoder: bad magic in " << path << "\n";
@@ -120,16 +127,18 @@ void BlockDecoder::decode_one(const char* buf, const std::string& path, uint32_t
       return;
     case DecodeTask::kLeaveInference:
       decode_leave_row<LeaveInferenceTask>(buf, path, g, game_idx, turn_idx, augment, out,
-                                           *forgone);
+                                           *sidecars.forgone);
       return;
     case DecodeTask::kPublicLeaveInference:
       // A public row already withholds the private history; hiding it would
       // only widen the target's leave pool, with no input to say so.
-      decode_leave_row<PublicLeaveInferenceTask>(buf, path, g, game_idx, turn_idx,
-                                                 {.transpose = augment.transpose}, out, *forgone);
+      decode_leave_row<PublicLeaveInferenceTask>(
+        buf, path, g, game_idx, turn_idx, {.transpose = augment.transpose}, out, *sidecars.forgone);
       return;
     case DecodeTask::kLeafEval:
-      pos_.encode_row<LeafEvalTask>(g, int(turn_idx), /*post_move=*/true, augment, out);
+      pos_.encode_row<LeafEvalTask>(
+        g, int(turn_idx), /*post_move=*/true, augment, out, /*forgone=*/{},
+        opp_leave_override(buf, path, game_idx, turn_idx, augment.opp_leave, sidecars.belief));
       return;
   }
 }
@@ -144,6 +153,26 @@ void BlockDecoder::decode_leave_row(const char* buf, const std::string& path, co
   }
   pos_.encode_row<Task>(g, int(turn_idx), /*post_move=*/false, augment, out,
                         forgone.game(game_idx));
+}
+
+OppLeaveOverride BlockDecoder::opp_leave_override(const char* buf, const std::string& path,
+                                                  uint32_t game_idx, uint32_t turn_idx,
+                                                  int opp_leave, const BeliefSidecar* belief) {
+  if (opp_leave == kOppLeaveTrue) return {};
+  if (!belief) throw util::Exception("{}: a belief-mode or drawn row needs its .belief", path);
+  const std::span<const BeliefEntry> entries = belief->game(game_idx);
+  const int k = int(turn_idx) - int(metadata(buf, game_idx).eligible_begin);
+  if (k < 0 || k >= int(entries.size())) return {};
+  if (opp_leave == kOppLeaveBelief) {
+    opp_belief_ = LeaveBelief::unpack(entries[size_t(k)]);
+    return {.belief = &opp_belief_};
+  }
+  if (opp_leave >= belief->draws()) {
+    throw util::Exception("{}: draw {} asked of a .belief holding {}", path, opp_leave,
+                          belief->draws());
+  }
+  opp_draw_ = belief->draw(game_idx, size_t(k), opp_leave);
+  return {.leave = &opp_draw_};
 }
 
 const Board& BlockDecoder::replay_board(const char* buf, uint32_t game_idx, uint32_t turn_idx) {
