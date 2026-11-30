@@ -16,7 +16,9 @@ compares sibling leaves, where hook errors would matter most (see
 [What the metric does not settle](#what-the-metric-does-not-settle)).
 
 Run by David Shin and Claude on 2026-10-23: localhost, `asus-laptop`, and one
-AWS rental, through the tag queue.
+AWS rental, through the tag queue. These runs read input format version 2.
+Version 3 removed the join planes without a further ablation
+([plans/deep_bot_belief_leaf.md](plans/deep_bot_belief_leaf.md#2-input-format-version-3-known-mode-only)).
 
 ## The model
 
