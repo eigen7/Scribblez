@@ -108,17 +108,25 @@ struct HostTables {
 // The leaf eval row as the device encoder writes it:
 // encoding/leaf_eval_input_encoder.h's layout, which hasty_rollouts_gpu.cpp
 // asserts these match.
-constexpr int kLeafSpatialPlanes = 95;
+constexpr int kLeafSpatialPlanes = 83;
 constexpr int kLeafBlankPlane = 26;
 constexpr int kLeafPremiumPlane0 = 27;
 constexpr int kLeafCrossPlane0 = 31;
-constexpr int kLeafJoinPlane0 = 83;
-constexpr int kLeafScalars = 94;
-constexpr int kLeafScoreDiff = 3 * rollout_abi::kTileKinds;  // after the three seats' counts
-constexpr int kLeafBagAfterRefills0 = kLeafScoreDiff + 4;    // after the pool size
+constexpr int kLeafScalars = 126;
+// The per-tile blocks, rollout_abi::kTileKinds each.
+constexpr int kLeafMyLeave0 = 0;
+constexpr int kLeafOppLeave0 = rollout_abi::kTileKinds;
+constexpr int kLeafUnseen0 = 2 * rollout_abi::kTileKinds;
+constexpr int kLeafOppTilt0 = 3 * rollout_abi::kTileKinds;
+// The globals.
+constexpr int kLeafScoreDiff = 4 * rollout_abi::kTileKinds;
+constexpr int kLeafMyLeaveValue = kLeafScoreDiff + 1;
+constexpr int kLeafOppLeaveValueMean = kLeafScoreDiff + 2;
+constexpr int kLeafOppLeaveLength = kLeafScoreDiff + 6;
+constexpr int kLeafPoolSize = kLeafScoreDiff + 8;
+constexpr int kLeafBagAfterRefills0 = kLeafScoreDiff + 9;
 constexpr int kLeafBagBuckets = 9;
 constexpr float kLeafScoreScale = 100.0f;
-constexpr float kLeafFaceValueScale = 10.0f;
 constexpr float kLeafLeaveValueScale = 25.0f;
 constexpr float kLeafCountScale = 100.0f;
 

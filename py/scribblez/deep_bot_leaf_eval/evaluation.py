@@ -40,18 +40,17 @@ BAG_SPLITS = (("bag_empty", True), ("bag_left", False))
 EPS = 1e-6
 
 
-def _seat_size(scalar: np.ndarray, offset: str) -> np.ndarray:
-    """Per row, the tiles in the seat whose counts start at LAYOUT[offset]."""
+def _block_size(scalar: np.ndarray, offset: str) -> np.ndarray:
+    """Per row, the tiles in the per-tile block that starts at LAYOUT[offset]."""
     return scalar[:, LAYOUT[offset] : LAYOUT[offset] + 27].sum(axis=1).round().astype(np.int64)
 
 
 def _seat_sizes(scalar: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(my leave, the opponent's, the pool) sizes per row."""
-    return (
-        _seat_size(scalar, "my_leave0"),
-        _seat_size(scalar, "opp_leave0"),
-        _seat_size(scalar, "pool0"),
-    )
+    """(my leave, the opponent's, the pool) sizes per row. The opponent's is
+    the length slot, which belief mode keeps exact where its expected counts
+    are not; the pool is the unseen tiles less it."""
+    opp = np.rint(scalar[:, LAYOUT["opp_leave_length"]] * RACK_SIZE).astype(np.int64)
+    return _block_size(scalar, "my_leave0"), opp, _block_size(scalar, "unseen0") - opp
 
 
 def refills_empty_bag(scalar: np.ndarray) -> np.ndarray:
@@ -65,7 +64,7 @@ def win_table_features(scalar: np.ndarray) -> np.ndarray:
     my_size, opp_size, pool = _seat_sizes(scalar)
     my_spread = np.rint(scalar[:, LAYOUT["score_diff"]] * SCORE_DIFF_SCALE)
     opp_value = (
-        scalar[:, LAYOUT["opp_leave_value"]].astype(np.float64) * LAYOUT["leave_value_scale"]
+        scalar[:, LAYOUT["opp_leave_value_mean"]].astype(np.float64) * LAYOUT["leave_value_scale"]
     )
     cell_spread = -my_spread + opp_value
     their_refill = np.minimum(RACK_SIZE - opp_size, pool)

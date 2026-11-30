@@ -9,8 +9,8 @@ run it by hand, from py/:
     python3 -m scripts.deep_bot_leaf_eval.gen_parity_fixture --out-dir /tmp/leaf_fixture
 
 Files written into --out-dir:
-  * model.onnx      -- a randomly initialized conv model with join planes,
-                       stamped with LEAVE_VALUES as its leave values.
+  * model.onnx      -- a randomly initialized conv model, stamped with
+                       LEAVE_VALUES as its leave values.
   * leave_values.txt -- LEAVE_VALUES.
   * inputs.bin      -- N rows x the row's floats, spatial then scalar, as
                        LeafEvalInputEncoder::encode writes them.
@@ -31,7 +31,7 @@ from scribblez.deep_bot_leaf_eval.model import LAYOUT, LeafEvalModel, LeafEvalSh
 from scribblez.deep_bot_leaf_eval.onnx_export import OUTPUTS, export_onnx
 
 BOARD_SIZE = 15
-SPATIAL_PLANES = LAYOUT["join_plane0"] + LAYOUT["join_planes"]
+SPATIAL_PLANES = LAYOUT["spatial_planes"]
 SCALAR_SIZE = LAYOUT["scalar_floats"]
 SPATIAL_FLOATS = SPATIAL_PLANES * BOARD_SIZE * BOARD_SIZE
 LEAVE_VALUES = "parity-fixture-leave-values"
@@ -42,7 +42,7 @@ EXPECTED_FLOATS = 3 + 2 + 5 * 225 + 2 * 225 + 3 + 2
 
 def build_model(seed: int) -> LeafEvalModel:
     torch.manual_seed(seed)
-    shape = LeafEvalShape(trunk="conv", join_planes=True, width=8, depth=2, num_heads=1)
+    shape = LeafEvalShape(trunk="conv", width=8, depth=2, num_heads=1)
     model = LeafEvalModel(shape)
     with torch.no_grad():
         for p in model.heads.parameters():

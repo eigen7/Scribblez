@@ -1,6 +1,6 @@
 # DeepBot phase 2: the belief-input leaf
 
-**Status: proposed 2026-11-25, plan-reviewed; PR 1 built.** This is phase 2 of
+**Status: proposed 2026-11-25, plan-reviewed; PRs 1 and 2 built.** This is phase 2 of
 [deep_bot.md](deep_bot.md#phases) sliced into pull requests. What each
 measures shapes the next; no pass or kill thresholds are fixed in advance.
 
@@ -160,17 +160,20 @@ registers read them together:
 `kLeafEvalFormatVersion` becomes 3, and exports, checkpoints and the engine's
 gate follow it.
 
-**The encoders**: `LeafEvalInput` takes the opponent's side either as a
-concrete leave or as a belief record. In this PR only concrete leaves reach
-it. The device encoder takes the same change through `LeafState`, and
-`gpu_kernel_tests` gains a case for the version 3 rows.
+**The encoders**: both write the version 3 row in known mode, the belief's
+slots zero. The belief record `LeafEvalInput` will take for belief mode is
+PR 3's, which has its only caller, so `LeafEvalInput` and `LeafState` are
+unchanged here. `gpu_kernel_tests`' leaf cases compare every float of the
+device's rows with the CPU encoder's. On version 3 rows they need no new case.
+The Python row tests pin the known-mode slots.
 
 **The model**: the transformer's tile registers read, per tile, my count, the
-opponent's count, the unseen count and the tilt, each with its zero flag.
-That widens the register projection from `2 × NUM_SEATS`. An expected count
-is zero only where the pool has none of the tile, so its zero flag means
-"absent from the pool" in belief mode. The conv trunk reads the same blocks as
-features.
+opponent's count and the unseen count, each with its zero flag, and the tilt:
+seven features, where `2 × NUM_SEATS` was six. The tilt has no zero flag,
+since a tilt is not a count and its 0 means "as likely as a uniform draw". An
+expected count is zero only where the pool has none of the tile, so its zero
+flag means "absent from the pool" in belief mode. The conv trunk reads the same
+blocks as features.
 
 **Also changed:**
 - **`evaluation.py`**: it reads the pool from its slot, which version 3 gives

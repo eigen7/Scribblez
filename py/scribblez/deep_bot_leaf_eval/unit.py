@@ -42,7 +42,6 @@ LEAVE_VALUES_KEY = "leave_values"
 def model_shape(params) -> LeafEvalShape:
     return LeafEvalShape(
         trunk=params.trunk,
-        join_planes=params.join_planes,
         width=params.width,
         depth=params.depth,
         num_heads=params.num_heads,

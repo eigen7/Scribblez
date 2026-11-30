@@ -2,22 +2,21 @@
 
 SubtreeBot's rollouts, which it was designed for, ended after one player moved
 from a full rack and the other replied, neither drawing. This model values
-such a leaf from the side of the player who just moved: both leaves are known,
-and the pool (every tile on neither the board nor a leave) is where both
-refills come from. A search evaluates one leaf per rollout, so the model is
-small.
+such a leaf from the side of the player who just moved, the opponent's leave
+known or believed (known and belief mode). A search evaluates one leaf per
+rollout, so the model is small.
 
 The input is the engine's leaf eval row (encoding/leaf_eval_input_encoder.h).
-The scalars reach either trunk as features: each seat's per-tile counts
-normalized by the tile's total, a zero flag per count (so "none left" need not
-be learned as the small end of a line), then the score differential, both
-leave values, the pool size and the bag after both refills, one-hot.
+The scalars reach either trunk as features: per tile, my leave's, the
+opponent's and the unseen counts, each normalized by the tile's total, a zero
+flag per count (so "none left" need not be learned as the small end of a
+line), and the belief's tilt; then the globals as the row scales them.
 
 `trunk` picks the tower:
 
   transformer  one token per cell (a linear embedding of its planes plus a
                learned per-cell embedding, which carries position and the
-               premium squares), one register per tile kind (its three seats'
+               premium squares), one register per tile kind (its per-tile
                features plus a learned tile embedding), and one global token
                (the global scalars). Pre-norm layers of LayerNorm, attention
                without position encoding, and a GELU MLP: under TensorRT at
@@ -26,9 +25,6 @@ leave values, the pool size and the bag after both refills, one-hot.
                traffic rather than FLOPs.
   conv         spatial_trunk.py's conv tower, the features injected at the
                stem. ~3x the transformer's TensorRT throughput at equal FLOPs.
-
-`join_planes` False drops the row's join planes, for measuring what they give
-each trunk.
 
 Outputs, with position_eval's heads and losses: wld (B, 3) logits, the value
 used at inference, and score_diff (B, 2) [mean, std]. Two per-square heads read
@@ -69,12 +65,14 @@ from scribblez.trunk_arms import TRUNK_TRANSFORMER
 
 LAYOUT = format_layout()["constants"]["deep_bot_leaf_eval"]
 BOARD_CELLS = 15 * 15
-NUM_SEATS = 3  # my leave, the opponent's, the pool
-# The scalars after the seats' counts: score diff, both leave values, pool
-# size, then the bag after both refills, one-hot.
+SPATIAL_PLANES = LAYOUT["spatial_planes"]
+COUNT_BLOCKS = 3  # my leave, the opponent's, the unseen tiles
+# Per tile: the normalized counts, their zero flags, then the belief's tilt.
+FEATURES_PER_TILE = 2 * COUNT_BLOCKS + 1
+TILE_FEATURES = FEATURES_PER_TILE * N_TILES
+# The scalars after the per-tile blocks, the row's globals.
 GLOBAL_SCALARS = LAYOUT["scalar_floats"] - LAYOUT["score_diff"]
-SEAT_FEATURES = 2 * NUM_SEATS * N_TILES  # normalized counts, then zero flags
-SCALAR_FEATURES = SEAT_FEATURES + GLOBAL_SCALARS
+SCALAR_FEATURES = TILE_FEATURES + GLOBAL_SCALARS
 # The transformer's MLP hidden width, as a multiple of its width.
 MLP_RATIO = 3
 SQUARE_FATE_CLASSES = 5
@@ -92,26 +90,24 @@ NORM_INPUT = "norm_input"
 @dataclass(frozen=True)
 class LeafEvalShape:
     trunk: str
-    join_planes: bool
     width: int  # channels
     depth: int  # transformer layers, or conv residual blocks
     num_heads: int  # transformer only
     normalize_scalar: bool = True  # conv only (SpatialTrunk's)
 
-    def spatial_planes_used(self) -> int:
-        return LAYOUT["join_plane0"] + (LAYOUT["join_planes"] if self.join_planes else 0)
-
 
 def scalar_features(input_scalar: torch.Tensor, tile_counts: torch.Tensor) -> torch.Tensor:
-    """(B, row scalars) -> (B, SCALAR_FEATURES): per seat and tile, the count
-    normalized by the tile's total, then the zero flags, then the global
-    scalars as the row scales them."""
-    seats = input_scalar[:, LAYOUT["my_leave0"] : LAYOUT["pool0"] + N_TILES]
-    seats = seats.unflatten(1, (NUM_SEATS, N_TILES))
-    normalized = (seats / tile_counts).flatten(1)
-    zero = (seats == 0).to(seats.dtype).flatten(1)
+    """(B, row scalars) -> (B, SCALAR_FEATURES): FEATURES_PER_TILE blocks of
+    N_TILES (each count block normalized by the tile's total, then each one's
+    zero flags, then the tilt), then the global scalars as the row scales
+    them."""
+    counts = input_scalar[:, LAYOUT["my_leave0"] : LAYOUT["unseen0"] + N_TILES]
+    counts = counts.unflatten(1, (COUNT_BLOCKS, N_TILES))
+    normalized = (counts / tile_counts).flatten(1)
+    zero = (counts == 0).to(counts.dtype).flatten(1)
+    tilt = input_scalar[:, LAYOUT["opp_tilt0"] : LAYOUT["opp_tilt0"] + N_TILES]
     global_scalars = input_scalar[:, LAYOUT["score_diff"] : LAYOUT["scalar_floats"]]
-    return torch.cat([normalized, zero, global_scalars], dim=1)
+    return torch.cat([normalized, zero, tilt, global_scalars], dim=1)
 
 
 class TransformerLayer(nn.Module):
@@ -146,10 +142,10 @@ class TransformerTrunk(nn.Module):
     def __init__(self, shape: LeafEvalShape):
         super().__init__()
         c = shape.width
-        self.cell_proj = nn.Linear(shape.spatial_planes_used(), c)
+        self.cell_proj = nn.Linear(SPATIAL_PLANES, c)
         self.cell_embed = nn.Parameter(torch.randn(BOARD_CELLS, c) * 0.02)
         self.tile_embed = nn.Parameter(torch.randn(N_TILES, c) * 0.02)
-        self.register_proj = nn.Linear(2 * NUM_SEATS, c)
+        self.register_proj = nn.Linear(FEATURES_PER_TILE, c)
         self.global_embed = nn.Parameter(torch.randn(c) * 0.02)
         self.global_proj = nn.Linear(GLOBAL_SCALARS, c)
         self.layers = nn.ModuleList(
@@ -158,13 +154,13 @@ class TransformerTrunk(nn.Module):
         self.final_norm = nn.LayerNorm(c)
 
     def _registers(self, features: torch.Tensor) -> torch.Tensor:
-        """(B, N_TILES, C): each tile's three normalized counts and zero flags."""
-        seats = features[:, :SEAT_FEATURES].unflatten(1, (2 * NUM_SEATS, N_TILES))
-        return self.tile_embed + self.register_proj(seats.transpose(1, 2))
+        """(B, N_TILES, C): each tile's FEATURES_PER_TILE features."""
+        per_tile = features[:, :TILE_FEATURES].unflatten(1, (FEATURES_PER_TILE, N_TILES))
+        return self.tile_embed + self.register_proj(per_tile.transpose(1, 2))
 
     def _tokens(self, spatial: torch.Tensor, features: torch.Tensor) -> torch.Tensor:
         cells = self.cell_proj(spatial.flatten(2).transpose(1, 2)) + self.cell_embed
-        global_token = self.global_embed + self.global_proj(features[:, SEAT_FEATURES:])
+        global_token = self.global_embed + self.global_proj(features[:, TILE_FEATURES:])
         return torch.cat([cells, self._registers(features), global_token[:, None]], dim=1)
 
     def forward(
@@ -187,7 +183,7 @@ class ConvTrunk(nn.Module):
     def __init__(self, shape: LeafEvalShape):
         super().__init__()
         self.tower = SpatialTrunk(
-            shape.spatial_planes_used(),
+            SPATIAL_PLANES,
             SCALAR_FEATURES,
             shape.width,
             shape.depth,
@@ -368,8 +364,7 @@ class LeafEvalModel(HeadedModel):
     ) -> dict[str, torch.Tensor]:
         if self.training:
             self.norm_inputs.start()
-        spatial = input_spatial[:, : self.shape.spatial_planes_used()]
-        x, value_in = self.trunk(spatial, scalar_features(input_scalar, self.tile_counts))
+        x, value_in = self.trunk(input_spatial, scalar_features(input_scalar, self.tile_counts))
         out = {name: head(x, value_in) for name, head in self.heads.items()}
         if self.training:
             out[NORM_INPUT] = self.norm_inputs.take()

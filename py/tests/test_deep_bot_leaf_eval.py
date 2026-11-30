@@ -34,6 +34,7 @@ from scribblez.deep_bot_leaf_eval.model import (  # noqa: E402
     OwnershipHead,
     SquarePointsHead,
 )
+from scribblez.generational.optim import recalibrate_batchnorm  # noqa: E402
 from scribblez.leave_inference import win_table  # noqa: E402
 from scribblez.paths import TagPaths  # noqa: E402
 from scribblez.position_eval.train_loop import run_epoch  # noqa: E402
@@ -60,26 +61,21 @@ def batches(corpus) -> list[dict]:
     return list(ds.iter_batches(64, seed=0))
 
 
-def _shape(trunk: str, join_planes: bool = True) -> LeafEvalShape:
-    return LeafEvalShape(trunk=trunk, join_planes=join_planes, width=16, depth=1, num_heads=2)
+def _shape(trunk: str) -> LeafEvalShape:
+    return LeafEvalShape(trunk=trunk, width=16, depth=1, num_heads=2)
 
 
 @pytest.mark.parametrize("trunk", TRUNKS)
-def test_without_join_planes_the_model_ignores_them(batches, trunk):
+@pytest.mark.parametrize("block", ["my_leave0", "opp_leave0", "unseen0", "opp_tilt0"])
+def test_the_model_reads_every_per_tile_block(batches, trunk, block):
+    """Belief mode's tilt included, though known-mode rows leave it 0."""
     torch.manual_seed(0)
-    model = LeafEvalModel(_shape(trunk, join_planes=False)).eval()
+    model = LeafEvalModel(_shape(trunk)).eval()
     spatial, scalar = batches[0]["input_spatial"], batches[0]["input_scalar"]
-    scrambled = spatial.clone()
-    scrambled[:, LAYOUT["join_plane0"] :] = torch.rand_like(scrambled[:, LAYOUT["join_plane0"] :])
+    moved = scalar.clone()
+    moved[:, LAYOUT[block] : LAYOUT[block] + 27] += 1.0
     with torch.no_grad():
-        a, b = model(spatial, scalar), model(scrambled, scalar)
-    for name in ("wld", "score_diff"):
-        torch.testing.assert_close(a[name], b[name])
-    with_planes = LeafEvalModel(_shape(trunk)).eval()
-    with torch.no_grad():
-        assert not torch.allclose(
-            with_planes(spatial, scalar)["wld"], with_planes(scrambled, scalar)["wld"]
-        )
+        assert not torch.allclose(model(spatial, scalar)["wld"], model(spatial, moved)["wld"])
 
 
 def test_scalar_features_normalize_counts_and_flag_zeros(batches):
@@ -89,11 +85,13 @@ def test_scalar_features_normalize_counts_and_flag_zeros(batches):
     scalar = batches[0]["input_scalar"]
     features = scalar_features(scalar, torch.tensor(TILE_COUNTS, dtype=torch.float32))
     assert features.shape == (len(scalar), SCALAR_FEATURES)
-    pool = scalar[:, LAYOUT["pool0"] : LAYOUT["pool0"] + 27]
-    normalized_pool = features[:, 2 * 27 : 3 * 27]
-    torch.testing.assert_close(normalized_pool * torch.tensor(TILE_COUNTS).float(), pool)
-    zero_pool = features[:, 5 * 27 : 6 * 27]
-    torch.testing.assert_close(zero_pool, (pool == 0).float())
+    unseen = scalar[:, LAYOUT["unseen0"] : LAYOUT["unseen0"] + 27]
+    normalized_unseen = features[:, 2 * 27 : 3 * 27]
+    torch.testing.assert_close(normalized_unseen * torch.tensor(TILE_COUNTS).float(), unseen)
+    zero_unseen = features[:, 5 * 27 : 6 * 27]
+    torch.testing.assert_close(zero_unseen, (unseen == 0).float())
+    tilt = scalar[:, LAYOUT["opp_tilt0"] : LAYOUT["opp_tilt0"] + 27]
+    torch.testing.assert_close(features[:, 6 * 27 : 7 * 27], tilt)
     torch.testing.assert_close(features[:, -GLOBAL_SCALARS:], scalar[:, LAYOUT["score_diff"] :])
 
 
@@ -148,6 +146,9 @@ def test_epoch_and_eval(batches, corpus, tmp_path, trunk):
     for _ in range(3):
         result = run_epoch(model, optimizer, iter(batch), cpu, unit.loss_config(params))
         assert np.isfinite(result.losses["total"])
+    # As the trainer does before every evaluation (optim_arm.eval_mode): three
+    # steps leave the conv trunk's running statistics near their initial values.
+    recalibrate_batchnorm(model, [(b["input_spatial"], b["input_scalar"]) for b in batch])
     after = evaluation.evaluate(model, iter(batch), cpu, table, win_table.MACONDO_WIN_TABLE)
     assert after["eval_wld_nll"] < before["eval_wld_nll"]
     assert after["eval_ownership_nll"] < before["eval_ownership_nll"]
@@ -310,7 +311,7 @@ def test_the_layout_and_gpu_table_make_the_default_arms_queueable():
     # The trainer's peak, then the belief tool's beside it, cold.
     extra = 0.5 + TRT_WORKSPACE_GB + deep_bot_leaf_eval.TRAINER_GPU_HEADROOM_GB
     for trunk, peak in (("transformer", 1.76), ("conv", 1.01)):
-        arm = dataclasses.replace(params, trunk=trunk, join_planes=False)
+        arm = dataclasses.replace(params, trunk=trunk)
         assert deep_bot_leaf_eval.gpu_need(arm, "train") == pytest.approx(peak + extra)
     assert deep_bot_leaf_eval.gpu_need(params, "generate") == 0.0
     # Unmeasured: a wider model.

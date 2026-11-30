@@ -1458,28 +1458,6 @@ __device__ float leave_value_of_counts(const uint8_t* counts) {
   return leave_lookup(key);
 }
 
-// The join planes' seat fit (leaf_eval_input_encoder.cpp's seat_fit): how
-// many of the seat's tiles satisfy the cross-check `mask`, and the highest
-// face value among them. A blank fits any square that allows some letter.
-struct SeatFit {
-  int fitting;
-  int max_value;
-};
-
-__device__ SeatFit seat_fit(const int* counts, uint32_t mask) {
-  SeatFit fit{0, 0};
-  for (int t = 0; t < kTileKinds; ++t) {
-    const int n = counts[t];
-    if (n == 0) continue;
-    const bool fits = t == kBlankTile ? mask != 0 : ((mask >> t) & 1u) != 0;
-    if (!fits) continue;
-    fit.fitting += n;
-    const int value = t == kBlankTile ? 0 : c_tile_values[t];
-    fit.max_value = max(fit.max_value, value);
-  }
-  return fit;
-}
-
 // BoardPlanes::encode's premium plane for a cell, or -1.
 __device__ inline int premium_plane_offset(int cell) {
   const int lm = c_letter_mult[cell], wm = c_word_mult[cell];
@@ -1494,8 +1472,9 @@ __device__ inline int premium_plane_offset(int cell) {
 struct LeafSmem {
   uint8_t sq[kSquares];
   int board_counts[kTileKinds];
-  int seat_counts[3][kTileKinds];  // my leave, the opponent's, the pool
-  int pool_size;
+  int unseen[kTileKinds];  // on neither the board nor my leave
+  int unseen_size;
+  int opp_leave_size;
 };
 
 // Fills `s` from `leaf`, the whole block taking part.
@@ -1510,16 +1489,17 @@ __device__ void load_leaf(const LeafState& leaf, LeafSmem& s) {
   __syncthreads();
   if (threadIdx.x < kTileKinds) {
     const int t = threadIdx.x;
-    s.seat_counts[0][t] = leaf.leaves[0][t];
-    s.seat_counts[1][t] = leaf.leaves[1][t];
-    s.seat_counts[2][t] =
-      c_tile_distribution[t] - s.board_counts[t] - leaf.leaves[0][t] - leaf.leaves[1][t];
+    s.unseen[t] = c_tile_distribution[t] - s.board_counts[t] - leaf.leaves[0][t];
   }
   __syncthreads();
   if (threadIdx.x == 0) {
-    int pool = 0;
-    for (int t = 0; t < kTileKinds; ++t) pool += s.seat_counts[2][t];
-    s.pool_size = pool;
+    int unseen = 0, opp = 0;
+    for (int t = 0; t < kTileKinds; ++t) {
+      unseen += s.unseen[t];
+      opp += leaf.leaves[1][t];
+    }
+    s.unseen_size = unseen;
+    s.opp_leave_size = opp;
   }
   __syncthreads();
 }
@@ -1532,27 +1512,8 @@ __device__ inline uint32_t cross_mask_at(const LeafState& leaf, int axis, int ce
   return axis == 0 ? leaf.cross_mask[0][cell] : leaf.cross_mask[1][c * kBoardSize + r];
 }
 
-// Whether `cell` has a tile beside it across the play axis.
-__device__ inline bool has_cross_neighbor(const uint8_t* sq, int axis, int cell) {
-  const int r = cell / kBoardSize, c = cell % kBoardSize;
-  const int dr = axis == 0 ? 1 : 0, dc = 1 - dr;
-  return (r - dr >= 0 && c - dc >= 0 && sq[(r - dr) * kBoardSize + (c - dc)] != 0) ||
-         (r + dr < kBoardSize && c + dc < kBoardSize && sq[(r + dr) * kBoardSize + (c + dc)] != 0);
-}
-
-// Join plane `j` (seat-major, then axis, then fit / face value) at empty
-// `cell`: set only on hook squares.
-__device__ float join_plane_value(const LeafState& leaf, const LeafSmem& s, int j, int cell) {
-  const int seat = j / 4, axis = (j / 2) % 2, kind = j % 2;
-  if (!has_cross_neighbor(s.sq, axis, cell)) return 0.0f;
-  const SeatFit fit = seat_fit(s.seat_counts[seat], cross_mask_at(leaf, axis, cell));
-  if (fit.fitting == 0) return 0.0f;
-  if (kind == 1) return float(fit.max_value) / kLeafFaceValueScale;
-  return seat == 2 ? float(fit.fitting) / float(s.pool_size) : 1.0f;
-}
-
 // Spatial plane `plane` at `cell`: the board planes, then (on empty squares
-// only) the cross-check and join planes.
+// only) the cross-check planes.
 __device__ float plane_value(const LeafState& leaf, const LeafSmem& s, int plane, int cell) {
   const uint8_t g = s.sq[cell];
   if (plane < kLeafBlankPlane) return (g != 0 && glyph_letter(g) == plane) ? 1.0f : 0.0f;
@@ -1561,11 +1522,8 @@ __device__ float plane_value(const LeafState& leaf, const LeafSmem& s, int plane
     return premium_plane_offset(cell) == plane - kLeafPremiumPlane0 ? 1.0f : 0.0f;
   }
   if (g != 0) return 0.0f;
-  if (plane < kLeafJoinPlane0) {
-    const int l = (plane - kLeafCrossPlane0) % 26, axis = (plane - kLeafCrossPlane0) / 26;
-    return float((cross_mask_at(leaf, axis, cell) >> l) & 1u);
-  }
-  return join_plane_value(leaf, s, plane - kLeafJoinPlane0, cell);
+  const int l = (plane - kLeafCrossPlane0) % 26, axis = (plane - kLeafCrossPlane0) / 26;
+  return float((cross_mask_at(leaf, axis, cell) >> l) & 1u);
 }
 
 // LeafEvalInputEncoder::bag_bucket of the leaf's board.
@@ -1575,22 +1533,25 @@ __device__ int bag_bucket(const LeafSmem& s) {
   return min(max(off_board - 2 * rollout_abi::kRackSize, 0), kLeafBagBuckets - 1);
 }
 
-// The row's scalars: the three seats' tile counts, then the score
-// differential, both leave values, the pool size and the bag after both
-// refills, one-hot.
+// The row's scalars in known mode: the per-tile blocks (my leave, the
+// opponent's, the unseen tiles, and the belief's tilt, 0), then the globals,
+// the belief's terms and the mode flag 0.
 __device__ void write_leaf_scalars(const LeafState& leaf, const LeafSmem& s, float* sc) {
   if (threadIdx.x < kTileKinds) {
-    for (int seat = 0; seat < 3; ++seat) {
-      sc[seat * kTileKinds + threadIdx.x] = float(s.seat_counts[seat][threadIdx.x]);
-    }
+    const int t = threadIdx.x;
+    sc[kLeafMyLeave0 + t] = float(leaf.leaves[0][t]);
+    sc[kLeafOppLeave0 + t] = float(leaf.leaves[1][t]);
+    sc[kLeafUnseen0 + t] = float(s.unseen[t]);
+    sc[kLeafOppTilt0 + t] = 0.0f;
   }
   if (threadIdx.x == 0) {
+    for (int k = kLeafScoreDiff; k < kLeafScalars; ++k) sc[k] = 0.0f;
     sc[kLeafScoreDiff] = float(leaf.scores[0] - leaf.scores[1]) / kLeafScoreScale;
-    sc[kLeafScoreDiff + 1] = leave_value_of_counts(leaf.leaves[0]) / kLeafLeaveValueScale;
-    sc[kLeafScoreDiff + 2] = leave_value_of_counts(leaf.leaves[1]) / kLeafLeaveValueScale;
-    sc[kLeafScoreDiff + 3] = float(s.pool_size) / kLeafCountScale;
-    const int bucket = bag_bucket(s);
-    for (int b = 0; b < kLeafBagBuckets; ++b) sc[kLeafBagAfterRefills0 + b] = b == bucket ? 1.0f : 0.0f;
+    sc[kLeafMyLeaveValue] = leave_value_of_counts(leaf.leaves[0]) / kLeafLeaveValueScale;
+    sc[kLeafOppLeaveValueMean] = leave_value_of_counts(leaf.leaves[1]) / kLeafLeaveValueScale;
+    sc[kLeafOppLeaveLength] = float(s.opp_leave_size) / float(rollout_abi::kRackSize);
+    sc[kLeafPoolSize] = float(s.unseen_size - s.opp_leave_size) / kLeafCountScale;
+    sc[kLeafBagAfterRefills0 + bag_bucket(s)] = 1.0f;
   }
 }
 

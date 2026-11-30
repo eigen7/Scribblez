@@ -1,14 +1,13 @@
 """Export a LeafEvalModel to ONNX for the engine's TensorRT loader
 (engine/include/nn/model_specs.h, LeafEvalSpec).
 
-The graph takes a row (`input_spatial`, (batch, 95, 15, 15), and
-`input_scalar`, (batch, 94)) and emits every head, in OUTPUTS order: `wld`
+The graph takes a row (`input_spatial`, (batch, 83, 15, 15), and
+`input_scalar`, (batch, 126)) and emits every head, in OUTPUTS order: `wld`
 logits (batch, 3), `score_diff` (batch, 2: mean, std), `ownership` logits
 (batch, 5, 15, 15), `square_points` (batch, 2, 15, 15: mean, variance),
 `going_out` logits (batch, 3) and `end_points` (batch, 2: mean, variance).
 The engine values a rollout's leaf by `wld` and completes the sim's maps and
-end-of-game outcome past the leaf with the rest. A model trained without the
-join planes still takes the full row; its graph slices the planes it reads.
+end-of-game outcome past the leaf with the rest.
 The metadata carries the format version, the leave values the row's scalars
 were priced with (which the engine checks before loading:
 nn::check_leave_values), and the generation's provenance.
@@ -18,7 +17,7 @@ matches and analyses read it. As a script: export a tag's rolling checkpoint as
 its latest generation. The checkpoint holds the served weights: the trainer
 checkpoints in eval mode, the averaged iterate with recalibrated batch norm.
 
-    python -m scribblez.deep_bot_leaf_eval.onnx_export --tag leaf-conv-nojoin
+    python -m scribblez.deep_bot_leaf_eval.onnx_export --tag v9
 """
 
 import argparse
@@ -63,8 +62,7 @@ def export_onnx(
     the content hash of the leave values its rows were priced with;
     `provenance` (tag, generation, rows) is recorded verbatim."""
     device = next(model.parameters()).device
-    spatial_planes = LAYOUT["join_plane0"] + LAYOUT["join_planes"]
-    dummy_spatial = torch.zeros(1, spatial_planes, board_size, board_size, device=device)
+    dummy_spatial = torch.zeros(1, LAYOUT["spatial_planes"], board_size, board_size, device=device)
     dummy_scalar = torch.zeros(1, LAYOUT["scalar_floats"], device=device)
     names = ("input_spatial", "input_scalar", *OUTPUTS)
     export_graph(
@@ -80,7 +78,6 @@ def export_onnx(
             TABLE_KEY: leave_values,
             "lexicon": DEFAULT_LEXICON,
             "trunk": model.shape.trunk,
-            "join_planes": "1" if model.shape.join_planes else "0",
             **{k: str(v) for k, v in provenance.items()},
         },
         opset=opset,
@@ -97,7 +94,6 @@ def export_checkpoint(ckpt: dict, out: Path, tag: str) -> dict[str, object]:
         )
     shape = LeafEvalShape(
         trunk=params["trunk"],
-        join_planes=bool(params["join_planes"]),
         width=int(params["width"]),
         depth=int(params["depth"]),
         num_heads=int(params["num_heads"]),
