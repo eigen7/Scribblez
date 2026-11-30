@@ -228,6 +228,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name="generate",
             title="Generator (GPU)",
+            background=True,
             runner="scribblez.workloads.deep_bot_generation:run_generate",
             tag_files="scribblez.workloads.deep_bot_generation:seed_release_files",
             gpu=True,
@@ -258,6 +259,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name="measure",
             title="Matches (GPU)",
+            background=True,
             runner="scribblez.deep_bot_generation.measure:run",
             dispatch="scribblez.deep_bot_generation.measure_dispatch:tick",
             inputs="scribblez.workloads.deep_bot_generation:inputs",
@@ -269,6 +271,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name=positions_backfill.ROLE,
             title="Positions backfill (GPU)",
+            background=True,
             runner="scribblez.workloads.deep_bot_generation:run_backfill",
             singleton=True,
             kinds=("local",),

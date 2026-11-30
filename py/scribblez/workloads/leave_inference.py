@@ -129,6 +129,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name="generate",
             title="Generator",
+            background=True,
             runner="scribblez.workloads.leave_inference:run_generate",
             stats=GENERATOR_STATS,
         ),

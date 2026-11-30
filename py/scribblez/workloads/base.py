@@ -83,6 +83,12 @@ class RoleSpec:
     # Whether the role needs a GPU: its container gets the machine's GPUs, and
     # a machine known to have none refuses it.
     gpu: bool = False
+    # Whether the role is background throughput work (generators, matches)
+    # that yields the CPU to the rest of a machine's work, a trainer's above
+    # all: its slots run at a lower CPU priority (dashboard/workers.py's
+    # BACKGROUND_WORKER_NICE and BACKGROUND_CPU_SHARES), and take all of an
+    # otherwise idle machine.
+    background: bool = False
     # The worker image a remote slot runs on (cloud/runtime_abi.py): "engine"
     # when the binaries and the FFI cover the role, "torch" when it imports the
     # training stack. Independent of `gpu`: match eval uses a GPU on the engine

@@ -295,6 +295,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name="generate",
             title="Generator",
+            background=True,
             runner="scribblez.workloads.position_eval:run_generate",
             stats=GENERATOR_STATS,
         ),
@@ -313,6 +314,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name="match_eval",
             title="Match eval (GPU)",
+            background=True,
             runner="scribblez.match_eval.runner:run",
             dispatch="scribblez.match_eval.dispatch:tick",
             singleton=True,

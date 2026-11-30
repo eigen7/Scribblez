@@ -514,7 +514,7 @@ class FakeSshMachine:
     def container_logs(self, name: str) -> str:
         return ""
 
-    def create_container(self, name, image, env, gpus=False, volume=None):
+    def create_container(self, name, image, env, gpus=False, volume=None, cpu_shares=None):
         host = self._host()
         worker = _worker_from_env(env)
         host.containers[name] = Container("stopped", worker, dict(env))

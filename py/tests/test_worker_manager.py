@@ -1266,6 +1266,7 @@ class _RecordingSshMachine(_FakeSshMachine):
 
     state = "stopped"
     ops: list = []
+    cpu_shares: dict = {}  # by container name
 
     def start_container(self, name):
         self.ops.append(("start", name))
@@ -1273,8 +1274,9 @@ class _RecordingSshMachine(_FakeSshMachine):
     def pull_image(self, image):
         self.ops.append(("pull", image))
 
-    def create_container(self, name, image, env, *, gpus=False, volume=None):
+    def create_container(self, name, image, env, *, gpus=False, volume=None, cpu_shares=None):
         self.ops.append(("create", "gpu" if gpus else name))
+        self.cpu_shares[name] = cpu_shares
 
     def copy_into_container(self, name, dest_dir, archive):
         self.ops.append(("payload", name))
@@ -2067,6 +2069,48 @@ def test_a_gpu_role_gets_the_machines_gpus(manager, monkeypatch):
     ]
 
 
+def test_background_work_yields_the_cpu_to_a_trainer_on_its_machine():
+    """Generators and matches run below a trainer, which with the tools it
+    runs (deep_bot_leaf_eval's sidecars) otherwise shares a machine's cores
+    with a generator on every one of them."""
+    for spec in workloads.WORKLOADS.values():
+        for role in spec.roles:
+            expected = role.name in ("generate", "match_eval", "measure", "backfill")
+            assert role.background == expected, (spec.name, role.name)
+            nice = workers_mod._local_nice(role)
+            assert nice == (
+                workers_mod.BACKGROUND_WORKER_NICE if expected else workers_mod.LOCAL_WORKER_NICE
+            )
+
+
+def test_a_background_roles_container_gets_a_lower_cpu_weight(manager, monkeypatch):
+    """On an ssh machine each slot is a container, whose CPU the kernel shares
+    by cgroup weight before any nice applies."""
+    spec = workloads.get("position_eval")
+    task = tasks.TaskRecord(workload=spec.name, tag="t", params={}, created_at=0.0)
+    monkeypatch.setattr(workers_mod, "SshMachine", _RecordingSshMachine)
+    monkeypatch.setattr(WorkerManager, "_run_ssh_container", _REAL_RUN_SSH_CONTAINER)
+    monkeypatch.setattr(WorkerManager, "_creds", lambda self: _CREDS)
+    monkeypatch.setattr(WorkerManager, "_bundle_for_start", lambda self, spec, task, w, key: "b1")
+    monkeypatch.setattr(workers_mod, "bundle_worker_env", lambda *a, **k: {})
+    monkeypatch.setattr(_RecordingSshMachine, "cpu_shares", {})
+    # The trainer's data home volume, which this test does not need.
+    monkeypatch.setattr(
+        _RecordingSshMachine, "create_volume", lambda self, name: None, raising=False
+    )
+    _RecordingSshMachine.ops = []
+    for wid, role in (("tr", "train"), ("g", "generate")):
+        w = tasks.WorkerRecord(
+            worker_id=wid, role=role, kind="ssh", desired_state="paused", host="user@laptop"
+        )
+        task.workers.append(w)
+        manager._run_ssh_container(spec, task, w)
+    assert _RecordingSshMachine.cpu_shares == {
+        _container_name(spec, "t", "tr"): None,
+        _container_name(spec, "t", "g"): workers_mod.BACKGROUND_CPU_SHARES,
+    }
+
+
 def test_a_running_container_still_holding_output_is_not_stopped_by_a_redeploy(
     manager, spec, task, monkeypatch
 ):
@@ -2225,10 +2269,11 @@ def test_an_ssh_trainers_machine_is_its_tags_data_home(manager):
 
 def test_local_workers_run_niced_in_their_own_session(manager, spec, task, monkeypatch, tmp_path):
     """A local worker yields the machine to whatever short job competes with it
-    -- a bundle build for a billing fleet above all -- by running at
-    LOCAL_WORKER_NICE, applied in the child before exec so its threads inherit
-    it. It runs in a session of its own, so only the dashboard's SIGTERM, which
-    it answers by flushing, stops it."""
+    -- a bundle build for a billing fleet above all -- by running niced,
+    applied in the child before exec so its threads inherit it: a generator,
+    background work, at BACKGROUND_WORKER_NICE. It runs in a session of its
+    own, so only the dashboard's SIGTERM, which it answers by flushing, stops
+    it."""
     monkeypatch.setattr(WorkerManager, "_spawn_local", _REAL_SPAWN_LOCAL)
     monkeypatch.setattr(
         WorkerManager, "_log_file", lambda self, spec, tag, name: open(tmp_path / "log", "ab")
@@ -2246,7 +2291,7 @@ def test_local_workers_run_niced_in_their_own_session(manager, spec, task, monke
     monkeypatch.setattr(workers_mod.subprocess, "Popen", popen)
     w = manager.add_local(spec, task, "generate", threads=4)
     manager._spawn_local(spec, task, w)
-    assert niced == [workers_mod.LOCAL_WORKER_NICE] and w.pid == 4242
+    assert niced == [workers_mod.BACKGROUND_WORKER_NICE] and w.pid == 4242
     assert spawned["argv"][-1] == "cloud.worker_entrypoint"
     assert spawned["new_session"]  # out of reach of a Ctrl-C in the dashboard's terminal
 
@@ -2427,7 +2472,7 @@ def test_an_ssh_trainers_container_runs_the_torch_image_with_local_records(
         def create_volume(self, name):
             pass
 
-        def create_container(self, name, image, env, *, gpus=False, volume=None):
+        def create_container(self, name, image, env, *, gpus=False, volume=None, cpu_shares=None):
             envs[name] = (image, gpus)
 
     monkeypatch.setattr(workers_mod, "SshMachine", _Recording)
@@ -2892,7 +2937,7 @@ def test_a_home_machine_container_mounts_the_tag_volume(manager, monkeypatch):
         def create_volume(self, name):
             volumes.append(name)
 
-        def create_container(self, name, image, env, *, gpus=False, volume=None):
+        def create_container(self, name, image, env, *, gpus=False, volume=None, cpu_shares=None):
             runs[name.rsplit("-", 1)[-1]] = (
                 len(seeded),
                 volume,
@@ -3136,7 +3181,7 @@ def test_a_new_trainer_container_is_seeded_with_the_controllers_state(manager, m
         def create_volume(self, name):
             pass
 
-        def create_container(self, name, image, env, *, gpus=False, volume=None):
+        def create_container(self, name, image, env, *, gpus=False, volume=None, cpu_shares=None):
             envs[name.rsplit("-", 1)[-1]] = env.get("SCZ_STATE_SEED")
 
     monkeypatch.setattr(workers_mod, "SshMachine", _Recording)
