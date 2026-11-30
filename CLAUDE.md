@@ -82,10 +82,10 @@ Layout -- where data lives and what provisions it:
     SCRIBBLEZ_DEFAULT_KWG points at NWL23.kwg here.
   - ccache/ -- the compiler cache every checkout's engine build shares
     (CCACHE_DIR, set by the dev image).
-  - macondo/ -- Macondo checkout (look here for Macondo questions), cloned at a pinned tag by py/build.py. It
-    bundles the leave values (data/strategy/\<lexicon\>/leaves.klv2) and
-    pre-endgame table that `HastyEquity::default_leaves_path()` /
-    `default_peg_path()` read.
+  - macondo/ -- Macondo checkout (look here for Macondo questions), cloned at
+    a pinned tag by py/build.py. It bundles the leave values
+    (data/strategy/\<lexicon\>/leaves.klv2) and pre-endgame table that
+    `HastyEquity::default_leaves_path()` / `default_peg_path()` read.
   - AlphaZeroArcade/ -- AlphaZeroArcade checkout - a project of the author
     that he sometimes references in chats
   - devenv_utils/ -- working clone of the devenv_utils repo, where changes to

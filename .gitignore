@@ -19,8 +19,8 @@ data/lexica/
 .cache/
 compile_commands.json
 # Personal Claude Code settings (permissions etc.) -- keep out of version control.
+# .claude/settings.json is shared: it registers the format-on-edit hook.
 .claude/settings.local.json
-.claude/settings.json
 
 # Core dumps (crashed engine runs drop them in the cwd)
 core.*
