@@ -102,6 +102,8 @@ Layout -- where data lives and what provisions it:
     bundles the leave values (data/strategy/\<lexicon\>/leaves.klv2) and
     pre-endgame table that `HastyEquity::default_leaves_path()` /
     `default_peg_path()` read.
+  - AlphaZeroArcade/ -- AlphaZeroArcade checkout - a project of the author
+    that he sometimes references in chats
   - devenv_utils/ -- working clone of the devenv_utils repo, where changes to
     the vendored subtrees/devenv_utils copy are authored (see
     subtrees/devenv_utils/SUBTREES.md).
