@@ -322,6 +322,7 @@ class SshMachine:
         *,
         gpus: bool = False,
         volume: tuple[str, str] | None = None,
+        cpu_shares: int | None = None,
     ):
         """Create container `name` from `image`, without starting it: its
         payload is copied in first (copy_into_container), and start_container
@@ -336,8 +337,12 @@ class SshMachine:
         on the machine, starting the container fails with a clear error.
 
         `volume` is (named volume, mount point): a volume shared with the
-        machine's other containers that mount it (create_volume)."""
+        machine's other containers that mount it (create_volume).
+
+        `cpu_shares` is the container's CPU weight against the machine's other
+        containers under contention (Docker's default: 1024)."""
         mount = ["--mount", f"source={volume[0]},target={volume[1]}"] if volume else []
+        shares = ["--cpu-shares", str(cpu_shares)] if cpu_shares is not None else []
         self._mutate(
             [
                 "docker",
@@ -345,6 +350,7 @@ class SshMachine:
                 "--pull=never",
                 *(["--gpus", "all"] if gpus else []),
                 *mount,
+                *shares,
                 "--name",
                 name,
                 "--env-file",

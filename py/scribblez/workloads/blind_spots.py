@@ -215,6 +215,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name="generate",
             title="Surveyor",
+            background=True,
             runner="scribblez.workloads.blind_spots:run_generate",
             stats=StatsSpec(
                 unit="positions",

@@ -26,6 +26,7 @@ Cloud operations need <mount>/cloud/credentials.json. Credentials load lazily,
 so a local-only dashboard works without them.
 """
 
+import functools
 import json
 import os
 import shlex
@@ -121,6 +122,18 @@ DEAD_SLOT_GRACE_SECONDS = 600.0
 # process about ten times a worker's CPU share under contention, and an idle
 # machine still gives the worker all of it.
 LOCAL_WORKER_NICE = 10
+# A background role's (RoleSpec.background) local workers run lower still, so
+# that a trainer on the same machine, and the tools it runs, get about seven
+# times their CPU share under contention: a generator on every core otherwise
+# halves the speed of a trainer's per-generation sidecar writing. Each local
+# worker is its own session, which does not separate them here: the dev
+# container's processes are outside the root cgroup, where the kernel's
+# per-session autogroups would make nice apply only within a session.
+BACKGROUND_WORKER_NICE = 19
+# The same for an ssh slot's container, whose CPU the kernel shares between
+# containers by cgroup weight before any process's nice applies: Docker's
+# default --cpu-shares is 1024.
+BACKGROUND_CPU_SHARES = 128
 # Per-machine key material for rented machines (known_hosts files), under
 # <workload>/<tag>/<name>: a machine's name is unique only within its task
 # (_next_machine_name), so two tasks' `aws-1` must not share a file.
@@ -459,6 +472,11 @@ def check_worker_images_current(mount_root: Path):
             "take the bundle the dashboard copies in. Rebuild it from the host: "
             "./build_and_push_worker_image.py"
         )
+
+
+def _local_nice(role: workloads.RoleSpec) -> int:
+    """The nice level a local worker of `role` runs at."""
+    return BACKGROUND_WORKER_NICE if role.background else LOCAL_WORKER_NICE
 
 
 def _key(spec: workloads.WorkloadSpec, tag: str, worker_id: str = "") -> str:
@@ -897,7 +915,9 @@ class WorkerManager:
             env=env,
             stdout=log,
             stderr=subprocess.STDOUT,
-            preexec_fn=lambda: os.nice(LOCAL_WORKER_NICE),  # inherited by its sim threads
+            preexec_fn=functools.partial(
+                os.nice, _local_nice(spec.role(w.role))
+            ),  # inherited by its children
             # Its own session: a Ctrl-C in the dashboard's terminal must not
             # interrupt it mid-step. The dashboard's shutdown SIGTERMs it, which
             # it answers by flushing what it has and exiting.
@@ -1135,8 +1155,11 @@ class WorkerManager:
             # _bundle_for_start saw the bundle cover this slot's arch.
             arch = self._slot_arch(spec, task, w)
             env["SCZ_BUNDLE_ARCH"] = arch
-            gpus = spec.role(w.role).gpu
-            machine.create_container(name, image, env, gpus=gpus, volume=volume)
+            role_spec = spec.role(w.role)
+            cpu_shares = BACKGROUND_CPU_SHARES if role_spec.background else None
+            machine.create_container(
+                name, image, env, gpus=role_spec.gpu, volume=volume, cpu_shares=cpu_shares
+            )
             self._copy_payload(machine, name, role, w.bundle_id, arch)
             self._seed_stats(machine, name, spec, task, w.worker_id)
             machine.start_container(name)

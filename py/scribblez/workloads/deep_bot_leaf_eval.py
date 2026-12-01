@@ -355,6 +355,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name="generate",
             title="Generator",
+            background=True,
             runner="scribblez.workloads.deep_bot_leaf_eval:run_generate",
             stats=GENERATOR_STATS,
         ),
@@ -373,6 +374,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name="match_eval",
             title="Match eval (GPU)",
+            background=True,
             runner="scribblez.workloads.deep_bot_leaf_eval:run_match",
             dispatch="scribblez.match_eval.dispatch:tick",
             inputs="scribblez.workloads.deep_bot_leaf_eval:inputs",
@@ -384,6 +386,7 @@ SPEC = WorkloadSpec(
         RoleSpec(
             name=positions_backfill.ROLE,
             title="Positions backfill (GPU)",
+            background=True,
             runner="scribblez.workloads.deep_bot_leaf_eval:run_backfill",
             singleton=True,
             kinds=("local",),
