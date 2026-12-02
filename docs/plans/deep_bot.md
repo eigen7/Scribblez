@@ -338,6 +338,11 @@ represent any distribution of positions.
      positions.
 3. **The greedy player:** DeepBot in belief mode, one evaluation per
    candidate. Measure its speed and its strength against today's DeepBot.
+   Built as `--type=deepbot --belief-mode --candidates=0` (every legal
+   move). Its speed is measured: about 7.8 games a second against
+   EndgameHastyBot, where today's DeepBot plays 28 (39 at 256-row leaf
+   calls) and belief mode over static equity's top 10 plays 62. Its
+   strength is a match_arms experiment.
 4. **The labeled-turn search** in the engine: paired draws, racing, `k`
    greedy plies, a known-mode cutoff. It emits belief-mode and known-mode
    rows.
