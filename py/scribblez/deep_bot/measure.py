@@ -61,7 +61,7 @@ def agent_spec(ctx: WorkerContext, number: int) -> str:
     it."""
     p = ctx.params
     inbox = ctx.tag_paths().match_inbox_dir(ctx.worker_id)
-    return release_spec(inbox, number, p.match_candidates, p.match_opp_leaves)
+    return release_spec(inbox, number, p)
 
 
 def opponent_spec(ctx: WorkerContext, opponent: str) -> str:
@@ -79,7 +79,7 @@ def analyze_positions(ctx: WorkerContext, number: int, work: Path) -> Path:
         inbox / release.export_rel(number, LEAF),
         inbox / release.export_rel(number, LEAVE),
         p.analysis_opp_leaves,
-        p.match_candidates,
+        p.candidates,
         work / "positions",
         ctx.threads,
     )

@@ -146,11 +146,11 @@ class BeliefRouteTest(tornado.testing.AsyncHTTPTestCase):
     def _get(self, position: int):
         return self.fetch(f"/api/deep_bot_leaf_eval/belief?task=deep_bot&tag=t&position={position}")
 
-    def test_a_position_is_charted_under_release_0(self):
+    def test_a_position_is_charted_under_the_newest_release(self):
         r = self._get(AVERT)
         assert r.code == 200
         belief = json.loads(r.body)["belief"]
-        assert belief["model"] == "release 0, the self-play's"
+        assert belief["model"] == "release 0, the newest"
         assert len(belief["presence"]) == 27 and belief["leave_value"]["inferred"]["sd"] > 0
 
     def test_a_position_out_of_range_is_a_404(self):

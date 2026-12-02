@@ -32,7 +32,6 @@ from scribblez.paths import DONE_SUFFIX, TagPaths
 from scribblez.workloads import deep_bot, selfplay_gen
 from scribblez.workloads.base import WorkerContext
 from scribblez.workloads.deep_bot import DeepBotParams
-from scribblez.workloads.selfplay_gen import ChunkSidecar
 
 SPEC = workloads.get("deep_bot")
 PARAMS = DeepBotParams(
@@ -113,10 +112,10 @@ def _ctx(tmp_path, role: str, max_cycles: int = 1, worker_id: str = "local-0") -
     )
 
 
-def test_every_cycle_plays_leafbot_on_release_0_with_its_forgone_plays(tmp_path, monkeypatch):
+def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeypatch):
     paths = SPEC.paths("t", tmp_path)
     _publish(paths, 0)
-    played = []
+    played, sidecar_models = [], []
 
     def run_games(out_dir, player_spec, **kwargs):
         played.append(player_spec)
@@ -125,36 +124,59 @@ def test_every_cycle_plays_leafbot_on_release_0_with_its_forgone_plays(tmp_path,
             _publish(paths, 1)  # the trainer publishes while the first chunk plays
         return 0
 
-    def write_forgone(chunk_dir, threads):
+    def write_sidecars(leave, chunk_dir, threads):
+        sidecar_models.append(leave)
         for slog in chunk_dir.glob("*.slog"):
-            slog.with_suffix(".forgone").write_bytes(b"x")
+            for suffix in deep_bot.CHUNK_SIDECARS:
+                slog.with_suffix(suffix).write_bytes(b"x")
 
     monkeypatch.setattr(selfplay_gen, "run_games", run_games)
-    sidecar = ChunkSidecar((".forgone",), write_forgone)
-    monkeypatch.setattr(deep_bot, "FORGONE_SIDECAR", sidecar)
+    monkeypatch.setattr(deep_bot, "write_chunk_sidecars", write_sidecars)
 
     assert deep_bot.run_generate(_ctx(tmp_path, "generate", max_cycles=2)) == 0
 
-    leaf, leave = (release.export_path(paths, 0, kind) for kind in (LEAF, LEAVE))
-    want = (
-        f"--type=deepbot-endgame --leaf-model={leaf} --leave-inference={leave} "
-        "--candidates=10 --opp-leaves=16"
-    )
-    assert played == [want, want]  # release 1 changes nothing
+    def spec(number):
+        leaf, leave = (release.export_path(paths, number, kind) for kind in (LEAF, LEAVE))
+        return (
+            f"--type=deepbot-endgame --leaf-model={leaf} --leave-inference={leave} "
+            "--candidates=0 --opp-leaves=16 --belief-mode"
+        )
+
+    assert played == [spec(0), spec(1)]
+    assert sidecar_models == [release.export_path(paths, n, LEAVE) for n in (0, 1)]
     staged = sorted(p.suffix for p in (paths.data_dir / "staging").iterdir())
-    assert staged == [".forgone", ".forgone", ".slog", ".slog"]
+    assert staged == [".belief", ".belief", ".forgone", ".forgone", ".slog", ".slog"]
     tag_files = workloads.resolve(SPEC.role("generate").tag_files)
     assert tag_files(paths, PARAMS) == [
-        "releases/release_000000/leave.onnx",
-        "releases/release_000000/leaf.onnx",
-        "releases/release_000000/manifest.json",
+        "releases/release_000001/leave.onnx",
+        "releases/release_000001/leaf.onnx",
+        "releases/release_000001/manifest.json",
     ]
 
 
-def test_a_generator_without_release_0_fails(tmp_path):
-    with pytest.raises(FileNotFoundError, match="no release 0"):
+def test_a_generator_without_a_release_fails(tmp_path):
+    with pytest.raises(FileNotFoundError, match="no release under"):
         deep_bot.run_generate(_ctx(tmp_path, "generate"))
     assert workloads.resolve(SPEC.role("generate").tag_files)(SPEC.paths("t", tmp_path), None) == []
+
+
+def test_the_policy_params_name_deepbots_options(tmp_path):
+    known = replace(PARAMS, candidates=10, belief_mode=False, opp_leaves=8)
+    spec = deep_bot.deepbot_spec(Path("leaf.onnx"), Path("leave.onnx"), known)
+    assert spec.endswith("--candidates=10 --opp-leaves=8")
+    with pytest.raises(ParamsError, match="games_per_chunk"):
+        replace(PARAMS, games_per_chunk=0)
+
+
+def test_progress_names_the_newest_release_and_complete_reads_the_cursor(tmp_path):
+    paths = SPEC.paths("t", tmp_path)
+    assert deep_bot.progress(SPEC, paths, PARAMS) == []
+    _publish(paths, 0)
+    _publish(paths, 1)
+    lifecycle.write_train_state(paths, {"generation_index": 1, "rows_trained": 42})
+    assert deep_bot.progress(SPEC, paths, PARAMS) == [("release", 1), ("games trained on", 42)]
+    assert not deep_bot.complete(SPEC, paths, replace(PARAMS, max_generations=2))
+    assert deep_bot.complete(SPEC, paths, replace(PARAMS, max_generations=1))
 
 
 @pytest.fixture
@@ -309,7 +331,7 @@ def test_the_worker_plays_its_match_and_analyzes_with_hastybots(paths, tmp_path,
     inbox = paths.match_inbox_dir("local-0")
     (player0, player1, pairs, seed, slog_dir) = played[0]
     assert f"--leaf-model={inbox / release.export_rel(2, LEAF)}" in player0
-    assert "--candidates=10 --opp-leaves=16" in player0
+    assert "--candidates=0 --opp-leaves=16 --belief-mode" in player0
     assert player1 == matches.HASTYBOT_SPEC
     assert (pairs, seed, slog_dir) == (2, 7, None)  # the games are not kept
     (spec,) = analyzed
@@ -345,7 +367,7 @@ def test_the_match_against_release_0_plays_its_leafbot(paths, tmp_path, monkeypa
     assert played == [
         f"--type=deepbot-endgame --leaf-model={inbox / release.export_rel(0, LEAF)} "
         f"--leave-inference={inbox / release.export_rel(0, LEAVE)} "
-        "--candidates=10 --opp-leaves=16"
+        "--candidates=0 --opp-leaves=16 --belief-mode"
     ]
     assert not (paths.data_dir / leaf_positions.rel(2)).exists()  # analyzed with HastyBot's
 

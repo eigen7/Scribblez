@@ -74,10 +74,11 @@ tags and results remain valid for that variant.
 - **The leaf network and the leave inference model**, each trained by its own
   workload on HastyBot self-play (`deep_bot_leaf_eval`, `leave_inference`).
   Together they are DeepBot's generation 0.
-- **`deep_bot_generation`**, one generation step of DeepBot taken by hand: it
-  plays DeepBot on its seeds against itself and trains both models on those
-  games. Its policy is fixed for the tag's life; the continuous workload of
-  phase 5 replaces it.
+- **`deep_bot`**, DeepBot's generations: it plays DeepBot against itself on
+  the newest release of its two models, by default the greedy player, and
+  trains both models on those games, publishing them as the next release.
+  Its rows' targets are still game results; phase 4's searched values come
+  next.
 - **The Positions tab** of both leaf workloads: the known positions
   ([positions/NWL23/known-positions](../positions/NWL23/known-positions/README.md))
   under each analyzed generation, the leaf's value of every move, and the
@@ -101,12 +102,11 @@ tags and results remain valid for that variant.
 - **Predicts**: win/draw/loss, the score difference, and continuation heads
   (each square's fate, going out, end-of-game points).
 - **Trained on**: the outcomes of the games it is read in, first HastyBot
-  self-play (`deep_bot_leaf_eval`), then DeepBot's own
-  (`deep_bot_generation`). Phase 2 adds the belief as an input; phase 5 trains
-  it on searched values instead of game results alone.
+  self-play (`deep_bot_leaf_eval`), then DeepBot's own (`deep_bot`). It
+  reads the opponent's leave as a belief in half its rows; phase 5 trains it
+  on searched values instead of game results alone.
 - **Served**: through TensorRT on the GPU, by the hasty-rollout backend, which
-  encodes its rows on the device. Phase 2 either ports the version 3 input
-  into that kernel or replaces the path with one that encodes on the CPU.
+  encodes its rows on the device, belief-mode rows included.
 
 ### The leave inference model
 

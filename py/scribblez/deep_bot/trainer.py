@@ -34,11 +34,11 @@ from scribblez.generational import data_home, lifecycle, state_pair
 from scribblez.generational.checkpoint import GenerationalState
 from scribblez.generational.controls import CpuController, default_controls
 from scribblez.generational.records import TrainRecorder, read_controls
-from scribblez.leave_inference import forgone
 from scribblez.paths import TagPaths
 from scribblez.position_eval.trainer import OutputDeliverer, ensure_window, wait_for_generation
 from scribblez.train_common import timed_print
 from scribblez.workloads.base import WorkerContext, await_tag_file
+from scribblez.workloads.deep_bot import CHUNK_SIDECARS
 from scribblez.workloads.worker import WorkerStats, WorkerStopped
 
 # Release 0's record key prefix.
@@ -212,7 +212,7 @@ def run(ctx: WorkerContext) -> int:
     ensure_newest_release(by_kind, paths, ctx.tag, run_ctx["remote"], state)
     ensure_window(paths, ctx.sink, state.generation_index, params.window)
     lifecycle.write_train_state(paths, asdict(state))
-    run_ctx["data_home"] = data_home.start_for(ctx, paths, params, chunk_sidecars=(forgone.SUFFIX,))
+    run_ctx["data_home"] = data_home.start_for(ctx, paths, params, chunk_sidecars=CHUNK_SIDECARS)
     try:
         run_generations(by_kind, baseline, recorder, paths, params, state, run_ctx)
     except (KeyboardInterrupt, WorkerStopped):
