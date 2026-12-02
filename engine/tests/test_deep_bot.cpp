@@ -3,9 +3,10 @@
 // candidate the leaf values best, whatever its static equity; values each at
 // the position after it, over opponent leaves of the length the opponent
 // kept, empty before the opponent's first move and a whole rack after a
-// pass; asks the leave inference model at each modelled turn; and values a
-// candidate that empties the bag like any other. Skips without the NWL23
-// lexicon and HastyBot's leave values.
+// pass; asks the leave inference model at each modelled turn; values a
+// candidate that empties the bag like any other; and in belief mode values
+// each candidate once under the turn's belief, every legal move with no cap.
+// Skips without the NWL23 lexicon and HastyBot's leave values.
 
 #include "agent/deep_bot.h"
 #include "agent/hasty_bot.h"
@@ -18,10 +19,12 @@
 #include "sim/monte_carlo_leaf_values.h"
 #include "sim/rollout_values.h"
 #include "sim/sim_runner.h"
+#include "util/exception.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <climits>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -157,6 +160,34 @@ std::vector<Wld> CallRecorder::predict_wld(std::span<const CpuLeaf* const> leave
   for (const CpuLeaf* leaf : leaves)
     out.push_back(leaf->leaves[1].count(Tile::from_char('Q')) > 0 ? Wld{0, 0, 1} : Wld{1, 0, 0});
   return out;
+}
+
+// A leaf that loses everywhere, recording each call's size and each leaf's
+// belief (copied, since a leaf holds it only for the call) and whether its
+// opponent's leave was empty.
+class BeliefRecorder : public LeafValues {
+ public:
+  std::vector<Wld> predict_wld(std::span<const CpuLeaf* const> leaves) override;
+
+  std::vector<size_t> sizes;
+  std::vector<belief::LeaveSummary> beliefs;
+  bool all_in_belief_mode = true;
+};
+
+std::vector<Wld> BeliefRecorder::predict_wld(std::span<const CpuLeaf* const> leaves) {
+  sizes.push_back(leaves.size());
+  for (const CpuLeaf* leaf : leaves) {
+    if (!leaf->opp_belief || leaf->leaves[1].size() > 0) all_in_belief_mode = false;
+    if (leaf->opp_belief) beliefs.push_back(*leaf->opp_belief);
+  }
+  return std::vector<Wld>(leaves.size(), Wld{0, 0, 1});
+}
+
+DeepBot::Params belief_params(int candidates) {
+  DeepBot::Params p = small_params(1);
+  p.candidates = candidates;
+  p.belief_mode = true;
+  return p;
 }
 
 // An opponent that passes every turn, keeping its whole rack.
@@ -397,6 +428,54 @@ TEST(DeepBot, TheBestValueIsTheEarliestOnTies) {
   const Move m = Move::pass();
   EXPECT_EQ(best_value({{m, 0.2}, {m, 0.5}, {m, 0.5}, {m, 0.1}}), 1u);
   EXPECT_EQ(best_value({{m, 0.7}}), 0u);
+}
+
+// In belief mode a candidate is one leaf, under the turn's belief: before the
+// opponent's first move an empty leave, then the model's parameters with the
+// moments of the belief they make.
+TEST(DeepBot, InBeliefModeEachCandidateIsOneLeafUnderTheBelief) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  belief::LeaveParamsFn predict = [](const float*, int count, belief::LeaveParams* out) {
+    for (int i = 0; i < count; ++i) out[i] = {.theta = {}, .a = 0.02f, .b = 0.001f};
+  };
+  auto recorder = std::make_shared<BeliefRecorder>();
+  const DeepBot::Params p = belief_params(4);
+  DeepBot bot(p, backend(recorder, predict));
+  play(bot);
+  EXPECT_TRUE(recorder->all_in_belief_mode);
+  for (size_t n : recorder->sizes) EXPECT_LE(n, size_t(p.candidates));
+  ASSERT_FALSE(recorder->beliefs.empty());
+  EXPECT_EQ(recorder->beliefs.front().length, 0);  // before the opponent's first move
+  const auto modelled = std::ranges::find_if(recorder->beliefs, [](const belief::LeaveSummary& b) {
+    return b.length > 0 && b.length < RACK_SIZE;
+  });
+  ASSERT_NE(modelled, recorder->beliefs.end());
+  EXPECT_EQ(modelled->params.a, 0.02f);
+  EXPECT_GT(modelled->value_sd, 0.0);
+  double tiles = 0;
+  for (double e : modelled->expected) tiles += e;
+  EXPECT_NEAR(tiles, modelled->length, 1e-9);
+}
+
+// With no cap on the candidates, the greedy player values every legal move,
+// one leaf each.
+TEST(DeepBot, ValuesEveryLegalMoveWithNoCap) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  const Board board;
+  const Rack rack = Rack::from_string("AEINRST");
+  const Rack hidden;
+  const MoveRequest req{board, nwl23(), rack, hidden, 0, 0, 86};
+  const size_t legal = equity_top_k(req, INT_MAX).size();
+  auto recorder = std::make_shared<BeliefRecorder>();
+  DeepBot bot(belief_params(0), backend(recorder));
+  const MoveDecision d = bot.make_move(req);
+  EXPECT_EQ(d.values.size(), legal);
+  EXPECT_EQ(recorder->sizes, std::vector<size_t>{legal});
+}
+
+TEST(DeepBot, BeliefModeRefusesANoisyLeaf) {
+  EXPECT_THROW(DeepBot(belief_params(4), backend(std::make_shared<NoisyRecorder>())),
+               util::Exception);
 }
 
 // The monte-carlo leaf (sim/monte_carlo_leaf_values.h) plays each leaf out

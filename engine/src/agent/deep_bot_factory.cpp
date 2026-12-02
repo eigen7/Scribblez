@@ -38,9 +38,12 @@ po::options_description deepbot_options(DeepBot::Params& p) {
     ("leave-inference", po::value<std::string>(&p.leave_inference),
      "the leave inference model (ONNX) the opponent's leaves are drawn from")  //
     ("candidates", po::value<int>(&p.candidates)->default_value(p.candidates),
-     "HastyBot's best moves by static equity that the leaf values")  //
+     "HastyBot's best moves by static equity that the leaf values; 0 for every legal move")  //
+    ("belief-mode", po::bool_switch(&p.belief_mode),
+     "value each candidate once, the leaf reading the leave inference model's belief about "
+     "the opponent's leave, rather than over --opp-leaves drawn leaves")  //
     ("opp-leaves", po::value<int>(&p.opp_leaves)->default_value(p.opp_leaves),
-     "the opponent's leaves each candidate is valued over")  //
+     "the opponent's leaves each candidate is valued over, outside belief mode")  //
     ("seed", po::value<uint64_t>(&p.seed), "the leaves' quantile jitter (default: SeedProducer)");
   return desc;
 }
@@ -49,7 +52,7 @@ void validate(const DeepBot::Params& p) {
   if (p.leaf_model.empty()) throw util::CleanException("deepbot: --leaf-model is required");
   if (p.leave_inference.empty())
     throw util::CleanException("deepbot: --leave-inference is required");
-  if (p.candidates < 1) throw util::CleanException("deepbot: --candidates must be positive");
+  if (p.candidates < 0) throw util::CleanException("deepbot: --candidates must be 0 or more");
   if (p.opp_leaves < 1) throw util::CleanException("deepbot: --opp-leaves must be positive");
 }
 
@@ -110,9 +113,10 @@ std::string DeepBot::options_help() {
   Params defaults;  // binding targets; only the defaults are read
   return agent_options_help(
     "  DeepBot: the leaf network as a player, no search. Values HastyBot's best moves by\n"
-    "  static equity at the position after each, over the opponent's leaves drawn from the\n"
-    "  leave inference model's belief, and plays the best. Hidden leaves only;\n"
-    "  deepbot-endgame solves the endgame.\n",
+    "  static equity (or every legal move) at the position after each, over the opponent's\n"
+    "  leaves drawn from the leave inference model's belief or under that belief itself\n"
+    "  (--belief-mode), and plays the best. Hidden leaves only; deepbot-endgame solves the\n"
+    "  endgame.\n",
     deepbot_options(defaults));
 }
 

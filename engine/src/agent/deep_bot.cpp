@@ -8,6 +8,7 @@
 #include "util/math.h"
 
 #include <algorithm>
+#include <climits>
 #include <span>
 #include <utility>
 
@@ -48,6 +49,8 @@ DeepBot::DeepBot(const Params& params, Backend backend)
     : Agent(params.thread_id, params.name), params_(params), backend_(std::move(backend)) {
   if (!backend_.values || !backend_.table)
     throw util::Exception("deepbot: the backend needs a leaf and a leave table");
+  if (params_.belief_mode && backend_.values->noisy())
+    throw util::Exception("deepbot: belief mode needs a leaf network, not playouts of leaves");
 }
 
 void DeepBot::begin_game(const BeginGameRequest&) {
@@ -79,7 +82,8 @@ MoveDecision DeepBot::make_move(const MoveRequest& req) {
     throw util::Exception("deepbot: hidden leaves only, but the opponent's rack is face up");
   // Every other turn records the rack, which later queries' masks read.
   const belief::LeaveQuery q = recorder_.own_query(req);
-  const std::vector<Move> moves = equity_top_k(req, params_.candidates);
+  const std::vector<Move> moves =
+    equity_top_k(req, params_.candidates > 0 ? params_.candidates : INT_MAX);
   if (moves.size() == 1) return moves.front();
   MoveDecision decision(moves.front());
   decision.values = valued(req, moves, q);
@@ -97,6 +101,11 @@ std::vector<CandidateValue> DeepBot::valued(const MoveRequest& req, const std::v
 }
 
 std::vector<WeightedLeave> DeepBot::opp_leaves(const belief::LeaveQuery& q) const {
+  if (params_.belief_mode) {
+    const belief::ChooserBelief b = belief::chooser_belief(q, backend_.predict, *backend_.table);
+    return {{.belief = std::make_shared<const belief::LeaveSummary>(
+               belief::summarize(q, b.params, b.sampler.get()))}};
+  }
   const std::vector<Rack> draws = opp_draws(q);
   return backend_.values->noisy() ? equal_weights(draws) : weighted_leaves(draws);
 }
@@ -132,7 +141,7 @@ void DeepBot::value_chunk(const MoveRequest& req, std::span<const Move> moves,
     const RolloutStart s =
       make_rollout_start(req.board, req.my_rack, req.my_score, req.opp_score, m, 0);
     for (const WeightedLeave& o : opp)
-      leaves.push_back({s.board, {s.leave, o.leave}, {s.my_score, s.opp_score}});
+      leaves.push_back({s.board, {s.leave, o.leave}, {s.my_score, s.opp_score}, o.belief.get()});
   }
   std::vector<const CpuLeaf*> ptrs;
   ptrs.reserve(leaves.size());

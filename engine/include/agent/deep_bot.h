@@ -2,19 +2,25 @@
 
 // DeepBot (--type=deepbot): the leaf network (py/scribblez/deep_bot_leaf_eval)
 // as a player, so far with no search (docs/plans/deep_bot.md plans the rest);
-// the harness that measures how good an evaluator the leaf is. Each turn it values each of
-// HastyBot's top `candidates` moves by static equity at the position right
-// after it: from its own side, the opponent to move, both leaves known
-// (encoding/leaf_eval_input_encoder.h), which is the row the leaf trained on
-// at every post-move turn of its games. The opponent's leave, which the game
-// hides, takes `opp_leaves` values drawn from the leave inference model's
-// belief at stratified quantiles (every draw empty where the leave is known
-// to be empty, and a random rack of the unseen tiles after a pass, which kept
-// the whole rack), and a candidate's value is its leaf win value's mean over them;
-// draws that land on the same leave are valued once, weighted by their
-// count, except under a noisy leaf (the monte-carlo leaf), where each draw
-// gets a playout of its own. It plays the best value, the earlier candidate (the better static
-// equity) on ties, and its decision reports the candidates' values
+// the harness that measures how good an evaluator the leaf is. Each turn it
+// values each of HastyBot's top `candidates` moves by static equity, or every
+// legal move, at the position right after it, from its own side with the
+// opponent to move (encoding/leaf_eval_input_encoder.h), which is the row the
+// leaf trained on at every post-move turn of its games. The opponent's leave,
+// which the game hides, enters the row in one of the leaf's two modes:
+//   - known mode: `opp_leaves` values drawn from the leave inference model's
+//     belief at stratified quantiles (every draw empty where the leave is
+//     known to be empty, and a random rack of the unseen tiles after a pass,
+//     which kept the whole rack), and a candidate's value is its leaf win
+//     value's mean over them; draws that land on the same leave are valued
+//     once, weighted by their count, except under a noisy leaf (the
+//     monte-carlo leaf), where each draw gets a playout of its own;
+//   - belief mode: the belief itself, summarized as the .belief sidecar
+//     summarizes it for the leaf's training rows (belief::summarize), so a
+//     candidate is one evaluation. With every legal move as a candidate, this
+//     is the greedy player of docs/plans/deep_bot.md's self-play.
+// It plays the best value, the earlier candidate (the better static equity)
+// on ties, and its decision reports the candidates' values
 // (MoveDecision::values). A candidate that empties the bag is valued like any
 // other, since the leaf trains on every turn the game did not end at. Hidden
 // leaves only, before the endgame: EndgameAgent<DeepBot> solves the turns
@@ -25,6 +31,7 @@
 #include "belief/leave_params.h"
 #include "belief/leave_query.h"
 #include "belief/leave_sampler.h"
+#include "belief/leave_summary.h"
 #include "lexicon/leave_value_arrays.h"
 #include "sim/rollout_values.h"
 
@@ -40,10 +47,11 @@
 namespace scribblez {
 
 // One of the opponent's leaves a candidate is valued over, and its share of
-// the value.
+// the value. In belief mode, `belief` stands for the leave, which is empty.
 struct WeightedLeave {
-  Rack leave;
+  Rack leave{};
   double weight = 1.0;
+  std::shared_ptr<const belief::LeaveSummary> belief{};
 };
 
 // The distinct leaves of `draws`, in order of first appearance, each weighted
@@ -70,11 +78,17 @@ class DeepBot : public Agent {
     // by the factory.
     std::string leaf_model{};
     std::string leaf_precision = "fp16";
-    int leaf_rows = 4096;  // rows per leaf network call, as games' leaves are gathered
+    // Rows per leaf network call, as games' leaves are gathered: calls of a
+    // few hundred rows are the fastest per row
+    // (docs/deep_bot_phase0_results.md#leaf-throughput).
+    int leaf_rows = 256;
     // The leave inference model (ONNX) the opponent's leaves are drawn from.
     // Read by the factory, which requires it.
     std::string leave_inference{};
-    int candidates = 10;  // HastyBot's best by static equity
+    int candidates = 10;  // HastyBot's best by static equity; 0 for every legal move
+    // Value each candidate once in belief mode, rather than over opp_leaves
+    // draws in known mode. Needs a leaf network, not a noisy leaf.
+    bool belief_mode = false;
     int opp_leaves = 16;  // the opponent's leaves each candidate is valued over
     uint64_t seed = 0;
   };
@@ -132,9 +146,9 @@ class DeepBot : public Agent {
   // `moves` and their values over this turn's opponent leaves (values()).
   std::vector<CandidateValue> valued(const MoveRequest& req, const std::vector<Move>& moves,
                                      const belief::LeaveQuery& q) const;
-  // The opponent's leaves this turn's candidates are valued over: every
-  // draw under a noisy leaf (equal_weights), else the distinct draws
-  // (weighted_leaves).
+  // The opponent's leaves this turn's candidates are valued over: the belief
+  // in belief mode, every draw under a noisy leaf (equal_weights), else the
+  // distinct draws (weighted_leaves).
   std::vector<WeightedLeave> opp_leaves(const belief::LeaveQuery& q) const;
   // This turn's params_.opp_leaves draws of the opponent's leave.
   std::vector<Rack> opp_draws(const belief::LeaveQuery& q) const;
