@@ -40,7 +40,11 @@ static_assert(rollout_gpu::kLeafOppTilt0 == LeafEncoder::kOppTilt0);
 static_assert(rollout_gpu::kLeafScoreDiff == LeafEncoder::kScoreDiff);
 static_assert(rollout_gpu::kLeafMyLeaveValue == LeafEncoder::kMyLeaveValue);
 static_assert(rollout_gpu::kLeafOppLeaveValueMean == LeafEncoder::kOppLeaveValueMean);
+static_assert(rollout_gpu::kLeafOppLeaveValueSd == LeafEncoder::kOppLeaveValueSd);
+static_assert(rollout_gpu::kLeafOppTiltA == LeafEncoder::kOppTiltA);
+static_assert(rollout_gpu::kLeafOppTiltB == LeafEncoder::kOppTiltB);
 static_assert(rollout_gpu::kLeafOppLeaveLength == LeafEncoder::kOppLeaveLength);
+static_assert(rollout_gpu::kLeafBeliefMode == LeafEncoder::kBeliefMode);
 static_assert(rollout_gpu::kLeafPoolSize == LeafEncoder::kPoolSize);
 static_assert(rollout_gpu::kLeafBagAfterRefills0 == LeafEncoder::kBagAfterRefills0);
 static_assert(rollout_gpu::kLeafBagBuckets == LeafEncoder::kBagBuckets);
@@ -308,13 +312,15 @@ void GpuHastyRollouts::encode_leaves_to_host(const uint32_t* tasks, int count, f
 }
 
 void GpuHastyRollouts::encode_host_leaves(const rollout_abi::LeafState* leaves, int count,
-                                          float* spatial, float* scalar) {
-  rollout_gpu::encode_host_leaves(impl_->tables, leaves, count, spatial, scalar);
+                                          const rollout_abi::HostBeliefs& beliefs, float* spatial,
+                                          float* scalar) {
+  rollout_gpu::encode_host_leaves(impl_->tables, leaves, count, beliefs, spatial, scalar);
 }
 
 void GpuHastyRollouts::encode_host_leaves_to_host(const rollout_abi::LeafState* leaves, int count,
+                                                  const rollout_abi::HostBeliefs& beliefs,
                                                   float* spatial, float* scalar) {
-  rollout_gpu::encode_host_leaves_to_host(impl_->tables, leaves, count, spatial, scalar);
+  rollout_gpu::encode_host_leaves_to_host(impl_->tables, leaves, count, beliefs, spatial, scalar);
 }
 
 std::vector<GpuHastyRollouts::CountValue> GpuHastyRollouts::last_counts() const {

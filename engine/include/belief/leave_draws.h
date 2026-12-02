@@ -21,14 +21,18 @@ inline bool draws_read_belief(const LeaveQuery& q) {
   return q.length > 0 && q.length <= kLeaveArraysMaxLength;
 }
 
-// The belief a chooser draws `q`'s leaves from: the model's (`predict`) where
-// it has something to say (LeaveQuery::modelled), else the unseen tiles'
-// prior over leaves of the query's length. An empty `predict` always takes the
-// prior (tests). Null where opp_leave_draws reads none (draws_read_belief).
-// `table` must outlive the sampler.
-std::shared_ptr<const LeaveSampler> chooser_belief(const LeaveQuery& q,
-                                                   const LeaveParamsFn& predict,
-                                                   const LeaveValueArrays& table);
+// The belief a chooser draws `q`'s leaves from, or reads in belief mode: the
+// model's (`predict`) where it has something to say (LeaveQuery::modelled),
+// else the unseen tiles' prior over leaves of the query's length, whose
+// parameters are zero. An empty `predict` always takes the prior (tests).
+struct ChooserBelief {
+  LeaveParams params{};
+  // Null where opp_leave_draws reads none (draws_read_belief). Reads the
+  // `table` it was built over in place, so the table must outlive it.
+  std::shared_ptr<const LeaveSampler> sampler;
+};
+ChooserBelief chooser_belief(const LeaveQuery& q, const LeaveParamsFn& predict,
+                             const LeaveValueArrays& table);
 
 // `count` leaves for `q`:
 //   - an empty leave (before the opponent's first move, or after a move that

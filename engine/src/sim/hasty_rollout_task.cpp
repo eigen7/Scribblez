@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <unordered_map>
 #include <utility>
 
 namespace scribblez {
@@ -99,6 +100,37 @@ rollout_abi::LeafState leaf_state(const CpuLeaf& leaf, const Dictionary& dict) {
     s.scores[p] = leaf.scores[p];
   }
   return s;
+}
+
+rollout_abi::OppBelief opp_belief_abi(const belief::LeaveSummary& b) {
+  rollout_abi::OppBelief out{};
+  for (int t = 0; t < TILE_KINDS; ++t) {
+    out.expected[t] = float(b.expected[size_t(t)]);
+    out.theta[t] = b.params.theta[size_t(t)];
+  }
+  out.value_mean = float(b.value_mean);
+  out.value_sd = float(b.value_sd);
+  out.a = b.params.a;
+  out.b = b.params.b;
+  out.length = b.length;
+  return out;
+}
+
+LeafStates leaf_states(std::span<const CpuLeaf* const> leaves, const Dictionary& dict) {
+  LeafStates out;
+  out.states.resize(leaves.size());
+  util::parallel_for(leaves.size(),
+                     [&](size_t i) { out.states[i] = leaf_state(*leaves[i], dict); });
+  std::unordered_map<const belief::LeaveSummary*, int32_t> index;
+  for (size_t i = 0; i < leaves.size(); ++i) {
+    const belief::LeaveSummary* b = leaves[i]->opp_belief;
+    if (!b) continue;
+    if (out.row_belief.empty()) out.row_belief.assign(leaves.size(), -1);
+    const auto [it, added] = index.try_emplace(b, int32_t(out.beliefs.size()));
+    if (added) out.beliefs.push_back(opp_belief_abi(*b));
+    out.row_belief[i] = it->second;
+  }
+  return out;
 }
 
 PositionAbi to_abi(const RolloutStart& start, const Dictionary& dict) {

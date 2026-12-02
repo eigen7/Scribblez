@@ -82,6 +82,27 @@ struct LeafState {
   uint32_t cross_mask[2][kSquares];  // per view, as the rollout left them
 };
 
+// My belief about the opponent's leave, for a leaf row in belief mode
+// (encoding/leaf_eval_input_encoder.h): belief::LeaveSummary in floats.
+struct OppBelief {
+  float expected[kTileKinds];  // the expected count of each kind in the leave
+  float theta[kTileKinds];     // the belief's per-tile tilt
+  float value_mean;            // of the leave's value, in points
+  float value_sd;
+  float a;
+  float b;
+  int32_t length;  // of the leave
+};
+
+// The beliefs of host-built leaves' belief-mode rows: row i reads
+// beliefs[row_belief[i]], and is known mode where row_belief is null or
+// row_belief[i] < 0.
+struct HostBeliefs {
+  const OppBelief* beliefs = nullptr;
+  int count = 0;
+  const int32_t* row_belief = nullptr;
+};
+
 // What a rollout settled exactly, for the maps of docs/plans/subtree_bot.md
 // ("Sims"), from player 0's side. Per square: who filled it during the
 // rollout's plies and whether in a bingo (encoding/square_fates.h's classes,

@@ -122,7 +122,11 @@ constexpr int kLeafOppTilt0 = 3 * rollout_abi::kTileKinds;
 constexpr int kLeafScoreDiff = 4 * rollout_abi::kTileKinds;
 constexpr int kLeafMyLeaveValue = kLeafScoreDiff + 1;
 constexpr int kLeafOppLeaveValueMean = kLeafScoreDiff + 2;
+constexpr int kLeafOppLeaveValueSd = kLeafScoreDiff + 3;
+constexpr int kLeafOppTiltA = kLeafScoreDiff + 4;
+constexpr int kLeafOppTiltB = kLeafScoreDiff + 5;
 constexpr int kLeafOppLeaveLength = kLeafScoreDiff + 6;
+constexpr int kLeafBeliefMode = kLeafScoreDiff + 7;
 constexpr int kLeafPoolSize = kLeafScoreDiff + 8;
 constexpr int kLeafBagAfterRefills0 = kLeafScoreDiff + 9;
 constexpr int kLeafBagBuckets = 9;
@@ -186,13 +190,14 @@ void encode_leaves_to_host(DeviceTables* tables, const uint32_t* tasks, int coun
                            float* scalar);
 
 // The rows of `count` states built on the host (`leaves`, a host array), row i
-// for leaves[i], written to device buffers as encode_leaves writes them.
-// Synchronous.
+// for leaves[i], written to device buffers as encode_leaves writes them, in
+// belief mode where `beliefs` (host arrays) give row i one. Synchronous.
 void encode_host_leaves(DeviceTables* tables, const rollout_abi::LeafState* leaves, int count,
-                        float* spatial, float* scalar);
+                        const rollout_abi::HostBeliefs& beliefs, float* spatial, float* scalar);
 
 // encode_host_leaves, copied back to host buffers.
 void encode_host_leaves_to_host(DeviceTables* tables, const rollout_abi::LeafState* leaves,
-                                int count, float* spatial, float* scalar);
+                                int count, const rollout_abi::HostBeliefs& beliefs, float* spatial,
+                                float* scalar);
 
 }  // namespace scribblez::rollout_gpu
