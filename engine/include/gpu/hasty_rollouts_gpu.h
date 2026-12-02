@@ -59,12 +59,14 @@ class GpuHastyRollouts {
   // encode_leaves, with the rows copied back to the host (for checks).
   void encode_leaves_to_host(const uint32_t* tasks, int count, float* spatial, float* scalar);
   // The same rows for `count` states built on the host (leaf_state()), row i
-  // for leaves[i]: a leaf network's inputs without a rollout, encoded on the
-  // device so that only the compact states cross the bus.
-  void encode_host_leaves(const rollout_abi::LeafState* leaves, int count, float* spatial,
-                          float* scalar);
+  // for leaves[i], in belief mode where `beliefs` give row i one: a leaf
+  // network's inputs without a rollout, encoded on the device so that only
+  // the compact states cross the bus.
+  void encode_host_leaves(const rollout_abi::LeafState* leaves, int count,
+                          const rollout_abi::HostBeliefs& beliefs, float* spatial, float* scalar);
   // encode_host_leaves, with the rows copied back to the host (for checks).
-  void encode_host_leaves_to_host(const rollout_abi::LeafState* leaves, int count, float* spatial,
+  void encode_host_leaves_to_host(const rollout_abi::LeafState* leaves, int count,
+                                  const rollout_abi::HostBeliefs& beliefs, float* spatial,
                                   float* scalar);
   // Adds to the last run's maps the leaf network's completion of tasks
   // [0, count), ascending, row i of the device buffers `heads` for tasks[i]:

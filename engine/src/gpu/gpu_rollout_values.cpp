@@ -71,12 +71,12 @@ GpuRolloutValues::GpuRolloutValues(const Dictionary& dict, const HastyEquity& eq
 template <typename Read>
 void GpuRolloutValues::predict_in_chunks(std::span<const CpuLeaf* const> leaves,
                                          const char* only_output, Read&& read) {
-  std::vector<rollout_abi::LeafState> states(leaves.size());
-  util::parallel_for(leaves.size(), [&](size_t i) { states[i] = leaf_state(*leaves[i], dict_); });
+  const LeafStates states = leaf_states(leaves, dict_);
   const int n = int(leaves.size());
   for (int first = 0; first < n; first += net_.max_rows()) {
     const int count = std::min(net_.max_rows(), n - first);
-    rollouts_.encode_host_leaves(&states[size_t(first)], count,
+    rollouts_.encode_host_leaves(&states.states[size_t(first)], count,
+                                 states.host_beliefs(size_t(first)),
                                  static_cast<float*>(net_.device_ptr(nn::SpatialInput::kName)),
                                  static_cast<float*>(net_.device_ptr(nn::ScalarInput::kName)));
     if (only_output)

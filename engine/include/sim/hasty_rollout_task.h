@@ -12,6 +12,7 @@
 // outcome depends only on its start and rollout index, never on the batch
 // around it.
 
+#include "belief/leave_summary.h"
 #include "game/board.h"
 #include "game/move.h"
 #include "game/rack.h"
@@ -22,6 +23,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -99,17 +101,37 @@ RolloutRacks rollout_racks(const RolloutBatch& batch, const rollout_abi::Rollout
 
 // A rollout's end state as the leaf eval model reads it (rollout_abi's
 // LeafState on the host): the board, each player's rack after its last move
-// before its draw, and the scores. Player 0 is us.
+// before its draw, and the scores. Player 0 is us. Where `opp_belief` is set
+// the row is in belief mode (encoding/leaf_eval_input_encoder.h): my belief
+// about the opponent's leave stands for it, and leaves[1] is unread.
 struct CpuLeaf {
   Board board;
   std::array<Rack, 2> leaves;
   std::array<int, 2> scores;
+  const belief::LeaveSummary* opp_belief = nullptr;
 };
 
 // `leaf` as the device's leaf encoder reads it: the board's glyphs and
 // cross-check masks (board_abi), both leaves and the scores. The fields the
 // encoder does not read (racks, bag, game over) are zero.
 rollout_abi::LeafState leaf_state(const CpuLeaf& leaf, const Dictionary& dict);
+
+// `b` as the device's leaf encoder reads it.
+rollout_abi::OppBelief opp_belief_abi(const belief::LeaveSummary& b);
+
+// Leaves as the device's leaf encoder reads them: each one's leaf_state, and
+// the beliefs of those in belief mode, each distinct belief once.
+struct LeafStates {
+  std::vector<rollout_abi::LeafState> states;
+  std::vector<rollout_abi::OppBelief> beliefs;
+  std::vector<int32_t> row_belief;  // per leaf, -1 in known mode; empty if every leaf is
+
+  // The beliefs of the rows from `first` on.
+  rollout_abi::HostBeliefs host_beliefs(size_t first) const {
+    return {beliefs.data(), int(beliefs.size()), row_belief.empty() ? nullptr : &row_belief[first]};
+  }
+};
+LeafStates leaf_states(std::span<const CpuLeaf* const> leaves, const Dictionary& dict);
 
 // Runs every task of the batch in parallel, calling `each(k, result, leaf,
 // fates)` for task k from the thread that ran it, `fates` being what the

@@ -276,6 +276,50 @@ TEST(GpuRolloutKernel, HostLeafRowsMatchTheCpuEncoder) {
   EXPECT_EQ(check.rows_identical, check.checked) << check.first_diffs;
 }
 
+namespace {
+
+// Beliefs for belief-mode rows: a distinct value in every field, at each
+// length a turn's belief can have (empty, a leave the table holds, a pass's
+// whole rack).
+std::vector<belief::LeaveSummary> test_beliefs() {
+  std::vector<belief::LeaveSummary> out;
+  for (const int length : {0, 4, RACK_SIZE}) {
+    belief::LeaveSummary b;
+    b.length = length;
+    for (int t = 0; t < TILE_KINDS; ++t) {
+      b.expected[size_t(t)] = length * (t + 1) / 378.0;  // sums to the length
+      b.params.theta[size_t(t)] = 0.1f * float(t % 7) - 0.3f;
+    }
+    b.params.a = 0.05f * float(length) + 0.01f;
+    b.params.b = 0.003f;
+    b.value_mean = 3.7 * length - 7.1;
+    b.value_sd = 1.3 + length;
+    out.push_back(b);
+  }
+  return out;
+}
+
+}  // namespace
+
+// Belief mode through the same encoder: the starts of a middle-game batch,
+// each row in known mode or under one of a few beliefs that runs of rows
+// share, across call boundaries.
+TEST(GpuRolloutKernel, BeliefModeHostLeafRowsMatchTheCpuEncoder) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  const std::vector<belief::LeaveSummary> beliefs = test_beliefs();
+  const RolloutBatch batch = batch_at(16);
+  std::vector<CpuLeaf> leaves;
+  for (size_t k = 0; k < batch.tasks.size(); ++k) {
+    const RolloutStart& start = batch.starts[batch.tasks[k].position];
+    const size_t which = (k / 5) % (beliefs.size() + 1);
+    const belief::LeaveSummary* b = which < beliefs.size() ? &beliefs[which] : nullptr;
+    leaves.push_back({start.board, {start.leave, Rack{}}, {start.my_score, start.opp_score}, b});
+  }
+  const RowCheck check = compare_leaf_rows(cpu_leaf_rows(leaves, nwl23()),
+                                           host_leaf_rows(gpu(), leaves, nwl23(), /*batch=*/64));
+  EXPECT_EQ(check.rows_identical, check.checked) << check.first_diffs;
+}
+
 // The bag after both refills from deep in the bag to its end, every bucket
 // covered: the post-move boards of late positions' candidates, which play
 // different numbers of tiles, each with known opponent leaves of every length.

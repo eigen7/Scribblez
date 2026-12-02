@@ -125,7 +125,7 @@ std::vector<float> cpu_leaf_rows(const std::vector<CpuLeaf>& leaves, const Dicti
   for (size_t i = 0; i < leaves.size(); ++i) {
     const CpuLeaf& leaf = leaves[i];
     const LeafEvalInput in{&leaf.board, leaf.leaves[0], leaf.leaves[1],
-                           leaf.scores[0] - leaf.scores[1]};
+                           leaf.scores[0] - leaf.scores[1], leaf.opp_belief};
     LeafEncoder::encode(in, dict, lv, &rows[i * LeafEncoder::kInputFloats]);
   }
   return rows;
@@ -171,12 +171,14 @@ std::vector<float> device_leaf_rows(GpuHastyRollouts& gpu, int n, int batch) {
 
 std::vector<float> host_leaf_rows(GpuHastyRollouts& gpu, const std::vector<CpuLeaf>& leaves,
                                   const Dictionary& dict, int batch) {
-  std::vector<rollout_abi::LeafState> states;
-  states.reserve(leaves.size());
-  for (const CpuLeaf& leaf : leaves) states.push_back(leaf_state(leaf, dict));
+  std::vector<const CpuLeaf*> ptrs;
+  ptrs.reserve(leaves.size());
+  for (const CpuLeaf& leaf : leaves) ptrs.push_back(&leaf);
+  const LeafStates states = leaf_states(ptrs, dict);
   return rows_in_batches(
     int(leaves.size()), batch, [&](int first, int count, float* spatial, float* scalar) {
-      gpu.encode_host_leaves_to_host(&states[size_t(first)], count, spatial, scalar);
+      gpu.encode_host_leaves_to_host(&states.states[size_t(first)], count,
+                                     states.host_beliefs(size_t(first)), spatial, scalar);
     });
 }
 

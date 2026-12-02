@@ -1477,8 +1477,9 @@ struct LeafSmem {
   int opp_leave_size;
 };
 
-// Fills `s` from `leaf`, the whole block taking part.
-__device__ void load_leaf(const LeafState& leaf, LeafSmem& s) {
+// Fills `s` from `leaf`, the whole block taking part. Under a `belief` (belief
+// mode), the opponent's leave length is the belief's.
+__device__ void load_leaf(const LeafState& leaf, const OppBelief* belief, LeafSmem& s) {
   for (int t = threadIdx.x; t < kTileKinds; t += blockDim.x) s.board_counts[t] = 0;
   __syncthreads();
   for (int cell = threadIdx.x; cell < kSquares; cell += blockDim.x) {
@@ -1499,7 +1500,7 @@ __device__ void load_leaf(const LeafState& leaf, LeafSmem& s) {
       opp += leaf.leaves[1][t];
     }
     s.unseen_size = unseen;
-    s.opp_leave_size = opp;
+    s.opp_leave_size = belief ? belief->length : opp;
   }
   __syncthreads();
 }
@@ -1533,22 +1534,37 @@ __device__ int bag_bucket(const LeafSmem& s) {
   return min(max(off_board - 2 * rollout_abi::kRackSize, 0), kLeafBagBuckets - 1);
 }
 
-// The row's scalars in known mode: the per-tile blocks (my leave, the
-// opponent's, the unseen tiles, and the belief's tilt, 0), then the globals,
-// the belief's terms and the mode flag 0.
-__device__ void write_leaf_scalars(const LeafState& leaf, const LeafSmem& s, float* sc) {
+// The belief's global scalars: the opponent's leave value's moments, the
+// tilt's a and b, and the mode flag.
+__device__ void write_belief_globals(const OppBelief& belief, float* sc) {
+  sc[kLeafOppLeaveValueMean] = belief.value_mean / kLeafLeaveValueScale;
+  sc[kLeafOppLeaveValueSd] = belief.value_sd / kLeafLeaveValueScale;
+  sc[kLeafOppTiltA] = belief.a;
+  sc[kLeafOppTiltB] = belief.b;
+  sc[kLeafBeliefMode] = 1.0f;
+}
+
+// The row's scalars: the per-tile blocks (my leave, the opponent's, the unseen
+// tiles, and the belief's tilt), then the globals. In known mode (null
+// `belief`) the opponent's are the leave's, and the belief's terms and the
+// mode flag are 0.
+__device__ void write_leaf_scalars(const LeafState& leaf, const OppBelief* belief,
+                                   const LeafSmem& s, float* sc) {
   if (threadIdx.x < kTileKinds) {
     const int t = threadIdx.x;
     sc[kLeafMyLeave0 + t] = float(leaf.leaves[0][t]);
-    sc[kLeafOppLeave0 + t] = float(leaf.leaves[1][t]);
+    sc[kLeafOppLeave0 + t] = belief ? belief->expected[t] : float(leaf.leaves[1][t]);
     sc[kLeafUnseen0 + t] = float(s.unseen[t]);
-    sc[kLeafOppTilt0 + t] = 0.0f;
+    sc[kLeafOppTilt0 + t] = belief ? belief->theta[t] : 0.0f;
   }
   if (threadIdx.x == 0) {
     for (int k = kLeafScoreDiff; k < kLeafScalars; ++k) sc[k] = 0.0f;
     sc[kLeafScoreDiff] = float(leaf.scores[0] - leaf.scores[1]) / kLeafScoreScale;
     sc[kLeafMyLeaveValue] = leave_value_of_counts(leaf.leaves[0]) / kLeafLeaveValueScale;
-    sc[kLeafOppLeaveValueMean] = leave_value_of_counts(leaf.leaves[1]) / kLeafLeaveValueScale;
+    if (belief)
+      write_belief_globals(*belief, sc);
+    else
+      sc[kLeafOppLeaveValueMean] = leave_value_of_counts(leaf.leaves[1]) / kLeafLeaveValueScale;
     sc[kLeafOppLeaveLength] = float(s.opp_leave_size) / float(rollout_abi::kRackSize);
     sc[kLeafPoolSize] = float(s.unseen_size - s.opp_leave_size) / kLeafCountScale;
     sc[kLeafBagAfterRefills0 + bag_bucket(s)] = 1.0f;
@@ -1556,25 +1572,29 @@ __device__ void write_leaf_scalars(const LeafState& leaf, const LeafSmem& s, flo
 }
 
 __global__ void __launch_bounds__(kEncodeThreads)
-  leaf_encode_kernel(const LeafState* leaves, const uint32_t* tasks, int count, float* spatial,
-                     float* scalar) {
+  leaf_encode_kernel(const LeafState* leaves, const uint32_t* tasks, const OppBelief* beliefs,
+                     const int32_t* row_belief, int count, float* spatial, float* scalar) {
   const int b = blockIdx.x;
   if (b >= count) return;
   const LeafState& leaf = leaves[tasks ? tasks[b] : uint32_t(b)];
+  const OppBelief* belief = row_belief && row_belief[b] >= 0 ? &beliefs[row_belief[b]] : nullptr;
   __shared__ LeafSmem s;
-  load_leaf(leaf, s);
+  load_leaf(leaf, belief, s);
   float* row = spatial + size_t(b) * kLeafSpatialPlanes * kSquares;
   for (int idx = threadIdx.x; idx < kLeafSpatialPlanes * kSquares; idx += blockDim.x) {
     row[idx] = plane_value(leaf, s, idx / kSquares, idx % kSquares);
   }
-  write_leaf_scalars(leaf, s, scalar + size_t(b) * kLeafScalars);
+  write_leaf_scalars(leaf, belief, s, scalar + size_t(b) * kLeafScalars);
 }
 
 // The leaf encoder over `count` states of `leaves`, row i from
-// leaves[tasks[i]], or from leaves[i] for null `tasks`. Synchronous.
-void launch_leaf_encoder(const LeafState* leaves, const uint32_t* tasks, int count, float* spatial,
-                         float* scalar) {
-  leaf_encode_kernel<<<count, kEncodeThreads>>>(leaves, tasks, count, spatial, scalar);
+// leaves[tasks[i]], or from leaves[i] for null `tasks`, in belief mode under
+// beliefs[row_belief[i]] where row_belief is set and row_belief[i] >= 0 (all
+// device arrays). Synchronous.
+void launch_leaf_encoder(const LeafState* leaves, const uint32_t* tasks, const OppBelief* beliefs,
+                         const int32_t* row_belief, int count, float* spatial, float* scalar) {
+  leaf_encode_kernel<<<count, kEncodeThreads>>>(leaves, tasks, beliefs, row_belief, count, spatial,
+                                                scalar);
   cuda_check(cudaGetLastError(), "leaf encoder launch");
   cuda_check(cudaDeviceSynchronize(), "leaf encoder");
 }
@@ -1621,8 +1641,10 @@ struct DeviceTables {
   DeviceBuffer<uint32_t> tasks_by_start;
   DeviceBuffer<uint32_t> start_offsets;
   DeviceBuffer<SimMaps> maps;
-  DeviceBuffer<uint32_t> leaf_tasks;    // the tasks encode_leaves was given
-  DeviceBuffer<LeafState> host_leaves;  // the states encode_host_leaves was given
+  DeviceBuffer<uint32_t> leaf_tasks;     // the tasks encode_leaves was given
+  DeviceBuffer<LeafState> host_leaves;   // the states encode_host_leaves was given
+  DeviceBuffer<OppBelief> host_beliefs;  // and its beliefs
+  DeviceBuffer<int32_t> host_row_beliefs;
   // complete_maps' tasks, their rows binned by start, the bins' slices with
   // each start's first, and the slices' partial sums
   DeviceBuffer<uint32_t> map_tasks;
@@ -1824,14 +1846,21 @@ void encode_leaves(DeviceTables* d, const uint32_t* tasks, int count, float* spa
                    float* scalar) {
   if (count <= 0) return;
   d->leaf_tasks.upload(tasks, size_t(count));
-  launch_leaf_encoder(d->leaves.data, d->leaf_tasks.data, count, spatial, scalar);
+  launch_leaf_encoder(d->leaves.data, d->leaf_tasks.data, nullptr, nullptr, count, spatial, scalar);
 }
 
-void encode_host_leaves(DeviceTables* d, const LeafState* leaves, int count, float* spatial,
-                        float* scalar) {
+void encode_host_leaves(DeviceTables* d, const LeafState* leaves, int count,
+                        const HostBeliefs& beliefs, float* spatial, float* scalar) {
   if (count <= 0) return;
   d->host_leaves.upload(leaves, size_t(count));
-  launch_leaf_encoder(d->host_leaves.data, nullptr, count, spatial, scalar);
+  const int32_t* row_belief = nullptr;
+  if (beliefs.row_belief) {
+    d->host_beliefs.upload(beliefs.beliefs, size_t(beliefs.count));
+    d->host_row_beliefs.upload(beliefs.row_belief, size_t(count));
+    row_belief = d->host_row_beliefs.data;
+  }
+  launch_leaf_encoder(d->host_leaves.data, nullptr, d->host_beliefs.data, row_belief, count,
+                      spatial, scalar);
 }
 
 void encode_leaves_to_host(DeviceTables* d, const uint32_t* tasks, int count, float* spatial,
@@ -1841,10 +1870,10 @@ void encode_leaves_to_host(DeviceTables* d, const uint32_t* tasks, int count, fl
   });
 }
 
-void encode_host_leaves_to_host(DeviceTables* d, const LeafState* leaves, int count, float* spatial,
-                                float* scalar) {
+void encode_host_leaves_to_host(DeviceTables* d, const LeafState* leaves, int count,
+                                const HostBeliefs& beliefs, float* spatial, float* scalar) {
   rows_to_host(count, spatial, scalar, [&](float* d_spatial, float* d_scalar) {
-    encode_host_leaves(d, leaves, count, d_spatial, d_scalar);
+    encode_host_leaves(d, leaves, count, beliefs, d_spatial, d_scalar);
   });
 }
 
