@@ -106,9 +106,8 @@ std::vector<Rack> DeepBot::opp_draws(const belief::LeaveQuery& q) const {
   // training rows have it. It is still drawn opp_leaves times: a noisy leaf
   // plays each draw out apart.
   if (ply_ == 0) return std::vector<Rack>(size_t(params_.opp_leaves));
-  const std::shared_ptr<const belief::LeaveSampler> b =
-    belief::chooser_belief(q, backend_.predict, *backend_.table);
-  return belief::opp_leave_draws(q, b.get(), params_.opp_leaves, turn_seed());
+  const belief::ChooserBelief b = belief::chooser_belief(q, backend_.predict, *backend_.table);
+  return belief::opp_leave_draws(q, b.sampler.get(), params_.opp_leaves, turn_seed());
 }
 
 std::vector<double> DeepBot::values(const MoveRequest& req, const std::vector<Move>& moves,

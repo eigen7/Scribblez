@@ -342,9 +342,8 @@ PlyValues ply_values(const std::vector<RolloutStart>& starts, const TileCounts& 
 std::vector<Rack> deal_leaves(const SampledTurn& t, const belief::AgentLeaveModel& model, int count,
                               uint64_t seed) {
   if (t.turn == 0) return std::vector<Rack>(size_t(count));
-  const std::shared_ptr<const belief::LeaveSampler> b =
-    belief::chooser_belief(t.query, model.predict, *model.table);
-  return belief::opp_leave_draws(t.query, b.get(), count, seed);
+  const belief::ChooserBelief b = belief::chooser_belief(t.query, model.predict, *model.table);
+  return belief::opp_leave_draws(t.query, b.sampler.get(), count, seed);
 }
 
 json::object spread_line(const SampledTurn& t, const Options& opt, LeafValues& leaf,

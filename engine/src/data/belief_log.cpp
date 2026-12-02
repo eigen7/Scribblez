@@ -2,6 +2,7 @@
 
 #include "belief/leave_draws.h"
 #include "belief/leave_query.h"
+#include "belief/leave_summary.h"
 #include "belief/slog_leave_beliefs.h"
 #include "data/forgone_play_log.h"
 #include "data/sidecar_io.h"
@@ -61,37 +62,6 @@ int region_size(const binlog::GameMetadata& m) {
   return std::max(0, int(m.eligible_end) - int(m.eligible_begin));
 }
 
-// A leave with no model's belief: empty (nothing yet, or nothing kept), or
-// the seven tiles kept by a pass, which the leave table does not hold. A
-// pass's expected counts are seven times each kind's share of the pool; its
-// value moments are zero, the cause saying why.
-LeaveBelief unmodelled_belief(const LeaveQuery& q) {
-  RELEASE_ASSERT(q.length == 0 || q.length > kLeaveArraysMaxLength,
-                 "an unmodelled leave of a length the table holds");
-  LeaveBelief b;
-  b.cause = q.cause;
-  b.length = q.length;
-  const int pool = q.leave_pool.size();
-  if (q.length > 0 && pool > 0) {
-    for (int t = 0; t < TILE_KINDS; ++t)
-      b.expected[size_t(t)] = double(q.length) * q.leave_pool.count(Tile::of(t)) / pool;
-  }
-  return b;
-}
-
-LeaveBelief modelled_belief(const LeaveQuery& q, const belief::LeaveParams& params,
-                            const belief::LeaveSampler& sampler) {
-  const belief::LeaveMoments m = sampler.moments();
-  LeaveBelief b;
-  b.cause = q.cause;
-  b.length = q.length;
-  b.params = params;
-  b.value_mean = m.value_mean;
-  b.value_sd = m.value_sd;
-  std::copy(m.expected.begin(), m.expected.end(), b.expected.begin());
-  return b;
-}
-
 // One turn's entry, and its stored draws when `draws` > 0.
 struct Annotated {
   BeliefEntry entry;
@@ -103,7 +73,7 @@ Annotated annotate(const LeaveQuery& q, const belief::LeaveParams& params,
   std::shared_ptr<const belief::LeaveSampler> sampler;
   if (q.modelled()) sampler = belief::belief_of(q, params, table);
   Annotated out;
-  out.entry = (sampler ? modelled_belief(q, params, *sampler) : unmodelled_belief(q)).pack();
+  out.entry = LeaveBelief{belief::summarize(q, params, sampler.get()), q.cause}.pack();
   // The draws read the model's belief, or the hypergeometric prior where
   // DeepBot would draw from one (belief::draws_read_belief).
   if (draws > 0) {
