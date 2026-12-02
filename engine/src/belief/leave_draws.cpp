@@ -20,6 +20,14 @@ std::vector<Rack> random_racks(const TileCounts& pool, int length, int count, ui
 
 }  // namespace
 
+std::shared_ptr<const LeaveSampler> chooser_belief(const LeaveQuery& q,
+                                                   const LeaveParamsFn& predict,
+                                                   const LeaveValueArrays& table) {
+  if (!draws_read_belief(q)) return nullptr;
+  if (predict && q.modelled()) return beliefs_of({&q, 1}, predict, table)[0];
+  return std::make_shared<const LeaveSampler>(LeaveParams{}, q.length, q.leave_pool, table);
+}
+
 std::vector<Rack> opp_leave_draws(const LeaveQuery& q, const LeaveSampler* belief, int count,
                                   uint64_t seed) {
   if (q.length == 0) return std::vector<Rack>(size_t(count));
