@@ -33,8 +33,7 @@ from scribblez.dashboard.workers import (
     _container_name,
     _key,
 )
-from scribblez.deep_bot import release, seeds
-from scribblez.deep_bot_generation import LAYOUT
+from scribblez.deep_bot import LAYOUT, release, seeds
 from scribblez.generational import lifecycle
 from scribblez.paths import TagPaths
 from scribblez.workloads.position_eval import SPEC as POSITION_EVAL_SPEC
@@ -2319,11 +2318,11 @@ def test_an_ssh_trainers_controls_go_into_its_container_once_per_change(
 
 
 def _deep_bot_fleet(manager, monkeypatch, tmp_path, trainer_kind: str):
-    """A deep_bot_generation task with a trainer of `trainer_kind` on machine
+    """A deep_bot task with a trainer of `trainer_kind` on machine
     "u@home", a generator beside it and one on "u@far", all running; and what
     is pushed into which container, with each container's files as a listing
     shows them."""
-    spec = workloads.get("deep_bot_generation")
+    spec = workloads.get("deep_bot")
     task = tasks.TaskRecord(workload=spec.name, tag="t", params={}, created_at=0.0)
     for wid, role, kind, host in (
         ("tr", "train", trainer_kind, "u@home"),
@@ -2389,7 +2388,7 @@ def test_release_0_is_pushed_once_to_each_generator_on_another_machine(
     assert pushed == []
 
     # A container made anew holds nothing, whatever the old one did.
-    del held["scz-deep_bot_generation-t-far"]
+    del held["scz-deep_bot-t-far"]
     manager._tag_files_held.pop(_key(spec, "t", "far"))  # as _run_ssh_container does
     manager._push_tag_files(spec, task, status)
     assert pushed == [("far", rel) for rel in RELEASE_0]
