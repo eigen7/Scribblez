@@ -1,0 +1,503 @@
+// search_budget_tool: phase 0's measurements for DeepBot's labeled-turn
+// search (docs/plans/deep_bot.md, "Phases"), taken at turns of recorded games,
+// such as a deep_bot_leaf_eval tag's HastyBot self-play. Each writes JSON
+// lines that py/scripts/deep_bot/search_budget_report.py summarizes.
+//
+//   search_budget_tool --measure moves --slog-dir holdout/ --out moves.jsonl
+//   search_budget_tool --measure spread --slog-dir holdout/ --games 400
+//     --leaf-model leaf.onnx --leave-inference leave.onnx --out spread.jsonl
+//   search_budget_tool --measure throughput --slog-dir holdout/ --games 50
+//     --leaf-model leaf.onnx --out throughput.jsonl
+//
+// --measure moves: every turn of a game's training-eligible region (tiles in
+// the bag), its legal plays and exchanges: what a greedy turn, which values
+// every legal move, costs in leaf evaluations. A line per turn: its "file"
+// (the input's index) and "game", "bag", the mover's "blanks", "plays" and
+// "exchanges".
+//
+// --measure spread: at one turn per game, drawn from the same region, the
+// value of each of static equity's top --candidates moves over --draws deals,
+// at each of --plies. Deal i seats the opponent's leave DeepBot would draw
+// i-th from the mover's belief (belief/leave_draws.h) and shuffles the rest of
+// the unseen tiles by its own seed; it is the same for every candidate and
+// every ply count, so the values are paired. HastyBot then plays the plies on
+// both sides, and the leaf values the cutoff in known mode, or the exact
+// result stands where the game ended first (a bag emptied within the plies
+// plays out). Ply count 0 is the leaf right after the candidate, as DeepBot
+// values candidates today. HastyBot stands in for the plan's greedy plies
+// under the belief-mode leaf, which phase 3 builds. A line per turn: its
+// "file", "game", "turn" and "bag", and per candidate its "move",
+// "equity_rank", and per ply count the deals' "values" and how many "ended"
+// before the cutoff.
+//
+// --measure throughput: the leaf's evaluations a second through DeepBot's
+// route (sim/rollout_values.h's predict_wld: host leaves, encoded on the
+// device) at each of --batch-sizes, over the post-move leaves of every legal
+// move at one turn per game, the opponent's leave empty (its content does not
+// change the cost). A line per batch size, each with the host's rate of
+// building those leaves on one thread.
+
+#include "agent/agent.h"
+#include "agent/hasty_bot.h"
+#include "arena/recorded_turn.h"
+#include "belief/leave_draws.h"
+#include "belief/leave_history_recorder.h"
+#include "belief/served_leave_model.h"
+#include "data/binary_log.h"
+#include "data/gcg_writer.h"
+#include "data/slog_sampling.h"
+#include "game/game.h"
+#include "gpu/rollout_backend.h"
+#include "lexicon/hasty_equity.h"
+#include "lexicon/lexicon.h"
+#include "sim/hasty_rollout_task.h"
+#include "sim/rollout_values.h"
+#include "sim/sim_runner.h"
+#include "util/assert.h"
+#include "util/exception.h"
+#include "util/math.h"
+#include "util/misc.h"
+#include "util/work_pool.h"
+
+#include <boost/json.hpp>
+#include <boost/program_options.hpp>
+
+#include <array>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace scribblez {
+namespace {
+
+namespace json = boost::json;
+using Clock = std::chrono::steady_clock;
+
+struct Options {
+  std::string measure;
+  std::string slog_dir;
+  std::vector<std::string> slog_files;
+  int games = 0;  // 0: every game
+  std::string leaf_model;
+  std::string leaf_precision = "fp16";
+  std::string leave_inference;
+  int candidates = 10;
+  int draws = 32;
+  std::vector<int> plies{0, 2, 4};
+  std::vector<int> batch_sizes{256, 512, 1024, 2048, 4096, 8192};
+  double seconds = 3.0;
+  uint64_t seed = 1;
+  std::string out;
+  int threads = util::default_thread_count();
+};
+
+void add_options(boost::program_options::options_description& desc, Options& opt) {
+  namespace po = boost::program_options;
+  desc.add_options()("help,h", "show this help message and exit")(
+    "measure", po::value<std::string>(&opt.measure), "moves, spread or throughput")(
+    "slog-dir", po::value<std::string>(&opt.slog_dir), "directory of .slog files")(
+    "slog-file", po::value<std::vector<std::string>>(&opt.slog_files),
+    "explicit .slog file (repeatable; overrides --slog-dir)")(
+    "games", po::value<int>(&opt.games)->default_value(opt.games),
+    "games read, in file order (0: every game)")(
+    "leaf-model", po::value<std::string>(&opt.leaf_model),
+    "the leaf network (a deep_bot_leaf_eval ONNX export); spread and throughput")(
+    "leaf-precision",
+    po::value<std::string>(&opt.leaf_precision)->default_value(opt.leaf_precision),
+    "TensorRT precision for the leaf network")(
+    "leave-inference", po::value<std::string>(&opt.leave_inference),
+    "the leave inference model (ONNX) the opponent's leaves are drawn from; spread")(
+    "candidates", po::value<int>(&opt.candidates)->default_value(opt.candidates),
+    "static equity's best moves valued per turn; spread")(
+    "draws", po::value<int>(&opt.draws)->default_value(opt.draws), "deals per candidate; spread")(
+    "plies", po::value<std::vector<int>>(&opt.plies)->multitoken(),
+    "ply counts before the cutoff, each even (default: 0 2 4); spread")(
+    "batch-sizes", po::value<std::vector<int>>(&opt.batch_sizes)->multitoken(),
+    "leaf rows per network call (default: 256 ... 8192); throughput")(
+    "seconds", po::value<double>(&opt.seconds)->default_value(opt.seconds),
+    "time per batch size; throughput")(
+    "seed", po::value<uint64_t>(&opt.seed)->default_value(opt.seed), "the turns and deals drawn")(
+    "out", po::value<std::string>(&opt.out), "the JSON-lines file to write (default: stdout)")(
+    "threads", po::value<int>(&opt.threads)->default_value(opt.threads), "CPU threads");
+}
+
+void validate(const Options& opt) {
+  if (opt.measure != "moves" && opt.measure != "spread" && opt.measure != "throughput")
+    throw util::CleanException("--measure must be moves, spread or throughput");
+  if (opt.measure != "moves" && opt.leaf_model.empty())
+    throw util::CleanException("--measure {} needs --leaf-model", opt.measure);
+  if (opt.measure == "spread" && opt.leave_inference.empty())
+    throw util::CleanException("--measure spread needs --leave-inference");
+  if (opt.candidates < 1 || opt.draws < 1)
+    throw util::CleanException("--candidates and --draws must be positive");
+  for (int k : opt.plies)
+    if (k < 0 || k % 2 != 0)
+      throw util::CleanException(
+        "--plies must be even and >= 0: the cutoff is valued from the "
+        "mover's side, just after its own move");
+  for (int b : opt.batch_sizes)
+    if (b < 1) throw util::CleanException("--batch-sizes must be positive");
+  if (opt.threads < 1) throw util::CleanException("--threads must be >= 1");
+}
+
+// A game of a loaded .slog.
+struct GameRef {
+  const std::vector<char>* slog = nullptr;
+  int file = 0;  // the .slog's index among the inputs
+  uint32_t game = 0;
+};
+
+// The games of `slogs`, in file order, at most `cap` of them (0: all).
+std::vector<GameRef> games_of(const std::vector<std::vector<char>>& slogs, int cap) {
+  std::vector<GameRef> out;
+  for (size_t f = 0; f < slogs.size(); ++f) {
+    const auto* hdr = reinterpret_cast<const binlog::FileHeader*>(slogs[f].data());
+    for (uint32_t g = 0; g < hdr->num_games; ++g) {
+      if (cap > 0 && out.size() >= size_t(cap)) return out;
+      out.push_back({&slogs[f], int(f), g});
+    }
+  }
+  return out;
+}
+
+// Game `ref` with its records complete, as eligible_span reads them. Valid
+// until `scratch` is next reused.
+GameLog complete_game(const GameRef& ref, std::vector<TurnRecord>& scratch) {
+  const GameLog g = binlog::make_game_view(ref.slog->data(), ref.game, scratch, nullptr);
+  binlog::complete_turn_records(g, g.num_records, scratch);
+  return g;
+}
+
+// The position before `turn` as the mover's request sees it.
+MoveRequest request_at(const RecordedPosition& p, const Dictionary& dict) {
+  static const Rack kHidden;
+  return {p.board,
+          dict,
+          p.racks[size_t(p.mover)],
+          kHidden,
+          p.scores[size_t(p.mover)],
+          p.scores[size_t(1 - p.mover)],
+          p.bag};
+}
+
+// --- moves -----------------------------------------------------------------
+
+std::vector<std::string> game_move_counts(const GameRef& ref, const Dictionary& dict) {
+  std::vector<TurnRecord> scratch;
+  const GameLog g = complete_game(ref, scratch);
+  const binlog::EligibleSpan span = binlog::eligible_span(g);
+  std::vector<std::string> lines;
+  for (int t = span.begin; t < span.end; ++t) {
+    const RecordedPosition p = recorded_position(g, t);
+    const MoveRequest req = request_at(p, dict);
+    lines.push_back(
+      json::serialize(json::object{{"file", ref.file},
+                                   {"game", ref.game},
+                                   {"bag", p.bag},
+                                   {"blanks", req.my_rack.blanks()},
+                                   {"plays", generate_legal_plays(req).size()},
+                                   {"exchanges", generate_legal_exchanges(req).size()}}));
+  }
+  return lines;
+}
+
+void measure_moves(const std::vector<GameRef>& games, const Dictionary& dict, std::ostream& out) {
+  std::vector<std::vector<std::string>> lines(games.size());
+  util::parallel_for(games.size(), [&](size_t i) { lines[i] = game_move_counts(games[i], dict); });
+  for (const std::vector<std::string>& game : lines)
+    for (const std::string& line : game) out << line << "\n";
+}
+
+// --- the sampled turns -------------------------------------------------------
+
+// A sampled turn: the position before it, and the mover's leave belief there.
+struct SampledTurn {
+  GameRef ref;
+  int turn = 0;
+  RecordedPosition pos;
+  belief::LeaveQuery query;
+};
+
+// The leave inference query the mover would make in play at a recorded turn:
+// pick_at_recorded_turn replays the game into it, every move and the mover's
+// own racks, as it would DeepBot (agent/deep_bot.h), whose make_move() makes
+// the same query.
+class QueryProbe : public Agent {
+ public:
+  QueryProbe() : Agent(0, "query-probe") {}
+
+  MoveDecision make_move(const MoveRequest& req) override;
+  void begin_game(const BeginGameRequest&) override { recorder_.begin_game(); }
+  void observe_turn(const MoveRequest& req) override;
+  void observe_move(const Move& move) override { recorder_.observe(move); }
+
+  const belief::LeaveQuery& query() const { return query_; }
+
+ private:
+  belief::LeaveHistoryRecorder recorder_;
+  belief::LeaveQuery query_;
+};
+
+MoveDecision QueryProbe::make_move(const MoveRequest& req) {
+  query_ = recorder_.own_query(req);
+  return Move::pass();
+}
+
+void QueryProbe::observe_turn(const MoveRequest& req) {
+  if (req.bag_size > 0) recorder_.own_query(req);
+}
+
+// One turn per game of `games`, uniform over its eligible region.
+std::vector<SampledTurn> sample_turns(const std::vector<GameRef>& games, const Dictionary& dict,
+                                      uint64_t seed) {
+  std::vector<SampledTurn> out;
+  std::mt19937_64 rng(seed);
+  std::vector<TurnRecord> scratch;
+  for (const GameRef& ref : games) {
+    const GameLog g = complete_game(ref, scratch);
+    const int turn = binlog::pick_sampled_turn(g, rng);
+    if (turn < 0) continue;
+    QueryProbe probe;
+    pick_at_recorded_turn(probe, g, turn, dict);
+    out.push_back({ref, turn, recorded_position(g, turn), probe.query()});
+  }
+  return out;
+}
+
+// --- spread ----------------------------------------------------------------
+
+// The rollout agents of the calling thread, one per seat.
+std::array<HastyBot, 2>& rollout_bots() {
+  thread_local std::array<HastyBot, 2> bots{HastyBot({.name = "H0"}), HastyBot({.name = "H1"})};
+  return bots;
+}
+
+// One deal's value of one candidate after `plies` plies.
+struct Cutoff {
+  bool ended = false;  // before the cutoff: `value` is exact
+  double value = 0.0;
+  CpuLeaf leaf;  // the cutoff, where the game did not end
+};
+
+// HastyBot's `plies` plies from candidate start `s` (player 0 the mover,
+// player 1 the opponent, to move): the opponent holds `opp_leave` and draws
+// the rest of its rack from `unseen` shuffled by `seed`.
+Cutoff play_plies(const RolloutStart& s, const TileCounts& unseen, const Rack& opp_leave,
+                  uint64_t seed, int plies, const Dictionary& dict) {
+  TileCounts pool = unseen;
+  const bool seated = pool.remove(opp_leave.counts());
+  RELEASE_ASSERT(seated, "the opponent's leave is not in the unseen pool");
+  std::array<HastyBot, 2>& bots = rollout_bots();
+  Game game(bots[0], bots[1], dict, seed);
+  game.set_max_plies(plies);
+  game.play_from(s.board, {s.my_score, s.opp_score}, {s.leave, opp_leave}, pool, /*to_move=*/1,
+                 s.returned);
+  if (!game.truncated()) return {true, win_value(terminal_wld(game.score(0) - game.score(1))), {}};
+  return {
+    false, 0.0, {game.board(), {game.leave(0), game.leave(1)}, {game.score(0), game.score(1)}}};
+}
+
+// Each deal's value of each start, values[start][deal], after `plies` plies
+// (0: the leaf at the start itself), and how many ended before the cutoff.
+struct PlyValues {
+  std::vector<std::vector<double>> values;
+  std::vector<int> ended;
+};
+
+PlyValues ply_values(const std::vector<RolloutStart>& starts, const TileCounts& unseen,
+                     const std::vector<Rack>& opp_leaves, const std::vector<uint64_t>& seeds,
+                     int plies, LeafValues& leaf, const Dictionary& dict) {
+  const size_t deals = opp_leaves.size();
+  std::vector<Cutoff> cut(starts.size() * deals);
+  util::parallel_for(cut.size(), [&](size_t k) {
+    const RolloutStart& s = starts[k / deals];
+    const Rack& opp = opp_leaves[k % deals];
+    if (plies == 0)
+      cut[k].leaf = {s.board, {s.leave, opp}, {s.my_score, s.opp_score}};
+    else
+      cut[k] = play_plies(s, unseen, opp, seeds[k % deals], plies, dict);
+  });
+  std::vector<const CpuLeaf*> open;
+  for (const Cutoff& c : cut)
+    if (!c.ended) open.push_back(&c.leaf);
+  const std::vector<Wld> wld = leaf.predict_wld(open);
+  PlyValues out{std::vector<std::vector<double>>(starts.size(), std::vector<double>(deals)),
+                std::vector<int>(starts.size(), 0)};
+  size_t next = 0;
+  for (size_t k = 0; k < cut.size(); ++k) {
+    const bool ended = cut[k].ended;
+    out.values[k / deals][k % deals] = ended ? cut[k].value : win_value(wld[next++]);
+    out.ended[k / deals] += ended ? 1 : 0;
+  }
+  return out;
+}
+
+// The opponent's leaves DeepBot would value the turn's candidates over
+// (DeepBot::opp_draws), `count` of them.
+std::vector<Rack> deal_leaves(const SampledTurn& t, const belief::AgentLeaveModel& model, int count,
+                              uint64_t seed) {
+  if (t.turn == 0) return std::vector<Rack>(size_t(count));
+  const std::shared_ptr<const belief::LeaveSampler> b =
+    belief::chooser_belief(t.query, model.predict, *model.table);
+  return belief::opp_leave_draws(t.query, b.get(), count, seed);
+}
+
+json::object spread_line(const SampledTurn& t, const Options& opt, LeafValues& leaf,
+                         const belief::AgentLeaveModel& model, uint64_t seed,
+                         const Dictionary& dict) {
+  const MoveRequest req = request_at(t.pos, dict);
+  req.board.ensure_movegen_caches(dict);
+  const std::vector<Move> moves = equity_top_k(req, opt.candidates);
+  std::vector<RolloutStart> starts;
+  for (const Move& m : moves)
+    starts.push_back(make_rollout_start(req.board, req.my_rack, req.my_score, req.opp_score, m, 0));
+  const std::vector<Rack> opp = deal_leaves(t, model, opt.draws, seed);
+  std::vector<uint64_t> seeds;
+  for (int i = 0; i < opt.draws; ++i) seeds.push_back(util::splitmix64(seed + uint64_t(i) + 1));
+  const TileCounts unseen = req.board.unseen_tiles(req.my_rack);
+  json::array cands(moves.size(), json::object{});
+  for (size_t c = 0; c < moves.size(); ++c)
+    cands[c] = json::object{{"move", move_notation(req.board, moves[c])},
+                            {"equity_rank", c + 1},
+                            {"values", json::object{}},
+                            {"ended", json::object{}}};
+  for (int k : opt.plies) {
+    const PlyValues v = ply_values(starts, unseen, opp, seeds, k, leaf, dict);
+    for (size_t c = 0; c < moves.size(); ++c) {
+      json::object& o = cands[c].as_object();
+      o["values"].as_object()[std::to_string(k)] = json::value_from(v.values[c]);
+      o["ended"].as_object()[std::to_string(k)] = v.ended[c];
+    }
+  }
+  return {{"file", t.ref.file},
+          {"game", t.ref.game},
+          {"turn", t.turn},
+          {"bag", t.pos.bag},
+          {"candidates", cands}};
+}
+
+void measure_spread(const std::vector<SampledTurn>& turns, const Options& opt,
+                    const Dictionary& dict, std::ostream& out) {
+  const belief::AgentLeaveModel model =
+    belief::agent_leave_model(opt.leave_inference, HastyEquity::instance().leave_values());
+  RolloutBackend backend{.leaf_model = opt.leaf_model, .leaf_precision = opt.leaf_precision};
+  backend.validate();
+  const std::unique_ptr<RolloutValues> leaf = backend.make(dict);
+  for (size_t i = 0; i < turns.size(); ++i) {
+    const uint64_t seed = util::splitmix64(opt.seed ^ util::splitmix64(i + 1));
+    out << json::serialize(spread_line(turns[i], opt, *leaf, model, seed, dict)) << "\n"
+        << std::flush;
+    if ((i + 1) % 50 == 0 || i + 1 == turns.size())
+      std::cerr << std::format("spread: {} / {} turns\n", i + 1, turns.size());
+  }
+}
+
+// --- throughput --------------------------------------------------------------
+
+// The post-move leaf of every legal move at each turn, the opponent's leave
+// empty, and the seconds building them took on one thread.
+std::vector<CpuLeaf> legal_move_leaves(const std::vector<SampledTurn>& turns,
+                                       const Dictionary& dict, double* build_seconds) {
+  std::vector<CpuLeaf> out;
+  *build_seconds = 0.0;
+  for (const SampledTurn& t : turns) {
+    const MoveRequest req = request_at(t.pos, dict);
+    req.board.ensure_movegen_caches(dict);
+    std::vector<Move> moves = generate_legal_plays(req);
+    const std::vector<Move> exchanges = generate_legal_exchanges(req);
+    moves.insert(moves.end(), exchanges.begin(), exchanges.end());
+    const auto t0 = Clock::now();
+    for (const Move& m : moves) {
+      const RolloutStart s =
+        make_rollout_start(req.board, req.my_rack, req.my_score, req.opp_score, m, 0);
+      out.push_back({s.board, {s.leave, Rack{}}, {s.my_score, s.opp_score}});
+    }
+    *build_seconds += std::chrono::duration<double>(Clock::now() - t0).count();
+  }
+  return out;
+}
+
+// The leaf's evaluations a second at `batch` rows a call, over `leaves` in
+// turn, for about `seconds`.
+json::object batch_throughput(const std::vector<const CpuLeaf*>& leaves, int batch,
+                              const Options& opt, const Dictionary& dict) {
+  RolloutBackend backend{
+    .leaf_model = opt.leaf_model, .leaf_precision = opt.leaf_precision, .leaf_rows = batch};
+  backend.validate();
+  const std::unique_ptr<RolloutValues> leaf = backend.make(dict);
+  const size_t n = std::min(leaves.size(), size_t(batch));
+  leaf->predict_wld(std::span(leaves).first(n));  // warm-up
+  size_t first = 0;
+  int64_t evals = 0;
+  const auto t0 = Clock::now();
+  double secs = 0.0;
+  while (secs < opt.seconds) {
+    if (first + n > leaves.size()) first = 0;
+    leaf->predict_wld(std::span(leaves).subspan(first, n));
+    first += n;
+    evals += int64_t(n);
+    secs = std::chrono::duration<double>(Clock::now() - t0).count();
+  }
+  return {{"batch", batch}, {"evals", evals}, {"seconds", secs}, {"evals_per_s", evals / secs}};
+}
+
+void measure_throughput(const std::vector<SampledTurn>& turns, const Options& opt,
+                        const Dictionary& dict, std::ostream& out) {
+  double build_seconds = 0.0;
+  const std::vector<CpuLeaf> leaves = legal_move_leaves(turns, dict, &build_seconds);
+  if (leaves.empty()) throw util::CleanException("no legal moves at the sampled turns");
+  std::vector<const CpuLeaf*> ptrs;
+  for (const CpuLeaf& l : leaves) ptrs.push_back(&l);
+  for (int batch : opt.batch_sizes) {
+    json::object line = batch_throughput(ptrs, batch, opt, dict);
+    line["leaves"] = leaves.size();
+    line["host_leaf_builds_per_s"] = double(leaves.size()) / build_seconds;
+    out << json::serialize(line) << "\n" << std::flush;
+    std::cerr << std::format("throughput: batch {} done\n", batch);
+  }
+}
+
+void run(const Options& opt) {
+  std::vector<std::vector<char>> slogs;
+  for (const std::filesystem::path& path :
+       binlog::resolve_slog_inputs(opt.slog_dir, opt.slog_files))
+    slogs.push_back(binlog::load_slog_input(path));
+  const std::vector<GameRef> games = games_of(slogs, opt.games);
+  const Dictionary& dict = load_dictionary_or_throw();
+  HastyEquity::ensure_initialized(Lexicon::instance().name());
+  std::ofstream file;
+  if (!opt.out.empty()) {
+    file.open(opt.out);
+    if (!file) throw util::CleanException("cannot write {}", opt.out);
+  }
+  std::ostream& out = opt.out.empty() ? std::cout : file;
+  if (opt.measure == "moves") return measure_moves(games, dict, out);
+  const std::vector<SampledTurn> turns = sample_turns(games, dict, opt.seed);
+  if (opt.measure == "spread") return measure_spread(turns, opt, dict, out);
+  measure_throughput(turns, opt, dict, out);
+}
+
+}  // namespace
+}  // namespace scribblez
+
+int main(int argc, char** argv) {
+  using namespace scribblez;
+  try {
+    Options opt;
+    boost::program_options::options_description desc("search_budget_tool options");
+    add_options(desc, opt);
+    Lexicon::instance().add_options(desc);
+    util::parse_command_line(argc, argv, desc);
+    validate(opt);
+    util::set_worker_count(opt.threads);
+    run(opt);
+    return 0;
+  } catch (...) {
+    return util::main_exit_code();
+  }
+}

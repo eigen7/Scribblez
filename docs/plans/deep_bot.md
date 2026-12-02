@@ -322,7 +322,8 @@ represent any distribution of positions.
 ## Phases
 
 0. **Measurements**, on the version 3 leaf of phase 2's runs (release1 was
-   deleted). Measure:
+   deleted); done, in
+   [deep_bot_phase0_results.md](../deep_bot_phase0_results.md). Measure:
    - the spread of the cutoff value from one draw to the next, at `k` = 2 and
      4;
    - the distribution of legal-move counts;

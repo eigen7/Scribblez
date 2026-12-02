@@ -138,9 +138,6 @@ class DeepBot : public Agent {
   std::vector<WeightedLeave> opp_leaves(const belief::LeaveQuery& q) const;
   // This turn's params_.opp_leaves draws of the opponent's leave.
   std::vector<Rack> opp_draws(const belief::LeaveQuery& q) const;
-  // The belief `q` asks for: the model's where it has one, else the unseen
-  // tiles' prior over leaves of the query's length.
-  std::shared_ptr<const belief::LeaveSampler> belief(const belief::LeaveQuery& q) const;
   uint64_t turn_seed() const;
 
   Params params_;

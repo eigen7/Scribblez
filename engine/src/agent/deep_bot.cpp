@@ -107,17 +107,8 @@ std::vector<Rack> DeepBot::opp_draws(const belief::LeaveQuery& q) const {
   // plays each draw out apart.
   if (ply_ == 0) return std::vector<Rack>(size_t(params_.opp_leaves));
   const std::shared_ptr<const belief::LeaveSampler> b =
-    belief::draws_read_belief(q) ? belief(q) : nullptr;
+    belief::chooser_belief(q, backend_.predict, *backend_.table);
   return belief::opp_leave_draws(q, b.get(), params_.opp_leaves, turn_seed());
-}
-
-std::shared_ptr<const belief::LeaveSampler> DeepBot::belief(const belief::LeaveQuery& q) const {
-  if (backend_.predict && q.modelled())
-    return belief::beliefs_of({&q, 1}, backend_.predict, *backend_.table)[0];
-  // No model's belief (none loaded, or a row its training masks, such as after
-  // a pass): the leaves the unseen tiles hold, weighted by their chance.
-  return std::make_shared<const belief::LeaveSampler>(belief::LeaveParams{}, q.length, q.leave_pool,
-                                                      *backend_.table);
 }
 
 std::vector<double> DeepBot::values(const MoveRequest& req, const std::vector<Move>& moves,
