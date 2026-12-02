@@ -347,6 +347,17 @@ target_link_libraries(belief_sidecar_tool PRIVATE
   Boost::program_options
   Threads::Threads)
 
+# Phase 0's measurements for DeepBot's labeled-turn search (docs/plans/deep_bot.md):
+# legal-move counts, the cutoff value's spread across deals, and leaf throughput.
+add_executable(search_budget_tool apps/search_budget_tool.cpp)
+target_link_libraries(search_budget_tool PRIVATE
+  scribblez_gpu_rollouts
+  scribblez_nn
+  scribblez_core
+  Boost::program_options
+  Boost::json
+  Threads::Threads)
+
 # One-shot: v10 .slog corpora to v11 (apps/slog_migrate_v11.cpp says when to delete it).
 add_executable(slog_migrate_v11 apps/slog_migrate_v11.cpp)
 target_link_libraries(slog_migrate_v11 PRIVATE
