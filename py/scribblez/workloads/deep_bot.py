@@ -132,7 +132,7 @@ class DeepBotParams:
         10, "measure every Nth release: matches against HastyBot and release 0; 0 = none"
     )
     match_games: int = param(
-        10000, "games of each match, mirrored in pairs over the same seeds for every release"
+        1000, "games of each match, mirrored in pairs over the same seeds for every release"
     )
     match_seed: int = param(1, "the matches' first game seed (not 0)")
     analysis_opp_leaves: int = param(
