@@ -1,5 +1,6 @@
 #pragma once
 
+#include "agent/prefilter_turn.h"
 #include "game/move.h"
 #include "game/rack.h"
 
@@ -59,6 +60,13 @@ struct LabeledTurn {
   std::shared_ptr<const LabeledSearch> search;
 };
 
+// A turn's prefilter record (MoveDecision::prefilter) and the index of the
+// record its move became.
+struct PrefilteredTurn {
+  int turn = 0;
+  PrefilterTurn record{};
+};
+
 // Owning backing store for a game's log. A view() stays valid while the
 // storage lives and `turns` is not reallocated.
 struct GameLogStorage {
@@ -75,6 +83,8 @@ struct GameLogStorage {
   // The labeled turns, in turn order. Not part of the view: the .slog writer
   // files them beside the game (binlog::BinaryLogWriter).
   std::vector<LabeledTurn> labels;
+  // The turns with a prefilter record, in turn order; filed like `labels`.
+  std::vector<PrefilteredTurn> prefilter;
 
   GameLog view() const;
 };

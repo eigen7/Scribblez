@@ -2,6 +2,7 @@
 
 #include "data/forgone_play_log.h"
 #include "data/label_log.h"
+#include "data/prefilter_log.h"
 #include "game/bag.h"
 #include "game/game_log.h"
 #include "util/exception.h"
@@ -189,8 +190,10 @@ struct PreparedBatch {
   std::vector<int> sampled_turn;
   std::vector<EligibleSpan> eligible;
   std::vector<GameLog> games;
-  // Each written game's labeled turns, parallel to `games`.
+  // Each written game's labeled turns and prefilter records, parallel to
+  // `games`.
   std::vector<const std::vector<LabeledTurn>*> labels;
+  std::vector<const std::vector<PrefilteredTurn>*> prefilter;
 };
 
 // Drops any game whose eligible region is empty: one that ended during its
@@ -219,6 +222,7 @@ PreparedBatch prepare_batch(const std::vector<GameLogStorage>& games) {
     p.eligible.push_back(span);
     p.games.push_back(g);
     p.labels.push_back(&gs.labels);
+    p.prefilter.push_back(&gs.prefilter);
   }
   return p;
 }
@@ -292,6 +296,27 @@ void write_labels(const std::filesystem::path& path, const PreparedBatch& p,
                       forgone_slog_binding(meta.data(), uint32_t(meta.size())), entries);
 }
 
+// The .prefilter sidecar of the .slog at `path`, if any of its games made a
+// prefilter record.
+void write_prefilter(const std::filesystem::path& path, const PreparedBatch& p,
+                     const std::vector<GameMetadata>& meta) {
+  std::vector<PrefilterEntry> entries;
+  for (size_t g = 0; g < p.prefilter.size(); ++g) {
+    for (const PrefilteredTurn& t : *p.prefilter[g]) {
+      const PrefilterTurn& r = t.record;
+      entries.push_back({.game = uint32_t(g),
+                         .turn = uint32_t(t.turn),
+                         .bag = uint32_t(p.games[g].records[t.turn].bag_size_before),
+                         .legal = uint32_t(r.legal),
+                         .best_rank = uint32_t(r.best_rank),
+                         .shortfall = r.shortfall});
+    }
+  }
+  if (entries.empty()) return;
+  write_prefilter_sidecar(prefilter_path_of(path.string()), uint32_t(meta.size()),
+                          forgone_slog_binding(meta.data(), uint32_t(meta.size())), entries);
+}
+
 }  // namespace
 
 void BinaryLogWriter::write_batch(std::vector<GameLogStorage>&& games) {
@@ -303,6 +328,7 @@ void BinaryLogWriter::write_batch(std::vector<GameLogStorage>&& games) {
   const std::filesystem::path path =
     std::filesystem::path(dir_) / std::format("{}.slog", util::get_unique_id());
   write_labels(path, prepared, meta);
+  write_prefilter(path, prepared, meta);
   write_slog_file(path, prepared, meta, flags_);
 }
 
