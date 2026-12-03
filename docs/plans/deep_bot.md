@@ -375,6 +375,19 @@ represent any distribution of positions.
      probability `p`;
    - the trainer consumes the searched rows, with the game result mixed in;
    - the prefilter counts and the kept misses.
+
+   **Built,** all but the prefilter counts:
+   - `deep_bot` labels `label_probability` of its self-play turns, default
+     0.045 (about one a game). The matches play the release's own player,
+     which labels nothing.
+   - The leaf trains `leaf_rows_per_labeled_turn` searched rows (default 16)
+     of each labeled turn beside its game rows. The played move's
+     belief-mode target mixes in `leaf_result_mix` of the game result
+     (default 0.25).
+   - On searched rows only the value head trains, against the search's soft
+     target. The other heads read the game's future, which a candidate the
+     game did not play has none of.
+   - Chunks without labeled turns train as before, on game results alone.
 6. **The Positions tab:**
    - the opponent's rack per release;
    - the search columns from the measure role.
