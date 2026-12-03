@@ -83,14 +83,20 @@ class Cycle(NamedTuple):
 
 
 def _deliver_chunk_dir(
-    sink, worker_id: str, chunk_dir: Path, sidecar_suffixes: tuple[str, ...]
+    sink,
+    worker_id: str,
+    chunk_dir: Path,
+    sidecar_suffixes: tuple[str, ...],
+    optional_suffixes: tuple[str, ...] = (),
 ) -> tuple[int, int]:
     """Deliver every .slog in `chunk_dir` to staging, with a -<worker_id> stem
     suffix for global uniqueness, each preceded by its `sidecar_suffixes`
-    sidecars. Returns (chunks, bytes)."""
+    sidecars and those of its `optional_suffixes` sidecars it has. Returns
+    (chunks, bytes)."""
     chunks, nbytes = 0, 0
     for f in sorted(chunk_dir.glob("*.slog")):
-        for suffix in [*sidecar_suffixes, ".slog"]:
+        optional = [s for s in optional_suffixes if f.with_suffix(s).exists()]
+        for suffix in [*sidecar_suffixes, *optional, ".slog"]:
             nbytes += sink.deliver(
                 f.with_suffix(suffix), f"{STAGING_DIR}/{f.stem}-{worker_id}{suffix}"
             )
@@ -121,10 +127,17 @@ class Deliverer:
     the background.
     """
 
-    def __init__(self, sink, worker_id: str, sidecar_suffixes: tuple[str, ...] = ()):
+    def __init__(
+        self,
+        sink,
+        worker_id: str,
+        sidecar_suffixes: tuple[str, ...] = (),
+        optional_suffixes: tuple[str, ...] = (),
+    ):
         self._sink = sink
         self._worker_id = worker_id
         self._sidecar_suffixes = sidecar_suffixes
+        self._optional_suffixes = optional_suffixes
         self._pending = queue.Queue()
         self._done = queue.Queue()
         self._error: Exception | None = None
@@ -166,7 +179,11 @@ class Deliverer:
             try:
                 t0 = time.monotonic()
                 chunks, nbytes = _deliver_chunk_dir(
-                    self._sink, self._worker_id, chunk_dir, self._sidecar_suffixes
+                    self._sink,
+                    self._worker_id,
+                    chunk_dir,
+                    self._sidecar_suffixes,
+                    self._optional_suffixes,
                 )
                 self._done.put(DeliveryResult(gen_seconds, time.monotonic() - t0, chunks, nbytes))
             except Exception as e:  # noqa: BLE001 -- re-raised by collect()/drain(), not lost
@@ -228,10 +245,11 @@ def generate_cycles(
     face_up_leaves: bool,
     random_opening_mean: float,
     games_per_chunk: int = GAMES_PER_CHUNK,
+    optional_suffixes: tuple[str, ...] = (),
 ) -> int:
     """`generate` with each cycle's player and sidecar writer asked of
     `next_cycle` as the cycle starts. Every chunk carries `sidecar_suffixes`,
-    whichever cycle wrote it."""
+    whichever cycle wrote it, and those of `optional_suffixes` it has."""
     if not 0 < games_per_chunk <= GAMES_PER_CHUNK:
         raise ValueError(f"games_per_chunk must be in 1..{GAMES_PER_CHUNK}, got {games_per_chunk}")
     p = ctx.params
@@ -241,7 +259,7 @@ def generate_cycles(
     stats = WorkerStats(ctx)
     print(f"worker {ctx.worker_id} ({ctx.sink.kind}): generating tag '{ctx.tag}' with {p}")
 
-    deliverer = Deliverer(ctx.sink, ctx.worker_id, sidecar_suffixes)
+    deliverer = Deliverer(ctx.sink, ctx.worker_id, sidecar_suffixes, optional_suffixes)
     cycle = 0
     try:
         while ctx.max_cycles == 0 or cycle < ctx.max_cycles:
