@@ -224,6 +224,30 @@ def test_training_forwards_report_the_norm_input_penalty(batches, trunk):
     assert set(model.eval()(*inputs)) == set(model.heads)
 
 
+def test_searched_rows_train_the_value_alone(batches):
+    """A searched row's value target is the search's soft one, which the wld
+    loss reads as probabilities, and its game-future targets count for
+    nothing: every other head's loss is the game rows' alone."""
+    torch.manual_seed(0)
+    model = LeafEvalModel(_shape("conv"))
+    batch = batches[0]
+    with torch.no_grad():
+        out = model(batch["input_spatial"], batch["input_scalar"])
+    targets = {k: batch[k].clone() for k in model.target_keys()}
+    searched = torch.arange(len(targets["searched"])) % 2 == 1
+    targets["searched"][searched] = 1.0
+    targets["wld"][searched] = torch.tensor([0.6, 0.1, 0.3])
+    cfg = unit.loss_config(deep_bot_leaf_eval.DeepBotLeafEvalParams())
+    losses = model.compute_loss(out, targets, cfg)
+    game = ~searched
+    game_out = {k: v[game] if v.dim() > 0 else v for k, v in out.items()}
+    game_only = model.compute_loss(game_out, {k: v[game] for k, v in targets.items()}, cfg)
+    for key in ("score_diff", "ownership", "square_points", "going_out", "end_points"):
+        torch.testing.assert_close(losses[key], game_only[key])
+    soft_ce = -(targets["wld"] * torch.log_softmax(out["wld"], dim=1)).sum(dim=1).mean()
+    torch.testing.assert_close(losses["wld"], soft_ce)
+
+
 def test_square_points_loss_reads_only_empty_squares():
     """The mean fits the points and the variance the squared deviation from
     the mean, on empty squares only: a filled square's prediction is free."""
