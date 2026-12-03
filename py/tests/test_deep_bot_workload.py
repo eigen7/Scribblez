@@ -121,6 +121,8 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
         played.append(player_spec)
         (out_dir / f"{out_dir.name}.slog").write_bytes(b"x")
         if len(played) == 1:
+            # Only the first chunk's games labeled a turn.
+            (out_dir / f"{out_dir.name}.labels").write_bytes(b"x")
             _publish(paths, 1)  # the trainer publishes while the first chunk plays
         return 0
 
@@ -139,13 +141,15 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
         leaf, leave = (release.export_path(paths, number, kind) for kind in (LEAF, LEAVE))
         return (
             f"--type=deepbot-endgame --leaf-model={leaf} --leave-inference={leave} "
-            "--candidates=0 --opp-leaves=16 --belief-mode"
+            "--candidates=0 --opp-leaves=16 --belief-mode --label-probability=0.045 "
+            "--search-candidates=50 --search-deals=16 --first-deals=4 --search-plies=2 "
+            "--ply-moves=50 --race-sigmas=3.0"
         )
 
     assert played == [spec(0), spec(1)]
     assert sidecar_models == [release.export_path(paths, n, LEAVE) for n in (0, 1)]
     staged = sorted(p.suffix for p in (paths.data_dir / "staging").iterdir())
-    assert staged == [".belief", ".belief", ".forgone", ".forgone", ".slog", ".slog"]
+    assert staged == [".belief", ".belief", ".forgone", ".forgone", ".labels", ".slog", ".slog"]
     tag_files = workloads.resolve(SPEC.role("generate").tag_files)
     assert tag_files(paths, PARAMS) == [
         "releases/release_000001/leave.onnx",
@@ -161,11 +165,18 @@ def test_a_generator_without_a_release_fails(tmp_path):
 
 
 def test_the_policy_params_name_deepbots_options(tmp_path):
-    known = replace(PARAMS, candidates=10, belief_mode=False, opp_leaves=8)
-    spec = deep_bot.deepbot_spec(Path("leaf.onnx"), Path("leave.onnx"), known)
+    known = replace(PARAMS, candidates=10, belief_mode=False, opp_leaves=8, label_probability=0)
+    spec = deep_bot.deepbot_spec(Path("leaf.onnx"), Path("leave.onnx"), known, labels=True)
     assert spec.endswith("--candidates=10 --opp-leaves=8")
+    # The matches play the release's own player, which labels nothing.
+    match = deep_bot.deepbot_spec(Path("leaf.onnx"), Path("leave.onnx"), PARAMS)
+    assert match.endswith("--belief-mode")
     with pytest.raises(ParamsError, match="games_per_chunk"):
         replace(PARAMS, games_per_chunk=0)
+    with pytest.raises(ParamsError, match="needs belief_mode"):
+        replace(PARAMS, belief_mode=False)
+    with pytest.raises(ParamsError, match="search_first_deals"):
+        replace(PARAMS, search_deals=2)
 
 
 def test_progress_names_the_newest_release_and_complete_reads_the_cursor(tmp_path):

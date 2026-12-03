@@ -121,6 +121,8 @@ class LeafEvalUnit:
             task=TASK,
             apply_symmetry=True,
             belief_fraction=params.belief_fraction,
+            rows_per_labeled_turn=params.rows_per_labeled_turn,
+            result_mix=params.result_mix,
             num_workers=cpu.dataloader_workers,
         )
         timed_print(
