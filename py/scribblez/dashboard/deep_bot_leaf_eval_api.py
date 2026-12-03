@@ -63,8 +63,8 @@ _EXECUTOR = ThreadPoolExecutor(max_workers=1)
 # so it runs off the IOLoop too, behind no history indexing; one thread, so no
 # two requests chart the same positions.
 _BELIEF_EXECUTOR = ThreadPoolExecutor(max_workers=1)
-# Each workload's leave inference model the opponent's rack is charted under,
-# with its label (its belief_model).
+# Each workload's leave inference model the opponent's rack is charted under
+# at a generation, with its label (its belief_model).
 _BELIEF_MODELS = {
     deep_bot_leaf_eval.SPEC.name: deep_bot_leaf_eval.belief_model,
     deep_bot.SPEC.name: deep_bot.belief_model,
@@ -123,15 +123,15 @@ def history(tag_key: tuple[str, str, str], position: str, move: str) -> list[dic
         conn.close()
 
 
-def belief(tag_key: tuple[str, str, str], position: str) -> dict:
-    """The opponent-rack chart at `position` under the tag's fixed leave
-    inference model (web RackBeliefChart)."""
+def belief(tag_key: tuple[str, str, str], position: str, generation: int) -> dict:
+    """The opponent-rack chart at `position` under the leave inference model
+    that played `generation` (web RackBeliefChart)."""
     tag, task, mount_root = tag_key
     spec = workloads.get(task)
     params = params_mod.validate(spec.params_cls, tasks.read_params(spec, tag, mount_root))
     paths = TagPaths(*tag_key)
-    leave, label = _BELIEF_MODELS[task](paths, params)
-    return {**opp_beliefs.charts(paths, leave)[position], "model": label}
+    leave, label = _BELIEF_MODELS[task](paths, params, generation)
+    return {**opp_beliefs.charts(paths, leave, label)[position], "model": label}
 
 
 def _matches(paths: TagPaths) -> dict[int, dict]:
@@ -337,7 +337,8 @@ class BeliefHandler(_Base):
             self.set_status(404)
             self.write({"error": "position out of range"})
             return
-        args = (self.tag_key(), positions[index].id)
+        generation = int(self.get_query_argument("generation"))
+        args = (self.tag_key(), positions[index].id, generation)
         chart = await tornado.ioloop.IOLoop.current().run_in_executor(
             _BELIEF_EXECUTOR, belief, *args
         )

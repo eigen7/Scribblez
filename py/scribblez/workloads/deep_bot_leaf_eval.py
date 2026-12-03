@@ -339,9 +339,9 @@ def backfill_exports(paths: TagPaths, params, gen: int) -> tuple[Path, Path]:
     return paths.onnx_path(gen), leave_model_path(params, paths.mount_root)
 
 
-def belief_model(paths: TagPaths, params) -> tuple[Path, str]:
+def belief_model(paths: TagPaths, params, generation: int) -> tuple[Path, str]:
     """The leave inference model the Positions tab charts the opponent's rack
-    under, and its label: the tag's pinned one."""
+    under, at any generation, and its label: the tag's pinned one."""
     label = f"{params.leave_inference_tag} gen {params.leave_inference_generation}, the tag's"
     return leave_model_path(params, paths.mount_root), label
 

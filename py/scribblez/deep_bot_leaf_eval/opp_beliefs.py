@@ -2,16 +2,14 @@
 deep_bot_leaf_eval_api.py): at each known position, the mover's belief about
 the opponent's rack (LeaveBeliefs.chart: each tile's chance of being on it
 and the value of the leave they kept, beside the same under no information)
-under the tag's fixed leave inference model, the one its games draw the
-opponent's leaves from: a deep_bot tag's release 0, which its
-self-play plays, or a deep_bot_leaf_eval tag's pinned matches' model. So it
-is one chart a position for the tag's whole life, whatever generation the
-tab shows.
+under the leave inference model that played the generation the tab shows
+(the workload's belief_model): a deep_bot tag's release of that number, or a
+deep_bot_leaf_eval tag's pinned matches' model, the same for its whole life.
 
-Made on the controller, on the CPU, the first time the tab asks for one
-(about a second for every position), and kept in the tag's dashboard.db
-(opp_belief); a position the manifest gains, or whose GCG changes, is charted
-on the next request.
+Made on the controller, on the CPU, the first time the tab asks for one under
+a model (about a second for every position), and kept in the tag's
+dashboard.db (opp_rack_chart), keyed by the model's label; a position the
+manifest gains, or whose GCG changes, is charted on the next request.
 """
 
 from pathlib import Path
@@ -45,17 +43,17 @@ def lacking(held: dict[str, tuple[str, dict]], positions: list[known_positions.P
     return [i for i, p in enumerate(positions) if held.get(p.id, ("",))[0] != gcg_hash(p)]
 
 
-def charts(paths: TagPaths, leave: Path) -> dict[str, dict]:
-    """Every known position's chart under the tag's leave inference model
-    `leave`, by position id: the database's, with those it lacks charted and
-    written first."""
+def charts(paths: TagPaths, leave: Path, model: str) -> dict[str, dict]:
+    """Every known position's chart under the leave inference model `leave`,
+    labelled `model`, by position id: the database's, with those it lacks
+    charted and written first."""
     conn = db.connect(paths.dashboard_db)
     try:
-        held = db.read_opp_beliefs(conn)
+        held = db.read_opp_beliefs(conn, model)
         if lacking(held, known_positions.load()):
             replay = KnownPositionsReplay()
             added = chart_positions(replay, leave, lacking(held, replay.positions))
-            db.write_opp_beliefs(conn, added)
+            db.write_opp_beliefs(conn, model, added)
             held |= added
         return {p: chart for p, (_, chart) in held.items()}
     finally:

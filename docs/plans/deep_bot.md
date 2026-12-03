@@ -389,7 +389,9 @@ represent any distribution of positions.
      game did not play has none of.
    - Chunks without labeled turns train as before, on game results alone.
 6. **The Positions tab:**
-   - the opponent's rack per release;
+   - the opponent's rack per release: built. The panel charts the
+     generation shown under its own release's leave inference model, and
+     the charts are kept per model (`opp_rack_chart`);
    - the search columns from the measure role.
 
 ## Open questions
