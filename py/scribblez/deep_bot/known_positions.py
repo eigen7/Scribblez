@@ -83,13 +83,20 @@ def write_slog(positions: list[Position], work: Path) -> Path:
     return slog
 
 
-def ask(positions: list[Position], player: str, work: Path, threads: int) -> list[dict]:
-    """`player`'s (a --player spec's) pick at each position: the pick tool's
-    record of it (its "pick", "rack", "bag" and "seconds"), in order."""
+def list_positions(positions: list[Position], work: Path) -> Path:
+    """The positions as the engine's tools read them, in a fresh `work`: one
+    .slog of their games, and a file of lines "<.slog> <game> <turn>"."""
     shutil.rmtree(work, ignore_errors=True)
     slog = write_slog(positions, work)
     listed = work / "positions.txt"
     listed.write_text("".join(f"{slog} {i} {p.turn}\n" for i, p in enumerate(positions)))
+    return listed
+
+
+def ask(positions: list[Position], player: str, work: Path, threads: int) -> list[dict]:
+    """`player`'s (a --player spec's) pick at each position: the pick tool's
+    record of it (its "pick", "rack", "bag" and "seconds"), in order."""
+    listed = list_positions(positions, work)
     out = work / "picks.jsonl"
     # A one-word spec starts with "--", so it is bound to its flag.
     subprocess.run(
@@ -101,5 +108,37 @@ def ask(positions: list[Position], player: str, work: Path, threads: int) -> lis
             "--threads", str(threads),
         ],
         check=True,
+    )  # fmt: skip
+    return [json.loads(line) for line in out.read_text().splitlines()]
+
+
+def search(
+    positions: list[Position],
+    leaf: Path,
+    leave: Path,
+    options: list[str],
+    work: Path,
+    threads: int,
+) -> list[dict]:
+    """The labeled-turn search (engine sim/labeled_turn_search.h) at each
+    position under leaf network `leaf` and leave inference model `leave`,
+    with the search's `options` (labeled_search_options' flags): the
+    search_budget_tool's record of it (its "candidates", each with its
+    "move", "greedy" value and "deals"' win values), in order."""
+    listed = list_positions(positions, work)
+    out = work / "search.jsonl"
+    subprocess.run(
+        [
+            str(ENGINE_DIR / "search_budget_tool"),
+            "--measure", "search",
+            "--positions", str(listed),
+            "--leaf-model", str(leaf),
+            "--leave-inference", str(leave),
+            "--out", str(out),
+            "--threads", str(threads),
+            *options,
+        ],
+        check=True,
+        capture_output=True,
     )  # fmt: skip
     return [json.loads(line) for line in out.read_text().splitlines()]

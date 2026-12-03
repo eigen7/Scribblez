@@ -10,16 +10,19 @@ import {
 import { getJSON } from '../lib/api';
 import { useDebouncedValue } from '../lib/useDebouncedValue';
 
-// deep_bot_leaf_eval's Positions tab: one known position at a time under one
-// generation's leaf network, as the match slot analyzed it after that
-// generation's match (py/scribblez/deep_bot_leaf_eval/positions.py). DeepBot's
-// value of every legal move (the leaf's win value after the
-// move, its mean over opponent leaves from the leave inference model), and
-// the move the matches' DeepBot plays: the best of HastyBot's top candidates.
-// Where the repo holds the position's hasty rollouts (py/scribblez/
-// deep_bot_leaf_eval/hasty_rollouts.py: each move played out to the game's end
-// by HastyBot, what a leaf trained on HastyBot's self-play should value it
-// at), each move's rollout value stands beside its leaf value. Clicking a move
+// The Positions tab of deep_bot_leaf_eval and deep_bot: one known position at
+// a time under one generation's leaf network, as the match slot analyzed it
+// after that generation's match (py/scribblez/deep_bot_leaf_eval/positions.py).
+// DeepBot's value of every legal move (the leaf's win value after the move,
+// its mean over opponent leaves from the leave inference model), and the move
+// the matches' DeepBot plays: the best of HastyBot's top candidates. For a
+// deep_bot_leaf_eval tag, where the repo holds the position's hasty rollouts
+// (py/scribblez/deep_bot_leaf_eval/hasty_rollouts.py: each move played out to
+// the game's end by HastyBot, what a leaf trained on HastyBot's self-play
+// should value it at), each move's rollout value stands beside its leaf value;
+// for a deep_bot tag, where the analysis ran it, the labeled-turn search's
+// value (py/scribblez/deep_bot/position_search.py), what the self-play's
+// training targets would make of the move. Clicking a move
 // draws it on the board and charts its value over the generations against its
 // rollout value. Beside it, the mover's belief about the opponent's rack under
 // the leave inference model that played the generation shown (LeafOppBelief).
@@ -33,6 +36,19 @@ interface Valued extends MoveRef {
   leaf_rank: number;
   rollout: number | null; // the hasty rollouts' win value, null where they do not cover the move
   rollout_rank: number | null;
+  search?: number | null; // the search's win value, null where it did not search the move
+  search_rank?: number | null;
+}
+
+// A deep_bot analysis's labeled-turn search (py/scribblez/deep_bot/
+// position_search.py): its settings and how many moves it valued.
+interface SearchInfo {
+  candidates: number;
+  deals: number;
+  first_deals: number;
+  plies: number;
+  ply_moves: number;
+  num_values: number;
 }
 
 // The position's hasty rollouts: whose they are, how they were run, and
@@ -56,6 +72,7 @@ interface Payload extends BoardView {
   num_values: number;
   values: Valued[];
   rollouts: RolloutsInfo | null;
+  search?: SearchInfo | null; // absent from analyses written before the search
   match: { score: number; ci_half_width: number; games: number; opponent: string } | null;
 }
 
@@ -72,7 +89,20 @@ function leafText(byMove: Map<string, Valued>, move: string): string {
   const v = byMove.get(move);
   if (!v) return 'not valued';
   const rollout = v.rollout != null ? ` · rollouts #${v.rollout_rank} · ${pct(v.rollout)}` : '';
-  return `leaf #${v.leaf_rank} · ${pct(v.value)}${rollout}`;
+  const search = v.search != null ? ` · search #${v.search_rank} · ${pct(v.search)}` : '';
+  return `leaf #${v.leaf_rank} · ${pct(v.value)}${rollout}${search}`;
+}
+
+function SearchNote({ s }: { s: SearchInfo }) {
+  return (
+    <div className="dbp-note">
+      Search: the labeled turn&apos;s search the self-play trains on, under this generation&apos;s release.
+      The leaf&apos;s best {s.candidates} each play {s.plies} greedy plies over static equity&apos;s
+      top {s.ply_moves}, then the leaf values the position knowing both racks; up to {s.deals} paired
+      deals each, from {s.first_deals} on raced, a candidate stopped early valued over fewer (its value
+      leans low); {s.num_values} moves.
+    </div>
+  );
 }
 
 function RolloutsNote({ t }: { t: RolloutsInfo }) {
@@ -141,12 +171,14 @@ function ValueTable({
         HastyBot&apos;s top {p.candidates} by static equity.
       </div>
       {p.rollouts && <RolloutsNote t={p.rollouts} />}
+      {p.search && <SearchNote s={p.search} />}
       <table className="dbp-policy">
         <thead>
           <tr>
             <th className="num">#</th><th>move</th><th className="num">points</th><th className="num">leaf eval</th>
             <th />
             {p.rollouts && <><th className="num">hasty rollout win%</th><th className="num">rollout rank</th></>}
+            {p.search && <><th className="num">search win%</th><th className="num">search rank</th></>}
             <th className="num">equity rank</th><th />
           </tr>
         </thead>
@@ -167,6 +199,12 @@ function ValueTable({
                   <>
                     <td className="num">{v.rollout != null ? pct(v.rollout) : '—'}</td>
                     <td className="num">{v.rollout_rank != null ? `#${v.rollout_rank}` : '—'}</td>
+                  </>
+                )}
+                {p.search && (
+                  <>
+                    <td className="num">{v.search != null ? pct(v.search) : '—'}</td>
+                    <td className="num">{v.search_rank != null ? `#${v.search_rank}` : '—'}</td>
                   </>
                 )}
                 <td className="num">{v.equity_rank > 0 ? `#${v.equity_rank}` : '—'}</td>

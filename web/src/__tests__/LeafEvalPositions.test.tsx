@@ -163,4 +163,25 @@ describe('LeafEvalPositions', () => {
     render(<LeafEvalPositions task="deep_bot_leaf_eval" tag="v2" />);
     await waitFor(() => expect(screen.getByText(/another leave inference model/)).toBeTruthy());
   });
+
+  it("lists each move's search value beside its leaf eval", async () => {
+    const p = payload(20);
+    const searched = {
+      ...p,
+      values: [{ ...p.values[0], search: 0.35, search_rank: 2 }, { ...p.values[1], search: 0.55, search_rank: 1 }],
+      search: { candidates: 50, deals: 64, first_deals: 4, plies: 2, ply_moves: 50, num_values: 50 },
+    };
+    vi.stubGlobal('fetch', vi.fn((url: string) =>
+      url.startsWith('/api/deep_bot_leaf_eval/position?')
+        ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(searched) } as Response)
+        : fakeFetch(url),
+    ));
+    render(<LeafEvalPositions task="deep_bot" tag="v1" />);
+    await waitFor(() => expect(screen.getByText('leaf #53 · 20.2% · search #1 · 55.0%')).toBeTruthy());
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers).toEqual(['#', 'move', 'points', 'leaf eval', '', 'search win%', 'search rank', 'equity rank', '']);
+    const row = screen.getAllByRole('row')[1];
+    expect([...row.querySelectorAll('td')].map((td) => td.textContent).slice(5, 7)).toEqual(['35.0%', '#2']);
+    expect(screen.getByText(/up to 64 paired deals each/)).toBeTruthy();
+  });
 });
