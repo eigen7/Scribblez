@@ -10,6 +10,8 @@
 #include "util/math.h"
 #include "util/work_pool.h"
 
+#include <boost/program_options.hpp>
+
 #include <algorithm>
 #include <memory>
 #include <numeric>
@@ -302,6 +304,25 @@ void LabeledSearchParams::validate() const {
   if (ply_moves < 1) throw util::CleanException("search: ply_moves must be positive");
 }
 
+boost::program_options::options_description labeled_search_options(LabeledSearchParams& p) {
+  namespace po = boost::program_options;
+  po::options_description desc("labeled-turn search");
+  desc.add_options()  //
+    ("search-candidates", po::value<int>(&p.candidates)->default_value(p.candidates),
+     "the greedy turn's best moves the search values")  //
+    ("search-deals", po::value<int>(&p.deals)->default_value(p.deals),
+     "the most deals a candidate gets")  //
+    ("first-deals", po::value<int>(&p.first_deals)->default_value(p.first_deals),
+     "every candidate's deals before the race's first look")  //
+    ("search-plies", po::value<int>(&p.plies)->default_value(p.plies),
+     "greedy plies before the known-mode cutoff")  //
+    ("ply-moves", po::value<int>(&p.ply_moves)->default_value(p.ply_moves),
+     "static equity's best moves a ply's mover values")  //
+    ("race-sigmas", po::value<double>(&p.race_sigmas)->default_value(p.race_sigmas),
+     "paired standard errors below the leader that stop a candidate");
+  return desc;
+}
+
 double SearchedCandidate::value() const {
   double sum = 0;
   for (const Wld& w : deals) sum += win_value(w);
@@ -316,7 +337,7 @@ LabeledSearch search_labeled_turn(const SearchRoot& root, const std::vector<Cand
   if (greedy.empty()) throw util::Exception("search: no candidates");
   const std::vector<CandidateValue> cands = best_of(greedy, params.candidates);
   Context ctx = make_context(root, cands, params, backend, seed);
-  LabeledSearch out;
+  LabeledSearch out{.params = params, .legal = int(greedy.size())};
   for (const CandidateValue& c : cands)
     out.candidates.push_back({.move = c.move, .greedy = c.value, .deals = {}});
   out.opp_leaves = ctx.group.opp_leaves;

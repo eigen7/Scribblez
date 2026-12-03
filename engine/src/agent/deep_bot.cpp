@@ -17,6 +17,13 @@
 
 namespace scribblez {
 
+namespace {
+
+// Decorrelates a turn's labeling draw from the other draws its seed makes.
+constexpr uint64_t kLabelDrawSalt = 0x5A17C3E9B04D2F61ULL;
+
+}  // namespace
+
 std::vector<WeightedLeave> weighted_leaves(const std::vector<Rack>& draws) {
   std::vector<WeightedLeave> out;
   const double share = 1.0 / double(draws.size());
@@ -51,6 +58,9 @@ DeepBot::DeepBot(const Params& params, Backend backend)
     throw util::Exception("deepbot: the backend needs a leaf and a leave table");
   if (params_.belief_mode && backend_.values->noisy())
     throw util::Exception("deepbot: belief mode needs a leaf network, not playouts of leaves");
+  if (params_.label_probability > 0 && !params_.belief_mode)
+    throw util::Exception("deepbot: labeled turns need belief mode");
+  params_.search.validate();
 }
 
 void DeepBot::begin_game(const BeginGameRequest&) {
@@ -88,7 +98,24 @@ MoveDecision DeepBot::make_move(const MoveRequest& req) {
   MoveDecision decision(moves.front());
   decision.values = valued(req, moves, q);
   decision.move = decision.values[best_value(decision.values)].move;
+  if (labels_this_turn()) search(req, q, decision);
   return decision;
+}
+
+bool DeepBot::labels_this_turn() const {
+  if (params_.label_probability <= 0) return false;
+  // A uniform draw in [0, 1) from the seed's top 53 bits.
+  const uint64_t draw = util::splitmix64(turn_seed() ^ kLabelDrawSalt) >> 11;
+  return double(draw) * 0x1p-53 < params_.label_probability;
+}
+
+void DeepBot::search(const MoveRequest& req, const belief::LeaveQuery& q, MoveDecision& decision) {
+  const SearchBackend backend{*backend_.values, backend_.predict, *backend_.table};
+  const SearchRoot root{req, recorder_, q, ply_ > 0};
+  auto s = std::make_shared<const LabeledSearch>(
+    search_labeled_turn(root, decision.values, params_.search, backend, turn_seed()));
+  decision.move = s->candidates[s->best].move;
+  decision.search = std::move(s);
 }
 
 std::vector<CandidateValue> DeepBot::valued(const MoveRequest& req, const std::vector<Move>& moves,

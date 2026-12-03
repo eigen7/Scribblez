@@ -363,8 +363,12 @@ represent any distribution of positions.
        same candidate, and the top 50 are close together.
      - The search's best is the greedy turn's best at 40% of the turns
        (median rank 2, p90 20).
-   - **Still to build:** labeling turns in DeepBot with probability `p`,
-     the `.labels` sidecar and its reader.
+   - **Labeled turns:** DeepBot's `--label-probability` (belief mode only)
+     searches that share of its turns and plays the search's best. The
+     `.slog` writer files the searches beside each `.slog` as its `.labels`
+     sidecar (`data/label_log.h`).
+     - Greedy self-play with release 32 ran at 4.7 games a second. At `p` =
+       1/22, about one labeled turn per game, it ran at 1.2.
 5. **The new workload:**
    - generators follow releases (built ahead of phase 4 as `deep_bot`,
      playing the greedy player on game-result targets) and label turns with

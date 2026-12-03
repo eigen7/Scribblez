@@ -14,6 +14,8 @@
 
 namespace scribblez {
 
+struct LabeledSearch;  // sim/labeled_turn_search.h
+
 struct TurnRecord {
   int player;  // 0 or 1
   Rack rack_before;
@@ -50,6 +52,13 @@ struct GameLog {
   int num_random_opening_plies = 0;
 };
 
+// A turn its agent searched to label (MoveDecision::search): the index of the
+// record its move became, and the search.
+struct LabeledTurn {
+  int turn = 0;
+  std::shared_ptr<const LabeledSearch> search;
+};
+
 // Owning backing store for a game's log. A view() stays valid while the
 // storage lives and `turns` is not reallocated.
 struct GameLogStorage {
@@ -63,6 +72,9 @@ struct GameLogStorage {
   std::array<Rack, 2> final_racks;
   std::string end_reason;
   int num_random_opening_plies = 0;
+  // The labeled turns, in turn order. Not part of the view: the .slog writer
+  // files them beside the game (binlog::BinaryLogWriter).
+  std::vector<LabeledTurn> labels;
 
   GameLog view() const;
 };

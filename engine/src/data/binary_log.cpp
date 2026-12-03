@@ -1,5 +1,7 @@
 #include "data/binary_log.h"
 
+#include "data/forgone_play_log.h"
+#include "data/label_log.h"
 #include "game/bag.h"
 #include "game/game_log.h"
 #include "util/exception.h"
@@ -187,6 +189,8 @@ struct PreparedBatch {
   std::vector<int> sampled_turn;
   std::vector<EligibleSpan> eligible;
   std::vector<GameLog> games;
+  // Each written game's labeled turns, parallel to `games`.
+  std::vector<const std::vector<LabeledTurn>*> labels;
 };
 
 // Drops any game whose eligible region is empty: one that ended during its
@@ -214,6 +218,7 @@ PreparedBatch prepare_batch(const std::vector<GameLogStorage>& games) {
     p.turns.push_back(std::move(turns));
     p.eligible.push_back(span);
     p.games.push_back(g);
+    p.labels.push_back(&gs.labels);
   }
   return p;
 }
@@ -274,6 +279,19 @@ void write_slog_file(const std::filesystem::path& path, const PreparedBatch& p,
   }
 }
 
+// The .labels sidecar of the .slog at `path`, if any of its games labeled a
+// turn.
+void write_labels(const std::filesystem::path& path, const PreparedBatch& p,
+                  const std::vector<GameMetadata>& meta) {
+  std::vector<LabelEntry> entries;
+  for (size_t g = 0; g < p.labels.size(); ++g)
+    for (const LabeledTurn& t : *p.labels[g])
+      entries.push_back({.game = uint32_t(g), .turn = uint32_t(t.turn), .search = *t.search});
+  if (entries.empty()) return;
+  write_label_sidecar(labels_path_of(path.string()), uint32_t(meta.size()),
+                      forgone_slog_binding(meta.data(), uint32_t(meta.size())), entries);
+}
+
 }  // namespace
 
 void BinaryLogWriter::write_batch(std::vector<GameLogStorage>&& games) {
@@ -284,6 +302,7 @@ void BinaryLogWriter::write_batch(std::vector<GameLogStorage>&& games) {
   // A strictly increasing timestamp, so no two writes in this process collide.
   const std::filesystem::path path =
     std::filesystem::path(dir_) / std::format("{}.slog", util::get_unique_id());
+  write_labels(path, prepared, meta);
   write_slog_file(path, prepared, meta, flags_);
 }
 

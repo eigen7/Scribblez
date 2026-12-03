@@ -132,6 +132,8 @@ void Game::play_loop(int start_player) {
         scores_[1 - cur], bag_.size()};
       MoveDecision decision = choose_move(cur, ctx);
       m = decision.move;
+      if (decision.search)
+        log_.labels.push_back({int(log_.turns.size()), std::move(decision.search)});
       if (respect_projections_ && !decision.projected_remaining_moves.empty()) {
         projected = std::move(decision.projected_remaining_moves);
         projected_next = 0;
