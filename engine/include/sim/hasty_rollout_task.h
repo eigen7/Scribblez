@@ -133,6 +133,28 @@ struct LeafStates {
 };
 LeafStates leaf_states(std::span<const CpuLeaf* const> leaves, const Dictionary& dict);
 
+// One rollout's mutable state, mirroring what the device keeps per block.
+struct RolloutState {
+  Board board;
+  std::array<Rack, 2> racks;     // 0 us, 1 the opponent
+  std::array<Rack, 2> leaves{};  // each player's rack after its last move, before its draw
+  std::array<int, 2> scores;
+  rollout_abi::Bag bag;
+  bool game_over = false;
+  rollout_abi::RolloutFates fates;
+};
+
+// Rollout `rollout` of `start`, whose group is `group`, before its first ply:
+// the racks drawn and the bag left in rollout_abi.h's order, so rollout i is
+// the same deal for every start of the group. Each player's leave is its full
+// rack, as for a player who never moves.
+RolloutState start_rollout(const RolloutGroup& group, const RolloutStart& start, uint32_t rollout);
+
+// `mover` plays `m` in rollout `rollout` of the group seeded `seed`: the move
+// applied with its draw, an exchange's tiles put back, and the play-out bonus
+// where it went out.
+void apply_ply(RolloutState& st, int mover, const Move& m, uint64_t seed, uint32_t rollout);
+
 // Runs every task of the batch in parallel, calling `each(k, result, leaf,
 // fates)` for task k from the thread that ran it, `fates` being what the
 // rollout settled of its maps (rollout_abi::RolloutFates).
