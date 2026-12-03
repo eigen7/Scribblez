@@ -38,15 +38,20 @@ def window(params, kind: str) -> int:
 
 def rows_per_generation(params, kind: str) -> int:
     """About how many rows `kind` trains each generation, the unit of its
-    rows-clock: every game of its window, at its turns per game."""
+    rows-clock: every game of its window, at its turns per game, and for the
+    leaf the searched rows of the game's labeled turns."""
     per_game = getattr(params, f"{kind}_turns_per_game") or TURNS_PER_GAME
+    if kind == LEAF:
+        labeled = params.label_probability * TURNS_PER_GAME
+        per_game += round(labeled * params.leaf_rows_per_labeled_turn)
     return params.games_per_generation * window(params, kind) * per_game
 
 
 def unit_params(kind: str, seed_config: dict, params):
     """`kind`'s unit params: the seed's, with this tag's window, turns per
     game, learning rate and rows-clocks, and for the leaf its share of
-    belief-mode rows, which read the .belief sidecars the generators write."""
+    belief-mode rows, which read the .belief sidecars the generators write,
+    and its searched rows, from their .labels sidecars."""
     cls = PARAMS_CLASSES[kind]
     seed = cls(**{f.name: seed_config[f.name] for f in fields(cls) if f.name in seed_config})
     rows = rows_per_generation(params, kind)
@@ -60,6 +65,8 @@ def unit_params(kind: str, seed_config: dict, params):
     }
     if kind == LEAF:
         changes["belief_fraction"] = params.leaf_belief_fraction
+        changes["rows_per_labeled_turn"] = params.leaf_rows_per_labeled_turn
+        changes["result_mix"] = params.leaf_result_mix
     return replace(seed, **changes)
 
 

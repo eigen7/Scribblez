@@ -17,6 +17,13 @@ and the .belief sidecars the leaf's belief-mode rows read, both written by the
 generator under the release that played the chunk, so a row reads the belief
 its own release acted on.
 
+In self-play, `label_probability` of DeepBot's turns are labeled turns: it
+searches them (engine sim/labeled_turn_search.h), plays the search's best, and
+the chunk's .labels sidecar files the search (engine data/label_log.h). The
+leaf trains `leaf_rows_per_labeled_turn` of each labeled turn's searched rows
+beside its game rows, their value targets the search's. The matches measure
+the release's own player, which labels nothing.
+
 The singleton trainer (scribblez/deep_bot/trainer.py) hosts the
 data home, scores each generation under its newest release and release 0,
 trains both models on it, and publishes them together as the next release
@@ -67,6 +74,10 @@ from scribblez.workloads.selfplay_gen import (
 
 # The sidecars every chunk carries (write_chunk_sidecars).
 CHUNK_SIDECARS = (forgone.SUFFIX, beliefs.SUFFIX)
+# The sidecar a chunk carries where its games labeled a turn: the searches
+# (engine data/label_log.h), which the .slog writer files beside the .slog.
+LABELS_SUFFIX = ".labels"
+OPTIONAL_CHUNK_SIDECARS = (LABELS_SUFFIX,)
 
 
 @dataclass(frozen=True)
@@ -96,8 +107,25 @@ class DeepBotParams:
     opp_leaves: int = param(
         16, "the opponent's leaves DeepBot values each candidate over outside belief mode"
     )
-    # Self-play. At the greedy player's ~8 games a second on one machine, a
-    # generation is about 10 minutes of play.
+    # Labeled turns (docs/plans/deep_bot.md, "A labeled turn's search"), in
+    # self-play only. About 1/22 is one labeled turn a game.
+    label_probability: float = param(
+        0.045, "the share of self-play turns DeepBot searches to label, in belief mode; 0 = none"
+    )
+    search_candidates: int = param(50, "a labeled turn's search: the greedy turn's best moves")
+    search_deals: int = param(16, "a labeled turn's search: the most deals a candidate gets")
+    search_first_deals: int = param(
+        4, "a labeled turn's search: every candidate's deals before the race's first look"
+    )
+    search_plies: int = param(2, "a labeled turn's search: greedy plies before the cutoff")
+    search_ply_moves: int = param(
+        50, "a labeled turn's search: static equity's best moves a ply's mover values"
+    )
+    search_race_sigmas: float = param(
+        3.0, "a labeled turn's search: standard errors below the leader that stop a candidate"
+    )
+    # Self-play. Greedy self-play plays ~4.5 games a second on one machine, and
+    # about 1.2 at one labeled turn a game: a generation is ~70 minutes.
     games_per_generation: int = param(5000, "self-play games per generation")
     games_per_chunk: int = param(
         200, "games per generator chunk: how soon a generator picks up a new release"
@@ -117,6 +145,14 @@ class DeepBotParams:
     )
     leaf_belief_fraction: float = param(
         0.5, "the share of the leaf's rows that read the belief rather than the true leave"
+    )
+    leaf_rows_per_labeled_turn: int = param(
+        16,
+        "leaf network: searched rows trained per labeled turn per generation, besides the game "
+        "rows; each a candidate's belief-mode row at leaf_belief_fraction, else a deal's",
+    )
+    leaf_result_mix: float = param(
+        0.25, "leaf network: the game result's share of the played move's searched target"
     )
     # The rows-clocks, in generations of this workload's rows. At the defaults
     # a generation is ~100K rows a model: the warmup the standalone recipes'
@@ -158,10 +194,18 @@ class DeepBotParams:
             raise ParamsError(
                 f"games_per_chunk must be in 1..{GAMES_PER_CHUNK}, got {self.games_per_chunk}"
             )
-        if not 0.0 <= self.leaf_belief_fraction <= 1.0:
-            raise ParamsError(
-                f"leaf_belief_fraction must be in [0, 1], got {self.leaf_belief_fraction}"
-            )
+        for name in ("leaf_belief_fraction", "leaf_result_mix", "label_probability"):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                raise ParamsError(f"{name} must be in [0, 1], got {getattr(self, name)}")
+        if self.label_probability > 0 and not self.belief_mode:
+            raise ParamsError("label_probability needs belief_mode")
+        if not 1 <= self.search_first_deals <= self.search_deals:
+            raise ParamsError("need 1 <= search_first_deals <= search_deals")
+        for name in ("search_candidates", "search_ply_moves"):
+            if getattr(self, name) < 1:
+                raise ParamsError(f"{name} must be >= 1, got {getattr(self, name)}")
+        if self.search_plies < 0 or self.leaf_rows_per_labeled_turn < 0:
+            raise ParamsError("search_plies and leaf_rows_per_labeled_turn must be >= 0")
 
     @property
     def window(self) -> int:
@@ -171,21 +215,36 @@ class DeepBotParams:
         return max(self.leave_window, self.leaf_window)
 
 
-def deepbot_spec(leaf: Path, leave: Path, params) -> str:
+def label_options(params) -> str:
+    """DeepBot's options for the params' labeled turns."""
+    return (
+        f" --label-probability={params.label_probability}"
+        f" --search-candidates={params.search_candidates} --search-deals={params.search_deals}"
+        f" --first-deals={params.search_first_deals} --search-plies={params.search_plies}"
+        f" --ply-moves={params.search_ply_moves} --race-sigmas={params.search_race_sigmas}"
+    )
+
+
+def deepbot_spec(leaf: Path, leave: Path, params, labels: bool = False) -> str:
     """The --player spec of the params' DeepBot, endgame solved, on a
-    release's leaf network and leave inference model."""
+    release's leaf network and leave inference model, labeling turns with
+    `labels` (self-play)."""
     spec = (
         f"--type=deepbot-endgame --leaf-model={leaf} --leave-inference={leave} "
         f"--candidates={params.candidates} --opp-leaves={params.opp_leaves}"
     )
-    return spec + " --belief-mode" if params.belief_mode else spec
+    if params.belief_mode:
+        spec += " --belief-mode"
+    if labels and params.label_probability > 0:
+        spec += label_options(params)
+    return spec
 
 
-def release_spec(root: Path, number: int, params) -> str:
+def release_spec(root: Path, number: int, params, labels: bool = False) -> str:
     """DeepBot on release `number` of the releases laid out under `root`: a
-    tag's, or a measure slot's inbox."""
+    tag's, or a measure slot's inbox; labeling turns with `labels`."""
     leaf, leave = (root / release.export_rel(number, kind) for kind in (LEAF, LEAVE))
-    return deepbot_spec(leaf, leave, params)
+    return deepbot_spec(leaf, leave, params, labels)
 
 
 def newest_release(ctx: WorkerContext) -> int:
@@ -214,14 +273,15 @@ def release_cycle(ctx: WorkerContext) -> Cycle:
     print(f"playing release {number}")
     leave = release.export_path(paths, number, LEAVE)
     return Cycle(
-        release_spec(paths.root, number, ctx.params),
+        release_spec(paths.root, number, ctx.params, labels=True),
         functools.partial(write_chunk_sidecars, leave),
     )
 
 
 def run_generate(ctx: WorkerContext) -> int:
     """Hidden-leaves DeepBot self-play on the newest release, without random
-    openings, each chunk with its .forgone and .belief sidecars."""
+    openings, each chunk with its .forgone and .belief sidecars and its
+    .labels where it labeled a turn."""
     return generate_cycles(
         ctx,
         functools.partial(release_cycle, ctx),
@@ -229,6 +289,7 @@ def run_generate(ctx: WorkerContext) -> int:
         face_up_leaves=False,
         random_opening_mean=0.0,
         games_per_chunk=ctx.params.games_per_chunk,
+        optional_suffixes=OPTIONAL_CHUNK_SIDECARS,
     )
 
 
@@ -371,5 +432,6 @@ SPEC = WorkloadSpec(
         "games_per_generation",
         "candidates",
         "belief_mode",
+        "label_probability",
     ),
 )
