@@ -114,19 +114,19 @@ struct Options {
 void add_options(boost::program_options::options_description& desc, Options& opt) {
   namespace po = boost::program_options;
   desc.add_options()("help,h", "show this help message and exit")(
-    "measure", po::value<std::string>(&opt.measure), "moves, spread or throughput")(
+    "measure", po::value<std::string>(&opt.measure), "moves, spread, search or throughput")(
     "slog-dir", po::value<std::string>(&opt.slog_dir), "directory of .slog files")(
     "slog-file", po::value<std::vector<std::string>>(&opt.slog_files),
     "explicit .slog file (repeatable; overrides --slog-dir)")(
     "games", po::value<int>(&opt.games)->default_value(opt.games),
     "games read, in file order (0: every game)")(
     "leaf-model", po::value<std::string>(&opt.leaf_model),
-    "the leaf network (a deep_bot_leaf_eval ONNX export); spread and throughput")(
+    "the leaf network (a deep_bot_leaf_eval ONNX export); spread, search and throughput")(
     "leaf-precision",
     po::value<std::string>(&opt.leaf_precision)->default_value(opt.leaf_precision),
     "TensorRT precision for the leaf network")(
     "leave-inference", po::value<std::string>(&opt.leave_inference),
-    "the leave inference model (ONNX) the opponent's leaves are drawn from; spread")(
+    "the leave inference model (ONNX) the opponent's leaves are drawn from; spread and search")(
     "candidates", po::value<int>(&opt.candidates)->default_value(opt.candidates),
     "static equity's best moves valued per turn; spread")(
     "draws", po::value<int>(&opt.draws)->default_value(opt.draws), "deals per candidate; spread")(
@@ -136,23 +136,10 @@ void add_options(boost::program_options::options_description& desc, Options& opt
     "leaf rows per network call (default: 256 ... 8192); throughput")(
     "seconds", po::value<double>(&opt.seconds)->default_value(opt.seconds),
     "time per batch size; throughput")(
-    "search-candidates",
-    po::value<int>(&opt.search.candidates)->default_value(opt.search.candidates),
-    "the greedy turn's best moves the search values; search")(
-    "search-deals", po::value<int>(&opt.search.deals)->default_value(opt.search.deals),
-    "the most deals a candidate gets; search")(
-    "first-deals", po::value<int>(&opt.search.first_deals)->default_value(opt.search.first_deals),
-    "every candidate's deals before the race's first look; search")(
-    "search-plies", po::value<int>(&opt.search.plies)->default_value(opt.search.plies),
-    "greedy plies before the known-mode cutoff; search")(
-    "ply-moves", po::value<int>(&opt.search.ply_moves)->default_value(opt.search.ply_moves),
-    "static equity's best moves a ply's mover values; search")(
-    "race-sigmas",
-    po::value<double>(&opt.search.race_sigmas)->default_value(opt.search.race_sigmas),
-    "paired standard errors below the leader that stop a candidate; search")(
     "seed", po::value<uint64_t>(&opt.seed)->default_value(opt.seed), "the turns and deals drawn")(
     "out", po::value<std::string>(&opt.out), "the JSON-lines file to write (default: stdout)")(
     "threads", po::value<int>(&opt.threads)->default_value(opt.threads), "CPU threads");
+  desc.add(labeled_search_options(opt.search));
 }
 
 void validate(const Options& opt) {

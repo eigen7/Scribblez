@@ -1,8 +1,9 @@
 #pragma once
 
 // DeepBot (--type=deepbot): the leaf network (py/scribblez/deep_bot_leaf_eval)
-// as a player, so far with no search (docs/plans/deep_bot.md plans the rest);
-// the harness that measures how good an evaluator the leaf is. Each turn it
+// as a player (docs/plans/deep_bot.md); the harness that measures how good an
+// evaluator the leaf is, and the self-play that labels its training turns.
+// Each turn it
 // values each of HastyBot's top `candidates` moves by static equity, or every
 // legal move, at the position right after it, from its own side with the
 // opponent to move (encoding/leaf_eval_input_encoder.h), which is the row the
@@ -21,7 +22,11 @@
 //     is the greedy player of docs/plans/deep_bot.md's self-play.
 // It plays the best value, the earlier candidate (the better static equity)
 // on ties, and its decision reports the candidates' values
-// (MoveDecision::values). A candidate that empties the bag is valued like any
+// (MoveDecision::values). In belief mode a turn is a labeled turn with
+// probability `label_probability` (docs/plans/deep_bot.md, "Self-play"): it
+// searches the greedy values' best (sim/labeled_turn_search.h), plays the
+// search's best and reports the search (MoveDecision::search), which the game
+// records for the .labels sidecar. A candidate that empties the bag is valued like any
 // other, since the leaf trains on every turn the game did not end at. Hidden
 // leaves only, before the endgame: EndgameAgent<DeepBot> solves the turns
 // with the bag empty.
@@ -33,6 +38,7 @@
 #include "belief/leave_sampler.h"
 #include "belief/leave_summary.h"
 #include "lexicon/leave_value_arrays.h"
+#include "sim/labeled_turn_search.h"
 #include "sim/rollout_values.h"
 
 #include <boost/program_options/options_description.hpp>
@@ -90,6 +96,9 @@ class DeepBot : public Agent {
     // draws in known mode. Needs a leaf network, not a noisy leaf.
     bool belief_mode = false;
     int opp_leaves = 16;  // the opponent's leaves each candidate is valued over
+    // The share of turns searched to label, in belief mode; 0 for none.
+    double label_probability = 0.0;
+    LabeledSearchParams search{};
     uint64_t seed = 0;
   };
 
@@ -152,6 +161,11 @@ class DeepBot : public Agent {
   std::vector<WeightedLeave> opp_leaves(const belief::LeaveQuery& q) const;
   // This turn's params_.opp_leaves draws of the opponent's leave.
   std::vector<Rack> opp_draws(const belief::LeaveQuery& q) const;
+  // Whether this turn is a labeled turn, drawn by its seed.
+  bool labels_this_turn() const;
+  // The labeled turn's search of `decision`'s values at `req`, whose belief
+  // query was `q`, and its best move played.
+  void search(const MoveRequest& req, const belief::LeaveQuery& q, MoveDecision& decision);
   uint64_t turn_seed() const;
 
   Params params_;

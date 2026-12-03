@@ -33,6 +33,8 @@
 #include "lexicon/leave_value_arrays.h"
 #include "sim/rollout_values.h"
 
+#include <boost/program_options/options_description.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -52,6 +54,11 @@ struct LabeledSearchParams {
   // Throws util::CleanException for an inconsistent combination.
   void validate() const;
 };
+
+// Options for `p`'s fields, bound to them: --search-candidates,
+// --search-deals, --first-deals, --search-plies, --ply-moves and
+// --race-sigmas.
+boost::program_options::options_description labeled_search_options(LabeledSearchParams& p);
 
 // The turn searched, as the mover sees it.
 struct SearchRoot {

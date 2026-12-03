@@ -44,7 +44,12 @@ po::options_description deepbot_options(DeepBot::Params& p) {
      "the opponent's leave, rather than over --opp-leaves drawn leaves")  //
     ("opp-leaves", po::value<int>(&p.opp_leaves)->default_value(p.opp_leaves),
      "the opponent's leaves each candidate is valued over, outside belief mode")  //
-    ("seed", po::value<uint64_t>(&p.seed), "the leaves' quantile jitter (default: SeedProducer)");
+    ("label-probability",
+     po::value<double>(&p.label_probability)->default_value(p.label_probability),
+     "the share of turns searched to label, in belief mode (the .labels sidecar)")  //
+    ("seed", po::value<uint64_t>(&p.seed),
+     "the leaves' quantile jitter, the labeled turns and their deals (default: SeedProducer)");
+  desc.add(labeled_search_options(p.search));
   return desc;
 }
 
@@ -54,6 +59,11 @@ void validate(const DeepBot::Params& p) {
     throw util::CleanException("deepbot: --leave-inference is required");
   if (p.candidates < 0) throw util::CleanException("deepbot: --candidates must be 0 or more");
   if (p.opp_leaves < 1) throw util::CleanException("deepbot: --opp-leaves must be positive");
+  if (p.label_probability < 0 || p.label_probability > 1)
+    throw util::CleanException("deepbot: --label-probability must be in [0, 1]");
+  if (p.label_probability > 0 && !p.belief_mode)
+    throw util::CleanException("deepbot: --label-probability needs --belief-mode");
+  p.search.validate();
 }
 
 // The leaf network the factory serves, or the playouts that stand in for it.
@@ -112,11 +122,12 @@ std::unique_ptr<DeepBot> DeepBot::from_spec(const std::vector<std::string>& toke
 std::string DeepBot::options_help() {
   Params defaults;  // binding targets; only the defaults are read
   return agent_options_help(
-    "  DeepBot: the leaf network as a player, no search. Values HastyBot's best moves by\n"
+    "  DeepBot: the leaf network as a player. Values HastyBot's best moves by\n"
     "  static equity (or every legal move) at the position after each, over the opponent's\n"
     "  leaves drawn from the leave inference model's belief or under that belief itself\n"
-    "  (--belief-mode), and plays the best. Hidden leaves only; deepbot-endgame solves the\n"
-    "  endgame.\n",
+    "  (--belief-mode), and plays the best. In belief mode, --label-probability of its turns\n"
+    "  are searched to label (the .labels sidecar), playing the search's best. Hidden leaves\n"
+    "  only; deepbot-endgame solves the endgame.\n",
     deepbot_options(defaults));
 }
 
