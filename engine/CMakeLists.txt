@@ -67,6 +67,7 @@ add_library(scribblez_core STATIC
   src/sim/macondo_simmer.cpp
   src/sim/candidate_race.cpp
   src/sim/hasty_rollout_task.cpp
+  src/sim/labeled_turn_search.cpp
   src/sim/rollout_values.cpp
   src/sim/sim_maps.cpp
   src/agent/best_bot.cpp
@@ -458,6 +459,7 @@ if(SCRIBBLEZ_BUILD_TESTS)
     tests/test_endgame.cpp
     tests/test_deep_bot.cpp
     tests/test_endgame_agent.cpp
+    tests/test_labeled_turn_search.cpp
     tests/test_leave_belief_sims.cpp
     tests/test_monte_carlo_sim.cpp
     tests/test_pre_endgame.cpp
