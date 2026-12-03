@@ -24,6 +24,10 @@ leaf trains `leaf_rows_per_labeled_turn` of each labeled turn's searched rows
 beside its game rows, their value targets the search's. The matches measure
 the release's own player, which labels nothing.
 
+The greedy player values every legal move, so each of its turns also makes a
+prefilter record, which the chunk's .prefilter sidecar files and the trainer
+summarizes, keeping the chunks with misses (deep_bot/prefilter.py).
+
 The singleton trainer (scribblez/deep_bot/trainer.py) hosts the
 data home, scores each generation under its newest release and release 0,
 trains both models on it, and publishes them together as the next release
@@ -47,7 +51,7 @@ from pathlib import Path
 from cloud.runtime_abi import RUNTIME_TORCH
 
 from scribblez import params as params_mod
-from scribblez.deep_bot import KINDS, LAYOUT, LEAF, LEAVE, WORKLOAD, release, seeds
+from scribblez.deep_bot import KINDS, LAYOUT, LEAF, LEAVE, WORKLOAD, prefilter, release, seeds
 from scribblez.deep_bot_leaf_eval import beliefs
 from scribblez.deep_bot_leaf_eval import positions as leaf_positions
 from scribblez.generational import lifecycle
@@ -74,10 +78,12 @@ from scribblez.workloads.selfplay_gen import (
 
 # The sidecars every chunk carries (write_chunk_sidecars).
 CHUNK_SIDECARS = (forgone.SUFFIX, beliefs.SUFFIX)
-# The sidecar a chunk carries where its games labeled a turn: the searches
-# (engine data/label_log.h), which the .slog writer files beside the .slog.
+# The sidecars a chunk carries where its games made what they hold, which the
+# .slog writer files beside the .slog: the searches of labeled turns (engine
+# data/label_log.h) and the greedy turns' prefilter records (engine
+# data/prefilter_log.h).
 LABELS_SUFFIX = ".labels"
-OPTIONAL_CHUNK_SIDECARS = (LABELS_SUFFIX,)
+OPTIONAL_CHUNK_SIDECARS = (LABELS_SUFFIX, prefilter.SUFFIX)
 
 
 @dataclass(frozen=True)
@@ -153,6 +159,12 @@ class DeepBotParams:
     )
     leaf_result_mix: float = param(
         0.25, "leaf network: the game result's share of the played move's searched target"
+    )
+    # The prefilter research (deep_bot/prefilter.py).
+    prefilter_keep_k: int = param(
+        10,
+        "keep every chunk with a turn whose best is outside static equity's top K, for the "
+        "prefilter research (data/prefilter_misses/, never evicted)",
     )
     # The rows-clocks, in generations of this workload's rows. At the defaults
     # a generation is ~100K rows a model: the warmup the standalone recipes'
@@ -424,7 +436,12 @@ SPEC = WorkloadSpec(
     complete="scribblez.workloads.deep_bot:complete",
     finalize="scribblez.workloads.deep_bot:finalize",
     pace_role="train",
-    collected_dirs=(STAGING_DIR, MATCH_RESULTS_DIR, leaf_positions.POSITIONS_DIR),
+    collected_dirs=(
+        STAGING_DIR,
+        MATCH_RESULTS_DIR,
+        leaf_positions.POSITIONS_DIR,
+        prefilter.MISSES_DIR,
+    ),
     primary_params=(
         "seed_tag",
         "seed_leave_tag",
