@@ -349,8 +349,9 @@ target_link_libraries(belief_sidecar_tool PRIVATE
   Boost::program_options
   Threads::Threads)
 
-# Phase 0's measurements for DeepBot's labeled-turn search (docs/plans/deep_bot.md):
-# legal-move counts, the cutoff value's spread across deals, and leaf throughput.
+# Measurements for DeepBot's labeled-turn search (docs/plans/deep_bot.md): phase 0's
+# legal-move counts, cutoff value spread across deals and leaf throughput, and the
+# search itself at recorded turns.
 add_executable(search_budget_tool apps/search_budget_tool.cpp)
 target_link_libraries(search_budget_tool PRIVATE
   scribblez_gpu_rollouts
