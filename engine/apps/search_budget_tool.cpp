@@ -11,7 +11,12 @@
 //     --leaf-model leaf.onnx --out throughput.jsonl
 //   search_budget_tool --measure search --slog-dir holdout/ --games 50
 //     --leaf-model leaf.onnx --leave-inference leave.onnx --out search.jsonl
+//   search_budget_tool --measure search --positions list.txt
+//     --leaf-model leaf.onnx --leave-inference leave.onnx --out search.jsonl
 //
+// --positions names a file of lines "<.slog path> <game> <turn>", as
+// position_pick_tool reads it, and the turns measured are those, in its order,
+// in place of one drawn per game; a line's "file" is then its index there.
 // --measure moves: every turn of a game's training-eligible region (tiles in
 // the bag), its legal plays and exchanges: what a greedy turn, which values
 // every legal move, costs in leaf evaluations. A line per turn: its "file"
@@ -81,6 +86,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <random>
 #include <string>
@@ -96,6 +102,7 @@ struct Options {
   std::string measure;
   std::string slog_dir;
   std::vector<std::string> slog_files;
+  std::string positions;
   int games = 0;  // 0: every game
   std::string leaf_model;
   std::string leaf_precision = "fp16";
@@ -118,8 +125,10 @@ void add_options(boost::program_options::options_description& desc, Options& opt
     "slog-dir", po::value<std::string>(&opt.slog_dir), "directory of .slog files")(
     "slog-file", po::value<std::vector<std::string>>(&opt.slog_files),
     "explicit .slog file (repeatable; overrides --slog-dir)")(
-    "games", po::value<int>(&opt.games)->default_value(opt.games),
-    "games read, in file order (0: every game)")(
+    "positions", po::value<std::string>(&opt.positions),
+    "the turns measured, as lines \"<.slog> <game> <turn>\" (overrides the slogs' drawn "
+    "turns); not with moves")("games", po::value<int>(&opt.games)->default_value(opt.games),
+                              "games read, in file order (0: every game)")(
     "leaf-model", po::value<std::string>(&opt.leaf_model),
     "the leaf network (a deep_bot_leaf_eval ONNX export); spread, search and throughput")(
     "leaf-precision",
@@ -146,6 +155,8 @@ void validate(const Options& opt) {
   if (opt.measure != "moves" && opt.measure != "spread" && opt.measure != "search" &&
       opt.measure != "throughput")
     throw util::CleanException("--measure must be moves, spread, search or throughput");
+  if (opt.measure == "moves" && !opt.positions.empty())
+    throw util::CleanException("--measure moves counts whole games, not --positions");
   if (opt.measure != "moves" && opt.leaf_model.empty())
     throw util::CleanException("--measure {} needs --leaf-model", opt.measure);
   if ((opt.measure == "spread" || opt.measure == "search") && opt.leave_inference.empty())
@@ -286,6 +297,24 @@ std::vector<SampledTurn> sample_turns(const std::vector<GameRef>& games, const D
     QueryProbe probe;
     pick_at_recorded_turn(probe, g, turn, dict);
     out.push_back({ref, turn, recorded_position(g, turn), probe.query(), probe.recorder()});
+  }
+  return out;
+}
+
+// The turns a --positions file names, in its order, each's GameRef's file its
+// index there. `slogs` holds the files they name (load_recorded_slogs).
+std::vector<SampledTurn> named_turns(const std::vector<RecordedTurnRef>& refs,
+                                     const std::map<std::string, std::vector<char>>& slogs,
+                                     const Dictionary& dict) {
+  std::vector<SampledTurn> out;
+  std::vector<TurnRecord> scratch;
+  for (size_t i = 0; i < refs.size(); ++i) {
+    const GameRef ref{&slogs.at(refs[i].slog), int(i), refs[i].game};
+    const GameLog g = complete_game(ref, scratch);
+    QueryProbe probe;
+    pick_at_recorded_turn(probe, g, refs[i].turn, dict);
+    out.push_back(
+      {ref, refs[i].turn, recorded_position(g, refs[i].turn), probe.query(), probe.recorder()});
   }
   return out;
 }
@@ -576,11 +605,24 @@ void measure_throughput(const std::vector<SampledTurn>& turns, const Options& op
   }
 }
 
+// The turns measured: those --positions names, or one drawn per game of the
+// slogs, which `named` and `slogs` hold.
+std::vector<SampledTurn> measured_turns(const Options& opt, const std::vector<GameRef>& games,
+                                        std::map<std::string, std::vector<char>>* named,
+                                        const Dictionary& dict) {
+  if (opt.positions.empty()) return sample_turns(games, dict, opt.seed);
+  const std::vector<RecordedTurnRef> refs = read_recorded_turn_refs(opt.positions);
+  *named = load_recorded_slogs(refs);
+  return named_turns(refs, *named, dict);
+}
+
 void run(const Options& opt) {
   std::vector<std::vector<char>> slogs;
-  for (const std::filesystem::path& path :
-       binlog::resolve_slog_inputs(opt.slog_dir, opt.slog_files))
-    slogs.push_back(binlog::load_slog_input(path));
+  if (opt.positions.empty()) {
+    for (const std::filesystem::path& path :
+         binlog::resolve_slog_inputs(opt.slog_dir, opt.slog_files))
+      slogs.push_back(binlog::load_slog_input(path));
+  }
   const std::vector<GameRef> games = games_of(slogs, opt.games);
   const Dictionary& dict = load_dictionary_or_throw();
   HastyEquity::ensure_initialized(Lexicon::instance().name());
@@ -591,7 +633,8 @@ void run(const Options& opt) {
   }
   std::ostream& out = opt.out.empty() ? std::cout : file;
   if (opt.measure == "moves") return measure_moves(games, dict, out);
-  const std::vector<SampledTurn> turns = sample_turns(games, dict, opt.seed);
+  std::map<std::string, std::vector<char>> named;
+  const std::vector<SampledTurn> turns = measured_turns(opt, games, &named, dict);
   if (opt.measure == "spread") return measure_spread(turns, opt, dict, out);
   if (opt.measure == "search") return measure_search(turns, opt, dict, out);
   measure_throughput(turns, opt, dict, out);
