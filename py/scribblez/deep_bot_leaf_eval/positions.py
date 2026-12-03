@@ -62,9 +62,9 @@ def player_spec(
 
 
 def match_pick(record: dict, candidates: int) -> str:
-    """The move the matches' DeepBot (its `candidates` best by static equity)
-    plays at the position the pick tool's `record` (of DeepBot over every
-    move) is of: the best valued of those candidates. A position with a single
+    """The move the matches' DeepBot (its `candidates` best by static equity,
+    or every move for 0) plays at the position the pick tool's `record` (of
+    DeepBot over every move) is of: the best valued of those candidates. A position with a single
     legal move has no values, and its record's pick is the matches' too."""
     top = [v for v in record.get("values", []) if 1 <= v["equity_rank"] <= candidates]
     if not top:

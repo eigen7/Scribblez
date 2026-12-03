@@ -1,4 +1,4 @@
-"""The deep_bot_generation measure role: a slot plays one assigned match at a
+"""The deep_bot measure role: a slot plays one assigned match at a
 time, a release as DeepBot against HastyBot or against release 0, over the
 same seeds and mirrored pairs for every release, and delivers each game's
 result row. With its match against HastyBot it also delivers the release's
@@ -28,7 +28,7 @@ from scribblez.deep_bot_leaf_eval import positions as leaf_positions
 from scribblez.paths import DONE_SUFFIX
 from scribblez.workloads import known_position_inputs
 from scribblez.workloads.base import WorkerContext
-from scribblez.workloads.deep_bot_generation import release_spec
+from scribblez.workloads.deep_bot import release_spec
 from scribblez.workloads.worker import WorkerStats, WorkerStopped
 
 # Inbox poll interval while idle (match_eval/runner.py's reasoning).
@@ -61,7 +61,7 @@ def agent_spec(ctx: WorkerContext, number: int) -> str:
     it."""
     p = ctx.params
     inbox = ctx.tag_paths().match_inbox_dir(ctx.worker_id)
-    return release_spec(inbox, number, p.match_candidates, p.match_opp_leaves)
+    return release_spec(inbox, number, p)
 
 
 def opponent_spec(ctx: WorkerContext, opponent: str) -> str:
@@ -79,7 +79,7 @@ def analyze_positions(ctx: WorkerContext, number: int, work: Path) -> Path:
         inbox / release.export_rel(number, LEAF),
         inbox / release.export_rel(number, LEAVE),
         p.analysis_opp_leaves,
-        p.match_candidates,
+        p.candidates,
         work / "positions",
         ctx.threads,
     )

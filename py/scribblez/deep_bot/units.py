@@ -1,4 +1,4 @@
-"""A multi-model trainer's units (deep_bot_generation's two), built from the
+"""A multi-model trainer's units (deep_bot's two), built from the
 tag's seeds (docs/plans/subtree_bot_generations.md, "Seeds and warm start").
 
 A seed is a rolling checkpoint copied to seeds/<kind>.pt under the tag
@@ -45,9 +45,8 @@ def rows_per_generation(params, kind: str) -> int:
 
 def unit_params(kind: str, seed_config: dict, params):
     """`kind`'s unit params: the seed's, with this tag's window, turns per
-    game, learning rate and rows-clocks. The leaf trains in known mode only:
-    DeepBot's games carry no .belief sidecars until it records the belief it
-    acted on (docs/plans/deep_bot_belief_leaf.md, phase 3)."""
+    game, learning rate and rows-clocks, and for the leaf its share of
+    belief-mode rows, which read the .belief sidecars the generators write."""
     cls = PARAMS_CLASSES[kind]
     seed = cls(**{f.name: seed_config[f.name] for f in fields(cls) if f.name in seed_config})
     rows = rows_per_generation(params, kind)
@@ -60,7 +59,7 @@ def unit_params(kind: str, seed_config: dict, params):
         "turns_per_game": getattr(params, f"{kind}_turns_per_game"),
     }
     if kind == LEAF:
-        changes["belief_fraction"] = 0.0
+        changes["belief_fraction"] = params.leaf_belief_fraction
     return replace(seed, **changes)
 
 

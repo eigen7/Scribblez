@@ -1,4 +1,4 @@
-"""Controller-side measuring of a deep_bot_generation tag's releases: spreading
+"""Controller-side measuring of a deep_bot tag's releases: spreading
 their matches over the measure slots and recording what the slots deliver
 (the RoleSpec.dispatch tick; measure.py is the worker's half).
 
@@ -20,8 +20,7 @@ and the match goes to the next idle slot.
 from pathlib import Path
 
 from scribblez.dashboard import db
-from scribblez.deep_bot import matches, release
-from scribblez.deep_bot_generation import LAYOUT, measure
+from scribblez.deep_bot import LAYOUT, matches, measure, release
 from scribblez.generational import lifecycle
 from scribblez.paths import DONE_SUFFIX, TagPaths
 

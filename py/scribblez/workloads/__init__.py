@@ -8,7 +8,7 @@ runs.
 
 from scribblez.workloads import (
     blind_spots,
-    deep_bot_generation,
+    deep_bot,
     deep_bot_leaf_eval,
     leaf_eval_hasty_rollouts,
     leave_inference,
@@ -33,7 +33,7 @@ WORKLOADS = {
         leave_inference.SPEC,
         deep_bot_leaf_eval.SPEC,
         leaf_eval_hasty_rollouts.SPEC,
-        deep_bot_generation.SPEC,
+        deep_bot.SPEC,
     )
 }
 

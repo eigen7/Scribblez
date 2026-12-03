@@ -274,14 +274,18 @@ The mixing weight is a knob to measure, not a fixed choice.
 ## Continuous training
 
 Generators take the tag's newest release, as SubtreeBot's generations
-workload did (subtree_bot_generations.md; its code is in git history as
-workloads/deep_bot.py), rather than release 0
+workload did (subtree_bot_generations.md), rather than release 0
 for the tag's life. The
 trainer's window spans the recent generations whatever release produced
 them, and each row records its release.
 
-This is a new workload, `deep_bot`: deep_bot_generation's definition is a
-fixed policy.
+This is the `deep_bot` workload (workloads/deep_bot.py), which was
+deep_bot_generation, one hand-taken step with a fixed policy, until its
+generators followed releases. It runs before the search exists: the
+greedy player's self-play on game-result targets, the leaf in belief mode
+from the .belief sidecars each generator writes under the release that
+played its chunk (which also records the chunk's release, in the
+sidecar's header).
 
 ## The Positions tab
 
@@ -347,7 +351,9 @@ represent any distribution of positions.
    greedy plies, a known-mode cutoff. It emits belief-mode and known-mode
    rows.
 5. **The new workload:**
-   - generators follow releases and label turns with probability `p`;
+   - generators follow releases (built ahead of phase 4 as `deep_bot`,
+     playing the greedy player on game-result targets) and label turns with
+     probability `p`;
    - the trainer consumes the searched rows, with the game result mixed in;
    - the prefilter counts and the kept misses.
 6. **The Positions tab:**
