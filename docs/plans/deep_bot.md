@@ -376,7 +376,7 @@ represent any distribution of positions.
    - the trainer consumes the searched rows, with the game result mixed in;
    - the prefilter counts and the kept misses.
 
-   **Built,** all but the prefilter counts:
+   **Built:**
    - `deep_bot` labels `label_probability` of its self-play turns, default
      0.045 (about one a game). The matches play the release's own player,
      which labels nothing.
@@ -388,6 +388,19 @@ represent any distribution of positions.
      target. The other heads read the game's future, which a candidate the
      game did not play has none of.
    - Chunks without labeled turns train as before, on game results alone.
+   - **The prefilter counts and kept misses.** Each greedy turn makes a
+     prefilter record (`agent/prefilter_turn.h`), which the `.prefilter`
+     sidecar files. The trainer summarizes each generation into its record
+     (`prefilter_miss_k<K>`, `prefilter_shortfall_k<K>`) and into
+     `prefilter/gen_<g>.json`, which holds the (A, B) counts and the
+     shortfall histograms. It keeps the chunks with a miss beyond
+     `prefilter_keep_k` under `data/prefilter_misses/`
+     (`deep_bot/prefilter.py`).
+   - **First reading:** 200 greedy self-play games of release 32, 4,219
+     turns. The leaf's best falls outside static equity's top 5 at 10.4% of
+     turns, the top 10 at 6.2%, the top 20 at 3.4%, the top 50 at 1.4% and
+     the top 100 at 0.8%. The mean shortfall is 0.0012 at `K` = 5 and 0.0007
+     at `K` = 10, and the largest at `K` = 50 is 0.067.
 6. **The Positions tab:**
    - the opponent's rack per release;
    - the search columns from the measure role.
