@@ -316,7 +316,7 @@ LabeledSearch search_labeled_turn(const SearchRoot& root, const std::vector<Cand
   if (greedy.empty()) throw util::Exception("search: no candidates");
   const std::vector<CandidateValue> cands = best_of(greedy, params.candidates);
   Context ctx = make_context(root, cands, params, backend, seed);
-  LabeledSearch out;
+  LabeledSearch out{.params = params, .legal = int(greedy.size())};
   for (const CandidateValue& c : cands)
     out.candidates.push_back({.move = c.move, .greedy = c.value, .deals = {}});
   out.opp_leaves = ctx.group.opp_leaves;

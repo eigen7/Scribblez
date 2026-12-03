@@ -152,7 +152,9 @@ int pick_any_turn(const GameLog& log, std::mt19937_64& rng);
 
 // Accumulates games from any number of producer threads and writes them out as
 // .slog files of `games_per_file` games each. Serialization and I/O happen
-// outside the lock, so producers are not blocked on disk.
+// outside the lock, so producers are not blocked on disk. A .slog whose games
+// labeled turns (GameLogStorage::labels) gets its .labels sidecar
+// (data/label_log.h), written before it.
 class BinaryLogWriter {
  public:
   BinaryLogWriter(const std::string& dir, int games_per_file, uint16_t flags = 0);

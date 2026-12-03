@@ -84,11 +84,13 @@ struct SearchedCandidate {
 };
 
 struct LabeledSearch {
+  LabeledSearchParams params{};
+  int legal = 0;  // the moves the greedy turn valued, of which the candidates are the best
   // The candidates searched, in the order of their greedy values.
-  std::vector<SearchedCandidate> candidates;
-  std::vector<Rack> opp_leaves;  // deal i's opponent leave
-  size_t best = 0;               // the best value among those that got every deal
-  int64_t leaf_evals = 0;        // the leaf's evaluations, the cost of the search
+  std::vector<SearchedCandidate> candidates{};
+  std::vector<Rack> opp_leaves{};  // deal i's opponent leave
+  size_t best = 0;                 // the best value among those that got every deal
+  int64_t leaf_evals = 0;          // the leaf's evaluations, the cost of the search
 };
 
 // Searches `root` over the best of `greedy` (every legal move with its greedy
