@@ -392,7 +392,14 @@ represent any distribution of positions.
    - the opponent's rack per release: built. The panel charts the
      generation shown under its own release's leave inference model, and
      the charts are kept per model (`opp_rack_chart`);
-   - the search columns from the measure role.
+   - the search columns from the measure role: built. With each analysis
+     the measure role runs the labeled-turn search at the known positions
+     under the analyzed release (`deep_bot/position_search.py`), with the
+     self-play's settings and `analysis_search_deals` deals (default 64).
+     A `deep_bot` tag's value table shows each searched move's value and
+     rank in place of the hasty rollouts. Release 32's search took 23 s for
+     the 18 positions. Its best was a position's reference answer at 6 of
+     them.
 
 ## Open questions
 
