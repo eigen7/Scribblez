@@ -1,6 +1,7 @@
 #include "data/format_layout.h"
 
 #include "data/binary_log.h"
+#include "data/prefilter_log.h"
 #include "encoding/input_encoder.h"
 #include "encoding/leaf_eval_input_encoder.h"
 #include "game/glyph.h"
@@ -133,6 +134,8 @@ json::object build_structs() {
   s["SlogGameMetadata"] = struct_json<binlog::GameMetadata>();
   s["SlogInitialRacks"] = struct_json<binlog::InitialRacks>();
   s["SlogTurnBlob"] = struct_json<binlog::TurnBlob>();
+  s["PrefilterFileHeader"] = struct_json<PrefilterFileHeader>();
+  s["PrefilterEntry"] = struct_json<PrefilterEntry>();
   return s;
 }
 
@@ -142,6 +145,11 @@ json::object build_constants() {
   c["slog"] = {{"magic", binlog::kMagic},
                {"version", binlog::kVersion},
                {"flag_face_up_leaves", binlog::kFlagFaceUpLeaves}};
+  // The .prefilter sidecar (data/prefilter_log.h).
+  c["prefilter"] = {{"magic", kPrefilterMagic},
+                    {"version", kPrefilterVersion},
+                    {"extension", kPrefilterExtension},
+                    {"ks", json::value_from(kPrefilterKs)}};
   // The leave inference row (training/leave_inference_task.h): the version
   // models stamp, and the codes of a row's LeaveRowCause target.
   c["leave_inference"] = {{"format_version", kLeaveInferenceFormatVersion},

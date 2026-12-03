@@ -1,5 +1,6 @@
 #pragma once
 
+#include "agent/prefilter_turn.h"
 #include "game/board.h"
 #include "game/move.h"
 #include "game/rack.h"
@@ -80,6 +81,10 @@ struct MoveDecision {
   // (agent/deep_bot.h); null otherwise. Game records it with the turn
   // (GameLogStorage::labels).
   std::shared_ptr<const LabeledSearch> search;
+  // The prefilter research's record, at a turn the agent valued every legal
+  // move (agent/prefilter_turn.h); legal == 0 otherwise. Game records it with
+  // the turn (GameLogStorage::prefilter).
+  PrefilterTurn prefilter{};
 
   // Implicit, so an agent without proof machinery can return a plain Move.
   MoveDecision(const Move& m) : move(m) {}

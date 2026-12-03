@@ -94,6 +94,7 @@ add_library(scribblez_core STATIC
   src/data/forgone_play_log.cpp
   src/data/belief_log.cpp
   src/data/label_log.cpp
+  src/data/prefilter_log.cpp
   src/data/sidecar_io.cpp
   src/data/slog_sampling.cpp
   src/data/format_layout.cpp

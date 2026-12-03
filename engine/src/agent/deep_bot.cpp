@@ -52,6 +52,21 @@ size_t best_value(const std::vector<CandidateValue>& values) {
   return best;
 }
 
+PrefilterTurn prefilter_turn(const std::vector<CandidateValue>& values) {
+  PrefilterTurn out{.legal = int(values.size()), .best_rank = int(best_value(values)) + 1};
+  double best = -1;
+  size_t next = 0;
+  for (size_t i = 0; i < values.size(); ++i) {
+    best = std::max(best, values[i].value);
+    // The best within the top K is the running best at its K-th move.
+    while (next < kPrefilterKs.size() && i + 1 == size_t(kPrefilterKs[next]))
+      out.shortfall[next++] = float(best);
+  }
+  for (size_t k = 0; k < kPrefilterKs.size(); ++k)
+    out.shortfall[k] = k < next ? float(best) - out.shortfall[k] : 0.0f;
+  return out;
+}
+
 DeepBot::DeepBot(const Params& params, Backend backend)
     : Agent(params.thread_id, params.name), params_(params), backend_(std::move(backend)) {
   if (!backend_.values || !backend_.table)
@@ -94,10 +109,14 @@ MoveDecision DeepBot::make_move(const MoveRequest& req) {
   const belief::LeaveQuery q = recorder_.own_query(req);
   const std::vector<Move> moves =
     equity_top_k(req, params_.candidates > 0 ? params_.candidates : INT_MAX);
-  if (moves.size() == 1) return moves.front();
   MoveDecision decision(moves.front());
+  if (moves.size() == 1) {
+    if (params_.candidates == 0) decision.prefilter = {.legal = 1, .best_rank = 1};
+    return decision;
+  }
   decision.values = valued(req, moves, q);
   decision.move = decision.values[best_value(decision.values)].move;
+  if (params_.candidates == 0) decision.prefilter = prefilter_turn(decision.values);
   if (labels_this_turn()) search(req, q, decision);
   return decision;
 }

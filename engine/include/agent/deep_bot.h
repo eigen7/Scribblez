@@ -26,10 +26,12 @@
 // probability `label_probability` (docs/plans/deep_bot.md, "Self-play"): it
 // searches the greedy values' best (sim/labeled_turn_search.h), plays the
 // search's best and reports the search (MoveDecision::search), which the game
-// records for the .labels sidecar. A candidate that empties the bag is valued like any
-// other, since the leaf trains on every turn the game did not end at. Hidden
-// leaves only, before the endgame: EndgameAgent<DeepBot> solves the turns
-// with the bag empty.
+// records for the .labels sidecar. With every legal move as a candidate, each
+// turn's decision also reports its prefilter record (MoveDecision::prefilter,
+// agent/prefilter_turn.h) for the .prefilter sidecar. A candidate that empties
+// the bag is valued like any other, since the leaf trains on every turn the
+// game did not end at. Hidden leaves only, before the endgame:
+// EndgameAgent<DeepBot> solves the turns with the bag empty.
 
 #include "agent/agent.h"
 #include "belief/leave_history_recorder.h"
@@ -177,5 +179,9 @@ class DeepBot : public Agent {
 
 // The index of the best of `values`, the earliest on ties.
 size_t best_value(const std::vector<CandidateValue>& values);
+
+// The prefilter record of a turn whose every legal move `values` holds, in
+// static equity's order.
+PrefilterTurn prefilter_turn(const std::vector<CandidateValue>& values);
 
 }  // namespace scribblez

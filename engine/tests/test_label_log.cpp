@@ -7,6 +7,7 @@
 #include "agent/agent.h"
 #include "data/binary_log.h"
 #include "data/label_log.h"
+#include "data/prefilter_log.h"
 #include "data/slog_sampling.h"
 #include "game/game.h"
 #include "lexicon/dictionary.h"
@@ -74,6 +75,9 @@ MoveDecision LabelingAgent::make_move(const MoveRequest& req) {
   for (const Move& m : plays)
     if (best.type() == MoveType::PASS || m.score() > best.score()) best = m;
   MoveDecision d(best);
+  // A made-up prefilter record at every turn, numbered by its move.
+  d.prefilter = {.legal = int(plays.size()) + 1, .best_rank = 1 + moves_ % 7, .shortfall = {}};
+  d.prefilter.shortfall[2] = 0.01f * float(moves_);
   if (labels_ && moves_++ % 3 == 0) {
     searches.push_back(fake_search(best, req.my_rack, int(searches.size())));
     d.search = std::make_shared<const LabeledSearch>(searches.back());
@@ -154,6 +158,29 @@ TEST_F(LabelLogTest, TheSlogWriterFilesEachLabeledTurnBesideItsGame) {
     }
   }
   EXPECT_EQ(k, sidecar.entries().size());
+}
+
+TEST_F(LabelLogTest, TheSlogWriterFilesEveryPrefilterRecordWithItsBag) {
+  const std::string path = write_games("p", 2, true);
+  const std::vector<char> slog = binlog::load_slog_input(path);
+  const PrefilterSidecar sidecar(prefilter_path_of(path));
+  EXPECT_EQ(sidecar.header.num_games, 2u);
+  std::vector<TurnRecord> scratch;
+  size_t k = 0;
+  for (uint32_t g = 0; g < 2; ++g) {
+    const GameLog log = binlog::make_game_view(slog.data(), g, scratch, nullptr);
+    binlog::complete_turn_records(log, log.num_records, scratch);
+    // Every turn of both players made a record.
+    for (int turn = 0; turn < log.num_records; ++turn, ++k) {
+      ASSERT_LT(k, sidecar.entries.size());
+      const PrefilterEntry& e = sidecar.entries[k];
+      EXPECT_EQ(e.game, g);
+      EXPECT_EQ(int(e.turn), turn);
+      EXPECT_EQ(int(e.bag), log.records[turn].bag_size_before);
+      EXPECT_GE(e.best_rank, 1u);
+    }
+  }
+  EXPECT_EQ(k, sidecar.entries.size());
 }
 
 TEST_F(LabelLogTest, GamesThatLabelNothingGetNoSidecar) {

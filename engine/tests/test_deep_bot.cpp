@@ -552,6 +552,37 @@ TEST(DeepBot, LabeledTurnsNeedBeliefMode) {
                util::Exception);
 }
 
+// The values in static equity's order: the best at rank 30, the best of the
+// top 5 at rank 2, of the top 20 at rank 12.
+TEST(DeepBot, APrefilterRecordIsTheBestsRankAndEachCutoffsShortfall) {
+  std::vector<CandidateValue> values(40, {Move::pass(), 0.1});
+  values[1].value = 0.4;
+  values[11].value = 0.6;
+  values[29].value = 0.9;
+  const PrefilterTurn r = prefilter_turn(values);
+  EXPECT_EQ(r.legal, 40);
+  EXPECT_EQ(r.best_rank, 30);
+  // K = 5, 10, 20, 50, 100: the last two hold every move.
+  const std::array<float, 5> want = {0.5f, 0.5f, 0.3f, 0.0f, 0.0f};
+  for (size_t k = 0; k < want.size(); ++k) EXPECT_FLOAT_EQ(r.shortfall[k], want[k]) << k;
+}
+
+TEST(DeepBot, AGreedyPlayerRecordsEveryTurnsPrefilterAndACappedOneNone) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  DeepBot greedy(belief_params(0),
+                 backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
+  const GameLogStorage log = play_log(greedy);
+  ASSERT_EQ(int(log.prefilter.size()), searchable_turns(log));
+  for (const PrefilteredTurn& t : log.prefilter) {
+    EXPECT_EQ(log.turns[size_t(t.turn)].player, 0);
+    EXPECT_GE(t.record.best_rank, 1);
+    EXPECT_LE(t.record.best_rank, t.record.legal);
+  }
+  DeepBot capped(belief_params(4),
+                 backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
+  EXPECT_TRUE(play_log(capped).prefilter.empty());
+}
+
 // The monte-carlo leaf (sim/monte_carlo_leaf_values.h) plays each leaf out
 // once: its values are the same on every call and follow a lead no game can
 // overturn.
