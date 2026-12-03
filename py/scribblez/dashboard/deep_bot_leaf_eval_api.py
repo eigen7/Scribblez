@@ -53,7 +53,7 @@ from scribblez.workloads import deep_bot, deep_bot_leaf_eval
 # The likeliest moves under the leaf the table lists, besides any that the
 # reference, static equity or the pick names.
 SHOWN_VALUES = 25
-# The hasty rollouts' best moves the table lists too.
+# The hasty rollouts' and the search's best moves the table lists too.
 SHOWN_ROLLOUTS = 10
 # A history request first indexes the analyses changed since the last, every
 # one on a tag's first request (~8 s for 127 generations), so it runs off the
@@ -168,35 +168,51 @@ def generation_list(paths: TagPaths) -> list[dict]:
     return out
 
 
-def rollout_ranks(values: list[dict], rollouts: dict[str, float]) -> dict[str, int]:
-    """Each move's rank under the hasty `rollouts`, the better static equity
-    first on ties, over the leaf's `values` the rollouts cover."""
+def rollout_ranks(values: list[dict], by_move: dict[str, float]) -> dict[str, int]:
+    """Each move's rank under the values `by_move` (the hasty rollouts' or the
+    search's), the better static equity first on ties, over the leaf's
+    `values` they cover."""
     covered = sorted(
-        (v for v in values if v["move"] in rollouts),
-        key=lambda v: (-rollouts[v["move"]], v["equity_rank"]),
+        (v for v in values if v["move"] in by_move),
+        key=lambda v: (-by_move[v["move"]], v["equity_rank"]),
     )
     return {v["move"]: i + 1 for i, v in enumerate(covered)}
 
 
 def values_json(
-    values: list[dict], named: set[str], board, rollouts: dict[str, float]
+    values: list[dict],
+    named: set[str],
+    board,
+    rollouts: dict[str, float],
+    search: dict[str, float] | None = None,
 ) -> list[dict]:
     """The value table's rows, best first: the SHOWN_VALUES best under the
-    leaf, the SHOWN_ROLLOUTS best under the hasty rollouts and any move in
-    `named`, each drawn on the pre-move `board` and with its rollout value
-    (null where it has none)."""
+    leaf, the SHOWN_ROLLOUTS best under the hasty rollouts and under the
+    search, and any move in `named`, each drawn on the pre-move `board` and
+    with its rollout and search values (null where it has none)."""
+    search = search or {}
     ranks = rollout_ranks(values, rollouts)
+    search_ranks = rollout_ranks(values, search)
+
+    def shown(v: dict) -> bool:
+        return (
+            v["leaf_rank"] <= SHOWN_VALUES
+            or ranks.get(v["move"], SHOWN_ROLLOUTS + 1) <= SHOWN_ROLLOUTS
+            or search_ranks.get(v["move"], SHOWN_ROLLOUTS + 1) <= SHOWN_ROLLOUTS
+            or v["move"] in named
+        )
+
     return [
         {
             **v,
             **move_json(v["move"], board),
             "rollout": rollouts.get(v["move"]),
             "rollout_rank": ranks.get(v["move"]),
+            "search": search.get(v["move"]),
+            "search_rank": search_ranks.get(v["move"]),
         }
         for v in values
-        if v["leaf_rank"] <= SHOWN_VALUES
-        or ranks.get(v["move"], SHOWN_ROLLOUTS + 1) <= SHOWN_ROLLOUTS
-        or v["move"] in named
+        if shown(v)
     ]
 
 
@@ -227,8 +243,11 @@ def payload(
     board_view, the matches' pick there and how it reads against the answer,
     and the leaf's values of the moves worth listing beside their hasty
     `rollouts` (hasty_rollouts.of_position), which `rollouts_about`
-    (rollouts_json) describes."""
+    (rollouts_json) describes, and the analysis's search's values where it
+    ran the search (deep_bot/position_search.py), its settings as `search`
+    (null where it did not)."""
     entry = analysis["positions"][view["id"]]
+    search = entry.get("search")
     board = view["board"]
     named = {m["move"] for m in [*view["reference"], view["static_equity_best"]]} | {entry["pick"]}
     return {
@@ -237,8 +256,9 @@ def payload(
         "candidates": analysis["candidates"],
         "pick": {**move_json(entry["pick"], board), "reading": entry["reading"]},
         "num_values": len(entry["values"]),
-        "values": values_json(entry["values"], named, board, rollouts or {}),
+        "values": values_json(entry["values"], named, board, rollouts or {}, search),
         "rollouts": rollouts_about,
+        "search": None if search is None else {**analysis["search"], "num_values": len(search)},
         "match": None
         if match is None
         else {k: match[k] for k in ("score", "ci_half_width", "games", "opponent")},
@@ -250,7 +270,10 @@ def position_payload(tag_key: tuple[str, str, str], generation: int, index: int)
     paths = TagPaths(*tag_key)
     p = known_positions.load()[index]
     doc = hasty_rollouts.load()
-    rollouts = hasty_rollouts.of_position(doc, p)
+    # The hasty rollouts are the exact target of deep_bot_leaf_eval's leaf,
+    # which trains on HastyBot's self-play; deep_bot's has the search instead.
+    hasty = task == deep_bot_leaf_eval.SPEC.name
+    rollouts = hasty_rollouts.of_position(doc, p) if hasty else None
     leaf_params = tasks.read_params(workloads.get(task), tag, mount_root)
     return {
         **payload(

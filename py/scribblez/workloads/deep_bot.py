@@ -174,6 +174,11 @@ class DeepBotParams:
     analysis_opp_leaves: int = param(
         128, "the opponent's leaves the Positions tab's analysis values each move over"
     )
+    analysis_search_deals: int = param(
+        64,
+        "the most deals a candidate gets in the Positions tab's labeled-turn search, the "
+        "search_* settings' otherwise; 0 = no search",
+    )
     max_generations: int = param(
         -1, "stop the trainer after this many generations (-1 = run until paused)", end=True
     )
@@ -204,6 +209,8 @@ class DeepBotParams:
         for name in ("search_candidates", "search_ply_moves"):
             if getattr(self, name) < 1:
                 raise ParamsError(f"{name} must be >= 1, got {getattr(self, name)}")
+        if 0 < self.analysis_search_deals < self.search_first_deals:
+            raise ParamsError("analysis_search_deals must be 0 or >= search_first_deals")
         if self.search_plies < 0 or self.leaf_rows_per_labeled_turn < 0:
             raise ParamsError("search_plies and leaf_rows_per_labeled_turn must be >= 0")
 

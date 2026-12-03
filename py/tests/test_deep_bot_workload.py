@@ -333,8 +333,15 @@ def test_the_worker_plays_its_match_and_analyzes_with_hastybots(paths, tmp_path,
         analyzed.append(player)
         return [{"pick": "", "values": []} for _ in positions]
 
+    searched = []
+
+    def search(positions, leaf, leave, options, work, threads):
+        searched.append((leaf, leave, options))
+        return [{"candidates": [{"move": "8H AB", "deals": [0.5, 0.7]}]} for _ in positions]
+
     monkeypatch.setattr(harness, "play_round", play_round)
     monkeypatch.setattr(known_positions, "ask", ask)
+    monkeypatch.setattr(known_positions, "search", search)
     ctx = _ctx(tmp_path, "measure", max_cycles=1)
 
     assert measure.run(ctx) == 0
@@ -350,6 +357,14 @@ def test_the_worker_plays_its_match_and_analyzes_with_hastybots(paths, tmp_path,
     assert "--opp-leaves=128" in spec
     analysis = json.loads((paths.data_dir / leaf_positions.rel(2)).read_text())
     assert analysis["generation"] == 2
+    # The search at each position, under the release's own models, with the
+    # self-play's settings and the analysis's deals.
+    ((leaf, leave, options),) = searched
+    assert leaf == inbox / release.export_rel(2, LEAF)
+    assert leave == inbox / release.export_rel(2, LEAVE)
+    assert "--search-deals=64" in options and "--search-candidates=50" in options
+    assert analysis["search"]["deals"] == 64
+    assert all(e["search"] == {"8H AB": pytest.approx(0.6)} for e in analysis["positions"].values())
     assert measure.assigned_match(inbox) is None  # marked played
 
     _tick(paths, [slot])

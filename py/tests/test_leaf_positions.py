@@ -203,6 +203,37 @@ def test_the_table_lists_each_moves_rollouts_and_the_rollouts_best(tmp_path, mon
     }
 
 
+def test_a_deep_bot_analysis_lists_its_searchs_values_in_place_of_the_rollouts(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(api, "SHOWN_VALUES", 1)
+    monkeypatch.setattr(api, "SHOWN_ROLLOUTS", 1)
+    # Rollouts in the repo, which a deep_bot tag does not read.
+    _with_rollouts(tmp_path, monkeypatch, {"15D .ROTIC": 0.3})
+    paths = TagPaths("t", "deep_bot", tmp_path)
+    paths.root.mkdir(parents=True, exist_ok=True)
+    (paths.root / "task.json").write_text(json.dumps({"params": {}}))
+    values = [
+        {**_v("15D .ROTIC", 0.40, 1), "leaf_rank": 1},
+        {**_v("8H ZZZ", 0.30, 7), "leaf_rank": 2},
+        {**_v("G11 TORI", 0.20, 31), "leaf_rank": 3},
+    ]
+    _write_analysis(paths, 20, values, "15D .ROTIC")
+    path = paths.data_dir / lp.rel(20)
+    doc = json.loads(path.read_text())
+    settings = {"candidates": 50, "deals": 64, "first_deals": 4, "plies": 2, "ply_moves": 50}
+    doc["search"] = settings
+    doc["positions"]["TORI"]["search"] = {"15D .ROTIC": 0.35, "G11 TORI": 0.55}
+    path.write_text(json.dumps(doc))
+    index = [p.id for p in known_positions.load()].index("TORI")
+    p = api.position_payload((paths.tag, paths.task, str(tmp_path)), 20, index)
+    assert p["rollouts"] is None
+    assert p["search"] == {**settings, "num_values": 2}
+    # The search's best, G11 TORI, is listed beside the leaf's.
+    rows = {v["move"]: (v["search"], v["search_rank"]) for v in p["values"]}
+    assert rows == {"15D .ROTIC": (0.35, 2), "G11 TORI": (0.55, 1)}
+
+
 def test_rollouts_of_another_gcg_or_belief_are_flagged(tmp_path, monkeypatch):
     paths = _with_rollouts(tmp_path, monkeypatch, {"15D .ROTIC": 0.3}, gcg_hash="stale")
     p = _rollouts_payload(tmp_path, paths)
