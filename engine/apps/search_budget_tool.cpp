@@ -1,13 +1,16 @@
-// search_budget_tool: phase 0's measurements for DeepBot's labeled-turn
-// search (docs/plans/deep_bot.md, "Phases"), taken at turns of recorded games,
-// such as a deep_bot_leaf_eval tag's HastyBot self-play. Each writes JSON
-// lines that py/scripts/deep_bot/search_budget_report.py summarizes.
+// search_budget_tool: measurements for DeepBot's labeled-turn search
+// (docs/plans/deep_bot.md, "Phases"), taken at turns of recorded games, such
+// as a deep_bot_leaf_eval tag's HastyBot self-play: phase 0's (moves, spread,
+// throughput), which py/scripts/deep_bot/search_budget_report.py summarizes,
+// and the search itself (search). Each writes JSON lines.
 //
 //   search_budget_tool --measure moves --slog-dir holdout/ --out moves.jsonl
 //   search_budget_tool --measure spread --slog-dir holdout/ --games 400
 //     --leaf-model leaf.onnx --leave-inference leave.onnx --out spread.jsonl
 //   search_budget_tool --measure throughput --slog-dir holdout/ --games 50
 //     --leaf-model leaf.onnx --out throughput.jsonl
+//   search_budget_tool --measure search --slog-dir holdout/ --games 50
+//     --leaf-model leaf.onnx --leave-inference leave.onnx --out search.jsonl
 //
 // --measure moves: every turn of a game's training-eligible region (tiles in
 // the bag), its legal plays and exchanges: what a greedy turn, which values
@@ -30,6 +33,16 @@
 // "equity_rank", and per ply count the deals' "values" and how many "ended"
 // before the cutoff.
 //
+// --measure search: at one turn per game, drawn as for spread, the greedy
+// turn's single belief-mode evaluation of every legal move, then the labeled
+// turn's search (sim/labeled_turn_search.h) of its best --search-candidates,
+// with its race, its --search-plies greedy plies over static equity's top
+// --ply-moves and its known-mode cutoff. A line per turn: its "file",
+// "game", "turn", "bag" and "legal" moves, the greedy pass's and the search's
+// leaf evaluations and seconds, the search's "best" and that move's "rank"
+// among the greedy values, and per candidate its "move", "greedy" value and
+// each deal's win value ("deals").
+//
 // --measure throughput: the leaf's evaluations a second through DeepBot's
 // route (sim/rollout_values.h's predict_wld: host leaves, encoded on the
 // device) at each of --batch-sizes, over the post-move leaves of every legal
@@ -51,6 +64,7 @@
 #include "lexicon/hasty_equity.h"
 #include "lexicon/lexicon.h"
 #include "sim/hasty_rollout_task.h"
+#include "sim/labeled_turn_search.h"
 #include "sim/rollout_values.h"
 #include "sim/sim_runner.h"
 #include "util/assert.h"
@@ -90,6 +104,7 @@ struct Options {
   int draws = 32;
   std::vector<int> plies{0, 2, 4};
   std::vector<int> batch_sizes{256, 512, 1024, 2048, 4096, 8192};
+  LabeledSearchParams search;
   double seconds = 3.0;
   uint64_t seed = 1;
   std::string out;
@@ -121,18 +136,34 @@ void add_options(boost::program_options::options_description& desc, Options& opt
     "leaf rows per network call (default: 256 ... 8192); throughput")(
     "seconds", po::value<double>(&opt.seconds)->default_value(opt.seconds),
     "time per batch size; throughput")(
+    "search-candidates",
+    po::value<int>(&opt.search.candidates)->default_value(opt.search.candidates),
+    "the greedy turn's best moves the search values; search")(
+    "search-deals", po::value<int>(&opt.search.deals)->default_value(opt.search.deals),
+    "the most deals a candidate gets; search")(
+    "first-deals", po::value<int>(&opt.search.first_deals)->default_value(opt.search.first_deals),
+    "every candidate's deals before the race's first look; search")(
+    "search-plies", po::value<int>(&opt.search.plies)->default_value(opt.search.plies),
+    "greedy plies before the known-mode cutoff; search")(
+    "ply-moves", po::value<int>(&opt.search.ply_moves)->default_value(opt.search.ply_moves),
+    "static equity's best moves a ply's mover values; search")(
+    "race-sigmas",
+    po::value<double>(&opt.search.race_sigmas)->default_value(opt.search.race_sigmas),
+    "paired standard errors below the leader that stop a candidate; search")(
     "seed", po::value<uint64_t>(&opt.seed)->default_value(opt.seed), "the turns and deals drawn")(
     "out", po::value<std::string>(&opt.out), "the JSON-lines file to write (default: stdout)")(
     "threads", po::value<int>(&opt.threads)->default_value(opt.threads), "CPU threads");
 }
 
 void validate(const Options& opt) {
-  if (opt.measure != "moves" && opt.measure != "spread" && opt.measure != "throughput")
-    throw util::CleanException("--measure must be moves, spread or throughput");
+  if (opt.measure != "moves" && opt.measure != "spread" && opt.measure != "search" &&
+      opt.measure != "throughput")
+    throw util::CleanException("--measure must be moves, spread, search or throughput");
   if (opt.measure != "moves" && opt.leaf_model.empty())
     throw util::CleanException("--measure {} needs --leaf-model", opt.measure);
-  if (opt.measure == "spread" && opt.leave_inference.empty())
-    throw util::CleanException("--measure spread needs --leave-inference");
+  if ((opt.measure == "spread" || opt.measure == "search") && opt.leave_inference.empty())
+    throw util::CleanException("--measure {} needs --leave-inference", opt.measure);
+  opt.search.validate();
   if (opt.candidates < 1 || opt.draws < 1)
     throw util::CleanException("--candidates and --draws must be positive");
   for (int k : opt.plies)
@@ -215,12 +246,14 @@ void measure_moves(const std::vector<GameRef>& games, const Dictionary& dict, st
 
 // --- the sampled turns -------------------------------------------------------
 
-// A sampled turn: the position before it, and the mover's leave belief there.
+// A sampled turn: the position before it, and the mover's leave belief there
+// with the history it was read from.
 struct SampledTurn {
   GameRef ref;
   int turn = 0;
   RecordedPosition pos;
   belief::LeaveQuery query;
+  belief::LeaveHistoryRecorder recorder;
 };
 
 // The leave inference query the mover would make in play at a recorded turn:
@@ -237,6 +270,7 @@ class QueryProbe : public Agent {
   void observe_move(const Move& move) override { recorder_.observe(move); }
 
   const belief::LeaveQuery& query() const { return query_; }
+  const belief::LeaveHistoryRecorder& recorder() const { return recorder_; }
 
  private:
   belief::LeaveHistoryRecorder recorder_;
@@ -264,7 +298,7 @@ std::vector<SampledTurn> sample_turns(const std::vector<GameRef>& games, const D
     if (turn < 0) continue;
     QueryProbe probe;
     pick_at_recorded_turn(probe, g, turn, dict);
-    out.push_back({ref, turn, recorded_position(g, turn), probe.query()});
+    out.push_back({ref, turn, recorded_position(g, turn), probe.query(), probe.recorder()});
   }
   return out;
 }
@@ -396,6 +430,100 @@ void measure_spread(const std::vector<SampledTurn>& turns, const Options& opt,
   }
 }
 
+// --- search ----------------------------------------------------------------
+
+using Seconds = std::chrono::duration<double>;
+
+// The greedy turn: every legal move's single belief-mode evaluation under
+// the mover's belief `q`, as DeepBot's greedy player values them.
+std::vector<CandidateValue> greedy_values(const MoveRequest& req, const belief::LeaveQuery& q,
+                                          const belief::AgentLeaveModel& model, LeafValues& leaf) {
+  std::vector<Move> moves = generate_legal_plays(req);
+  const std::vector<Move> exchanges = generate_legal_exchanges(req);
+  moves.insert(moves.end(), exchanges.begin(), exchanges.end());
+  const belief::ChooserBelief b = belief::chooser_belief(q, model.predict, *model.table);
+  const belief::LeaveSummary belief = belief::summarize(q, b.params, b.sampler.get());
+  std::vector<CpuLeaf> leaves;
+  for (const Move& m : moves) {
+    const RolloutStart s =
+      make_rollout_start(req.board, req.my_rack, req.my_score, req.opp_score, m, 0);
+    leaves.push_back({s.board, {s.leave, Rack{}}, {s.my_score, s.opp_score}, &belief});
+  }
+  std::vector<const CpuLeaf*> ptrs;
+  for (const CpuLeaf& l : leaves) ptrs.push_back(&l);
+  const std::vector<Wld> wld = leaf.predict_wld(ptrs);
+  std::vector<CandidateValue> out;
+  for (size_t i = 0; i < moves.size(); ++i) out.push_back({moves[i], win_value(wld[i])});
+  return out;
+}
+
+// The rank of `move` among `greedy` by value, 1 the best.
+int greedy_rank(const std::vector<CandidateValue>& greedy, const Move& move) {
+  double value = 0;
+  for (const CandidateValue& c : greedy)
+    if (c.move == move) value = c.value;
+  int rank = 1;
+  for (const CandidateValue& c : greedy) rank += c.value > value ? 1 : 0;
+  return rank;
+}
+
+json::array candidates_json(const LabeledSearch& r, const Board& board) {
+  json::array out;
+  for (const SearchedCandidate& c : r.candidates) {
+    json::array deals;
+    for (const Wld& w : c.deals) deals.push_back(win_value(w));
+    out.push_back(
+      json::object{{"move", move_notation(board, c.move)}, {"greedy", c.greedy}, {"deals", deals}});
+  }
+  return out;
+}
+
+json::object search_line(const SampledTurn& t, const Options& opt, LeafValues& leaf,
+                         const belief::AgentLeaveModel& model, uint64_t seed,
+                         const Dictionary& dict) {
+  const MoveRequest req = request_at(t.pos, dict);
+  req.board.ensure_movegen_caches(dict);
+  const auto t0 = Clock::now();
+  const std::vector<CandidateValue> greedy = greedy_values(req, t.query, model, leaf);
+  const auto t1 = Clock::now();
+  const SearchBackend backend{leaf, model.predict, *model.table};
+  const SearchRoot root{req, t.recorder, t.query, t.turn > 0};
+  const LabeledSearch r = search_labeled_turn(root, greedy, opt.search, backend, seed);
+  const auto t2 = Clock::now();
+  const Move& best = r.candidates[r.best].move;
+  return {{"file", t.ref.file},
+          {"game", t.ref.game},
+          {"turn", t.turn},
+          {"bag", t.pos.bag},
+          {"legal", greedy.size()},
+          {"greedy_evals", greedy.size()},
+          {"greedy_seconds", Seconds(t1 - t0).count()},
+          {"search_evals", r.leaf_evals},
+          {"search_seconds", Seconds(t2 - t1).count()},
+          {"best", move_notation(req.board, best)},
+          {"rank", greedy_rank(greedy, best)},
+          {"candidates", candidates_json(r, req.board)}};
+}
+
+void measure_search(const std::vector<SampledTurn>& turns, const Options& opt,
+                    const Dictionary& dict, std::ostream& out) {
+  const belief::AgentLeaveModel model =
+    belief::agent_leave_model(opt.leave_inference, HastyEquity::instance().leave_values());
+  // Calls of a few hundred rows are the leaf's fastest per row
+  // (docs/deep_bot_phase0_results.md#leaf-throughput).
+  RolloutBackend backend{
+    .leaf_model = opt.leaf_model, .leaf_precision = opt.leaf_precision, .leaf_rows = 256};
+  backend.validate();
+  const std::unique_ptr<RolloutValues> leaf = backend.make(dict);
+  for (size_t i = 0; i < turns.size(); ++i) {
+    const uint64_t seed = util::splitmix64(opt.seed ^ util::splitmix64(i + 1));
+    out << json::serialize(search_line(turns[i], opt, *leaf, model, seed, dict)) << "\n"
+        << std::flush;
+    if ((i + 1) % 10 == 0 || i + 1 == turns.size())
+      std::cerr << std::format("search: {} / {} turns\n", i + 1, turns.size());
+  }
+}
+
 // --- throughput --------------------------------------------------------------
 
 // The post-move leaf of every legal move at each turn, the opponent's leave
@@ -478,6 +606,7 @@ void run(const Options& opt) {
   if (opt.measure == "moves") return measure_moves(games, dict, out);
   const std::vector<SampledTurn> turns = sample_turns(games, dict, opt.seed);
   if (opt.measure == "spread") return measure_spread(turns, opt, dict, out);
+  if (opt.measure == "search") return measure_search(turns, opt, dict, out);
   measure_throughput(turns, opt, dict, out);
 }
 

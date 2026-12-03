@@ -350,6 +350,21 @@ represent any distribution of positions.
 4. **The labeled-turn search** in the engine: paired draws, racing, `k`
    greedy plies, a known-mode cutoff. It emits belief-mode and known-mode
    rows.
+   - **Built** as `sim/labeled_turn_search.h`. `search_budget_tool --measure
+     search` runs it at held-out turns.
+   - **First measurement:** 100 turns of the v1 holdout, release 32 of the
+     `deep_bot` tag v1. Settings: 50 candidates, up to 16 deals (4 before
+     the race's first look), `k` = 2, `K` = 50.
+     - A search costs about 59K evaluations (median 61K, p90 81K) and
+       0.76 s, about twice this plan's estimate.
+     - The race keeps more than the plan assumed: a median of 34 of 50
+       candidates get every deal, 12 deals per candidate on average
+       against the assumed 6. A deal's value varies by about 0.12 at the
+       same candidate, and the top 50 are close together.
+     - The search's best is the greedy turn's best at 40% of the turns
+       (median rank 2, p90 20).
+   - **Still to build:** labeling turns in DeepBot with probability `p`,
+     the `.labels` sidecar and its reader.
 5. **The new workload:**
    - generators follow releases (built ahead of phase 4 as `deep_bot`,
      playing the greedy player on game-result targets) and label turns with

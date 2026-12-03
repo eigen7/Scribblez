@@ -67,6 +67,7 @@ add_library(scribblez_core STATIC
   src/sim/macondo_simmer.cpp
   src/sim/candidate_race.cpp
   src/sim/hasty_rollout_task.cpp
+  src/sim/labeled_turn_search.cpp
   src/sim/rollout_values.cpp
   src/sim/sim_maps.cpp
   src/agent/best_bot.cpp
@@ -348,8 +349,9 @@ target_link_libraries(belief_sidecar_tool PRIVATE
   Boost::program_options
   Threads::Threads)
 
-# Phase 0's measurements for DeepBot's labeled-turn search (docs/plans/deep_bot.md):
-# legal-move counts, the cutoff value's spread across deals, and leaf throughput.
+# Measurements for DeepBot's labeled-turn search (docs/plans/deep_bot.md): phase 0's
+# legal-move counts, cutoff value spread across deals and leaf throughput, and the
+# search itself at recorded turns.
 add_executable(search_budget_tool apps/search_budget_tool.cpp)
 target_link_libraries(search_budget_tool PRIVATE
   scribblez_gpu_rollouts
@@ -458,6 +460,7 @@ if(SCRIBBLEZ_BUILD_TESTS)
     tests/test_endgame.cpp
     tests/test_deep_bot.cpp
     tests/test_endgame_agent.cpp
+    tests/test_labeled_turn_search.cpp
     tests/test_leave_belief_sims.cpp
     tests/test_monte_carlo_sim.cpp
     tests/test_pre_endgame.cpp

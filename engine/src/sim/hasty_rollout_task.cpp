@@ -220,17 +220,6 @@ std::string describe_move(const Move& m, const Board& board) {
 
 namespace {
 
-// One rollout's mutable state, mirroring what the device keeps per block.
-struct RolloutState {
-  Board board;
-  std::array<Rack, 2> racks;     // 0 us, 1 the opponent
-  std::array<Rack, 2> leaves{};  // each player's rack after its last move, before its draw
-  std::array<int, 2> scores;
-  rollout_abi::Bag bag;
-  bool game_over = false;
-  RolloutFates fates;
-};
-
 // The fates before any ply: the start's tiles carry no label, every other
 // square is open, and the game has not ended.
 RolloutFates open_fates(const Board& board) {
@@ -270,12 +259,10 @@ void settle_open_squares(RolloutFates& f) {
     if (fate == rollout_abi::kFateOpen) fate = rollout_abi::kFateStaysEmpty;
 }
 
-// The racks and the bag, in rollout_abi.h's order.
-RolloutState start_rollout(const RolloutBatch& batch, const rollout_abi::RolloutTask& task) {
-  const RolloutStart& start = batch.starts[task.position];
-  const RolloutGroup& group = batch.groups[start.group];
-  const Rack opp_leave =
-    task.rollout < group.opp_leaves.size() ? group.opp_leaves[task.rollout] : Rack{};
+}  // namespace
+
+RolloutState start_rollout(const RolloutGroup& group, const RolloutStart& start, uint32_t rollout) {
+  const Rack opp_leave = rollout < group.opp_leaves.size() ? group.opp_leaves[rollout] : Rack{};
   RolloutState st{.board = start.board,
                   .racks = {start.leave, opp_leave},
                   .scores = {start.my_score, start.opp_score},
@@ -284,17 +271,36 @@ RolloutState start_rollout(const RolloutBatch& batch, const rollout_abi::Rollout
   fill_bag(group.pool, st.bag);
   for (int i = 0; i < opp_leave.size(); ++i)
     rollout_abi::remove_from_bag(st.bag, uint8_t(opp_leave.tiles()[size_t(i)].index()));
-  st.bag.shuffle(group.seed, task.rollout);
+  st.bag.shuffle(group.seed, rollout);
   for (int p : {1, 0}) {
     draw_into(st.racks[p], st.bag, rollout_abi::refill_draw(st.bag.remaining(), st.racks[p].size()),
               p);
-    put_back_all(p == 0 ? start.returned : start.opp_returned, st.bag, p, group.seed, task.rollout);
+    put_back_all(p == 0 ? start.returned : start.opp_returned, st.bag, p, group.seed, rollout);
   }
   st.leaves = st.racks;  // a player who never moves keeps its full rack as its leave
   // Our move went out with the bag empty: the game ended with it.
   if (st.racks[0].empty()) go_out(st, 0);
   return st;
 }
+
+void apply_ply(RolloutState& st, int mover, const Move& m, uint64_t seed, uint32_t rollout) {
+  Rack& rack = st.racks[mover];
+  for (int i = 0; i < m.num_glyphs(); ++i) rack.remove(m.glyph(i).rack_tile());
+  st.leaves[mover] = rack;
+  if (m.type() == MoveType::PLAY) {
+    st.board.apply(m);
+    record_placed(st, mover, m);
+    st.scores[mover] += m.score();
+    draw_into(rack, st.bag, std::min(m.num_glyphs(), st.bag.remaining()), mover);
+    if (rack.empty()) go_out(st, mover);
+  } else if (m.type() == MoveType::EXCHANGE) {
+    draw_into(rack, st.bag, m.num_glyphs(), mover);
+    for (int i = 0; i < m.num_glyphs(); ++i)
+      st.bag.put_back(uint8_t(m.glyph(i).rack_tile()), mover, seed, rollout);
+  }
+}
+
+namespace {
 
 // HastyBot's move for `mover`, or a pass from an empty rack.
 Move hasty_move(const RolloutState& st, int mover, const Dictionary& dict) {
@@ -312,32 +318,21 @@ Move hasty_move(const RolloutState& st, int mover, const Dictionary& dict) {
   return hasty_best_move_wmp(req);
 }
 
-// One ply by `mover`: HastyBot's move, applied with the draw and the play-out
-// bonus. Returns the move.
+// One ply by `mover`: HastyBot's move, applied. Returns the move.
 Move play_ply(RolloutState& st, int mover, const Dictionary& dict, uint64_t seed,
               uint32_t rollout) {
-  Rack& rack = st.racks[mover];
   const Move m = hasty_move(st, mover, dict);
-  for (int i = 0; i < m.num_glyphs(); ++i) rack.remove(m.glyph(i).rack_tile());
-  st.leaves[mover] = rack;
-  if (m.type() == MoveType::PLAY) {
-    st.board.apply(m);
-    record_placed(st, mover, m);
-    st.scores[mover] += m.score();
-    draw_into(rack, st.bag, std::min(m.num_glyphs(), st.bag.remaining()), mover);
-    if (rack.empty()) go_out(st, mover);
-  } else if (m.type() == MoveType::EXCHANGE) {
-    draw_into(rack, st.bag, m.num_glyphs(), mover);
-    for (int i = 0; i < m.num_glyphs(); ++i)
-      st.bag.put_back(uint8_t(m.glyph(i).rack_tile()), mover, seed, rollout);
-  }
+  apply_ply(st, mover, m, seed, rollout);
   return m;
 }
 
+// Task `task` of `batch`, its leaf and fates to `leaf` and `fates`.
 RolloutResult run_one(const RolloutBatch& batch, const rollout_abi::RolloutTask& task,
                       const Dictionary& dict, CpuLeaf* leaf, RolloutFates* fates) {
-  RolloutState st = start_rollout(batch, task);
-  const uint64_t seed = batch.groups[batch.starts[task.position].group].seed;
+  const RolloutStart& start = batch.starts[task.position];
+  const RolloutGroup& group = batch.groups[start.group];
+  RolloutState st = start_rollout(group, start, task.rollout);
+  const uint64_t seed = group.seed;
   RolloutResult out;
   for (int ply = 0; ply < rollout_abi::kRolloutPlies && !st.game_over; ++ply) {
     const int mover = ply % 2 == 0 ? 1 : 0;
@@ -354,7 +349,8 @@ RolloutResult run_one(const RolloutBatch& batch, const rollout_abi::RolloutTask&
 }  // namespace
 
 RolloutRacks rollout_racks(const RolloutBatch& batch, const rollout_abi::RolloutTask& task) {
-  const RolloutState st = start_rollout(batch, task);
+  const RolloutStart& start = batch.starts[task.position];
+  const RolloutState st = start_rollout(batch.groups[start.group], start, task.rollout);
   return RolloutRacks{.opp = st.racks[1], .mine = st.racks[0], .bag = st.bag.remaining()};
 }
 
