@@ -31,6 +31,7 @@
 #include "data/belief_log.h"
 #include "data/block_decoder.h"
 #include "data/forgone_play_log.h"
+#include "data/label_log.h"
 #include "encoding/input_encoder.h"
 
 #include <condition_variable>
@@ -65,6 +66,10 @@ class DataLoader {
     // file's .belief sidecar, which an epoch's belief_fraction needs. Its leave
     // values are HastyEquity's, which must be initialized.
     bool read_beliefs = false;
+    // kLeafEval: register each file's .labels sidecar, where it has one, and
+    // its searched rows (BlockDecoder::decode_searched), whose belief-mode
+    // rows read the .belief sidecar, so read_beliefs is required too.
+    bool read_labels = false;
   };
 
   explicit DataLoader(const Params& params);
@@ -109,11 +114,22 @@ class DataLoader {
     // (RowAugment::opp_leave) with this probability. Needs
     // Params::read_beliefs.
     double belief_fraction = 0.0;
+    // Params::read_labels: the searched rows of each labeled turn this epoch
+    // takes, when it takes turns_per_game turns per game (every searched row
+    // otherwise), each in belief mode at belief_fraction: a candidate's
+    // belief-mode row, else one of its deals' known-mode rows. Each labeled
+    // turn has a fixed pseudo-random ordering of each kind, which epochs walk
+    // as they walk a game's turns.
+    int rows_per_labeled_turn = 0;
+    // The game's result's share of the value target of the belief-mode row of
+    // the move the game played (BlockDecoder::decode_searched).
+    double result_mix = 0.0;
   };
 
   // Returns the number of full batches in the epoch. A final partial batch, if
   // any, comes on top of those. Throws util::Exception for a belief_fraction
-  // without Params::read_beliefs.
+  // without Params::read_beliefs, rows_per_labeled_turn without
+  // Params::read_labels, or a result_mix outside [0, 1].
   int epoch_start(const EpochConfig& config);
 
   // Returns the number of rows written: batch_size, fewer on the final batch,
@@ -129,15 +145,18 @@ class DataLoader {
 
   // One registered .slog file and, while loaded, its in-memory body.
   //
-  // A file's "positions" are its training rows, one per included turn of each
-  // game: BlockDecoder::row_turns says which turns `task` includes. The row
-  // index is built at construction from the header and metadata table, so an
-  // epoch can be planned before any body is loaded.
+  // A file's "positions" are its training rows: first one per included turn of
+  // each game (BlockDecoder::row_turns says which turns `task` includes), then
+  // its labeled turns' searched rows, each turn's candidates' belief-mode rows
+  // and then their deals' known-mode rows, candidate by candidate. The row
+  // index is built at construction from the header, metadata table and
+  // .labels sidecar, so an epoch can be planned before any body is loaded.
   // What each sidecar the rows read is checked against; null for a sidecar
   // they do not read.
   struct SidecarKeys {
     const std::string* forgone_lexicon = nullptr;      // a Dictionary::content_hash
     const std::string* belief_leave_values = nullptr;  // a LeaveValues::content_hash
+    bool labels = false;  // the .labels sidecar, where the file has one
   };
 
   class DataFile {
@@ -151,6 +170,8 @@ class DataLoader {
 
     const std::string& path() const { return path_; }
     int64_t num_positions() const { return num_positions_; }
+    // The rows of the games' turns, which come first.
+    int64_t num_game_positions() const { return num_game_positions_; }
     // Bytes resident while loaded: the body and its sidecars.
     int64_t resident_size() const { return file_size_ + forgone_size_ + belief_size_; }
     bool is_loaded() const;
@@ -178,9 +199,28 @@ class DataLoader {
     }
     int64_t game_base(int64_t game) const { return cumulative_turns_[game]; }
 
+    // A searched row: its labeled turn, candidate and deal (-1 in belief mode).
+    struct SearchedRow {
+      const LabelEntry* entry;
+      int candidate;
+      int deal;
+    };
+    // Row `local_pos`, at or past num_game_positions().
+    SearchedRow searched_row(int64_t local_pos) const;
+    // The labeled turns, kept resident from construction on.
+    int64_t num_labeled_turns() const { return labels_ ? int64_t(labels_->entries().size()) : 0; }
+    // Labeled turn `e`'s first row, its candidates' count (its belief-mode
+    // rows, which come first) and its row count.
+    int64_t labeled_turn_base(int64_t e) const { return num_game_positions_ + searched_cum_[e]; }
+    int labeled_turn_candidates(int64_t e) const;
+    int labeled_turn_rows(int64_t e) const { return int(searched_cum_[e + 1] - searched_cum_[e]); }
+
    private:
-    // Checks each sidecar's header against the file's game table.
+    // Checks each sidecar's header against the file's game table, and reads
+    // the .labels sidecar.
     void check_sidecars(const std::vector<GameMetadata>& metas);
+    // Indexes the labeled turns' searched rows.
+    void index_searched_rows();
     // Loads the sidecars beside the body just read; false (logged) on failure.
     bool load_sidecars();
 
@@ -193,6 +233,7 @@ class DataLoader {
     int64_t belief_size_ = 0;
     std::unique_ptr<ForgoneSidecar> forgone_;
     std::unique_ptr<BeliefSidecar> belief_;
+    std::unique_ptr<LabelSidecar> labels_;
 
     // cumulative_turns_[g] is game g's first row index; the extra last entry is
     // num_positions_.
@@ -200,6 +241,11 @@ class DataLoader {
 
     // The turn that game g's first row stands for: its row_turns begin.
     std::vector<uint8_t> first_turns_;
+
+    int64_t num_game_positions_ = 0;
+    // searched_cum_[e] is labeled turn e's first searched row, counted from
+    // num_game_positions_; the extra last entry is the searched row count.
+    std::vector<int64_t> searched_cum_{0};
 
     mutable std::mutex mutex_;
     mutable std::condition_variable cv_;
@@ -397,6 +443,10 @@ class DataLoader {
     // `n` is the game's row count and `base` its first row index.
     void append_game_turns(int file_idx, int64_t game, int n, int64_t base, uint64_t file_key,
                            int turns_per_game, int epoch_index);
+    // Labeled turn `e` of file `f` (index `file_idx`)'s rows_per_labeled_turn
+    // searched rows; see EpochConfig::rows_per_labeled_turn.
+    void append_searched_rows(int file_idx, const DataFile& f, int64_t e, uint64_t file_key,
+                              const EpochConfig& config);
 
     // Each row's augmentation: a transpose with probability 1/2 under
     // apply_symmetry, a hidden private history at hide_private_fraction, and
