@@ -1,14 +1,17 @@
 """The .belief sidecars the leaf's belief-mode rows read
 (engine/include/data/belief_log.h; docs/plans/deep_bot_belief_leaf.md, "The
-belief sidecar"): one beside each .slog, under the tag's pinned leave
-inference model.
+belief sidecar"): one beside each .slog, under the leave inference model
+named below for each workload.
 
-The trainer writes them, since they need a GPU and the generators have none:
-for each generation of its window before training on it, after the .forgone
-sidecars the tool reads (leave_inference/forgone.py), and for the held-out
-games, which also store 16 of the opponent's leaves per turn as DeepBot draws
-them. A directory whose every .slog has its .belief is done: the tool writes
-each file atomically, after the whole directory's .forgone sidecars.
+deep_bot_leaf_eval's trainer writes them under the tag's pinned model, since
+they need a GPU and that workload's generators have none: for each generation
+of its window before training on it, after the .forgone sidecars the tool
+reads (leave_inference/forgone.py), and for the held-out games, which also
+store 16 of the opponent's leaves per turn as DeepBot draws them. deep_bot's
+generators, which play DeepBot on a GPU, write their own chunks' instead,
+under the release that played them (workloads/deep_bot.py). A directory
+whose every .slog has its .belief is done: the tool writes each file
+atomically, after the whole directory's .forgone sidecars.
 
 A generation can arrive without them: the controller's durable copy is pulled
 when the generation completes, so a home seeded from it lacks them, and they
