@@ -107,8 +107,11 @@ void write_label_sidecar(const std::string& path, uint32_t num_games,
 class LabelSidecar {
  public:
   // Throws util::Exception naming `path` on a missing or truncated file, bad
-  // magic or version, a game count or binding that differs from the loaded
-  // .slog `slog`'s, an entry outside its games, or trailing bytes.
+  // magic or version, a game count or binding that differs from the .slog's
+  // (`num_games` and its forgone_slog_binding, `slog_binding`), an entry
+  // outside its games, or trailing bytes.
+  LabelSidecar(const std::string& path, uint32_t num_games, const std::string& slog_binding);
+  // The same, checked against the loaded .slog `slog`.
   LabelSidecar(const std::string& path, const char* slog);
 
   const std::vector<LabelEntry>& entries() const { return entries_; }

@@ -8,6 +8,7 @@
 
 #include "data/belief_log.h"
 #include "data/binary_log.h"
+#include "data/label_log.h"
 #include "encoding/input_encoder.h"
 #include "encoding/position_encoder.h"
 #include "game/game_log.h"
@@ -82,6 +83,19 @@ class BlockDecoder {
   void decode_one(const char* buf, const std::string& path, uint32_t game_idx, uint32_t turn_idx,
                   RowAugment augment, bool post_move, int64_t output_row, float* output,
                   const Sidecars& sidecars = {});
+
+  // A searched row (data/label_log.h) of the labeled turn `entry`: its
+  // candidate `candidate` applied in place of the move the game played there,
+  // and the opponent's leave either believed (`deal` < 0: the .belief
+  // sidecar's belief at the turn, which `sidecars.belief` must hold) or known
+  // (deal `deal`'s leave). Its value target is the search's: the candidate's
+  // mean over its deals in belief mode, mixed with the game's result by
+  // `result_mix` for the move the game played, and the deal's value in known
+  // mode; its SearchedTarget is 1, and its other targets, read from a game
+  // that may not have played the candidate, do not hold. kLeafEval only.
+  void decode_searched(const char* buf, const std::string& path, const LabelEntry& entry,
+                       int candidate, int deal, RowAugment augment, double result_mix,
+                       int64_t output_row, float* output, const Sidecars& sidecars);
 
   // The board decode_one last encoded, after its transpose, with its
   // move-generation caches built: for consumers that derive per-candidate

@@ -66,6 +66,8 @@ class SlogDataset:
         apply_symmetry: bool = True,
         hide_private_fraction: float = 0.0,
         belief_fraction: float = 0.0,
+        rows_per_labeled_turn: int = 0,
+        result_mix: float = 0.0,
         memory_budget: int = 512 * 1024 * 1024,
         num_workers: int = 4,
         num_prefetch: int = 2,
@@ -85,14 +87,27 @@ class SlogDataset:
         # Leaf eval: the fraction of rows in belief mode, which read each
         # .slog's .belief sidecar (the engine's DataLoader::EpochConfig).
         self.belief_fraction = belief_fraction
+        # Leaf eval: the searched rows (engine data/label_log.h) each labeled
+        # turn of a .slog with a .labels sidecar adds to an epoch that takes
+        # turns_per_game turns per game, and the game's result's share of the
+        # played move's belief-mode target (the engine's DataLoader::EpochConfig).
+        # Searched rows read the .belief sidecar too.
+        self.rows_per_labeled_turn = rows_per_labeled_turn
+        self.result_mix = result_mix
 
         slog_files = sorted(f for d in self.data_dirs for f in d.glob("*.slog"))
         if not slog_files:
             dirs = ", ".join(str(d) for d in self.data_dirs)
             raise FileNotFoundError(f"No .slog files in {dirs}")
 
+        read_labels = rows_per_labeled_turn > 0
         self._loader = NativeDataLoader(
-            memory_budget, num_workers, num_prefetch, task=task, read_beliefs=belief_fraction > 0
+            memory_budget,
+            num_workers,
+            num_prefetch,
+            task=task,
+            read_beliefs=belief_fraction > 0 or read_labels,
+            read_labels=read_labels,
         )
         self._num_games = 0
         for path in slog_files:
@@ -150,6 +165,8 @@ class SlogDataset:
             epoch_index,
             self.hide_private_fraction,
             self.belief_fraction,
+            self.rows_per_labeled_turn,
+            self.result_mix,
         )
         while True:
             batch_data = self._loader.load_batch()

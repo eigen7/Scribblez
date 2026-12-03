@@ -101,15 +101,13 @@ LabelEntry take_entry(const std::vector<char>& buf, size_t* off, const std::stri
   return e;
 }
 
-void check_header(const LabelFileHeader& h, const char* slog, const std::string& context) {
+void check_header(const LabelFileHeader& h, uint32_t num_games, const std::string& binding,
+                  const std::string& context) {
   if (h.magic != kLabelMagic) throw util::Exception("{}: bad magic", context);
   if (h.version != kLabelVersion)
     throw util::Exception("{}: version {}, expected {}", context, h.version, kLabelVersion);
-  const auto* slog_header = reinterpret_cast<const binlog::FileHeader*>(slog);
-  if (h.num_games != slog_header->num_games)
-    throw util::Exception("{}: {} games, but its .slog has {}", context, h.num_games,
-                          slog_header->num_games);
-  const std::string binding = forgone_slog_binding(slog);
+  if (h.num_games != num_games)
+    throw util::Exception("{}: {} games, but its .slog has {}", context, h.num_games, num_games);
   if (std::string(h.slog_binding, strnlen(h.slog_binding, kLabelBindingSize)) != binding)
     throw util::Exception("{}: written for another .slog", context);
 }
@@ -135,14 +133,19 @@ void write_label_sidecar(const std::string& path, uint32_t num_games,
   write_atomically(path, buf);
 }
 
-LabelSidecar::LabelSidecar(const std::string& path, const char* slog) {
+LabelSidecar::LabelSidecar(const std::string& path, const char* slog)
+    : LabelSidecar(path, reinterpret_cast<const binlog::FileHeader*>(slog)->num_games,
+                   forgone_slog_binding(slog)) {}
+
+LabelSidecar::LabelSidecar(const std::string& path, uint32_t num_games,
+                           const std::string& slog_binding) {
   const std::string context = "LabelSidecar: " + path;
   std::ifstream in(path, std::ios::binary);
   if (!in) throw util::Exception("{}: cannot open", context);
   const std::vector<char> buf{std::istreambuf_iterator<char>(in), {}};
   size_t off = 0;
   const auto h = take<LabelFileHeader>(buf, &off, context);
-  check_header(h, slog, context);
+  check_header(h, num_games, slog_binding, context);
   for (uint32_t i = 0; i < h.num_turns; ++i) {
     entries_.push_back(take_entry(buf, &off, context));
     if (entries_.back().game >= h.num_games)

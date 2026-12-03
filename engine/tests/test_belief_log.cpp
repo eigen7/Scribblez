@@ -5,7 +5,11 @@
 // not belong to its .slog or leave table is refused. Then the leaf eval rows
 // that read it (data/block_decoder.h): a belief-mode row reads the entry, a
 // drawn row is the known row of that leave, and past the region either is the
-// known row. The model is a stub. Reads HastyBot's NWL23 leave values and
+// known row. Then searched rows (data/label_log.h): a candidate's row is its
+// game row, its belief or a deal's leave in the opponent's place, labelled
+// with the search's value, the game's result mixed in for the played move;
+// and the DataLoader serves each labeled turn's searched rows beside the
+// games' rows. The model is a stub. Reads HastyBot's NWL23 leave values and
 // skips without the Macondo checkout.
 
 #include "agent/agent.h"
@@ -16,13 +20,16 @@
 #include "data/belief_log.h"
 #include "data/binary_log.h"
 #include "data/block_decoder.h"
+#include "data/data_loader.h"
 #include "data/forgone_play_log.h"
+#include "data/label_log.h"
 #include "encoding/leaf_eval_input_encoder.h"
 #include "game/game.h"
 #include "lexicon/dictionary.h"
 #include "lexicon/hasty_equity.h"
 #include "lexicon/leave_value_arrays.h"
 #include "lexicon/leave_values.h"
+#include "sim/labeled_turn_search.h"
 #include "temp_dir.h"
 #include "training/leaf_eval_task.h"
 #include "util/exception.h"
@@ -359,6 +366,164 @@ TEST_F(BeliefLogTest, PastTheRegionEveryRowIsTheKnownRow) {
     }
   }
   EXPECT_GT(checked, 0) << "no game reached past its region";
+}
+
+// --- searched rows -----------------------------------------------------------
+
+// Game 0's turn `turn` of `slog`: the mover's rack and the board before it,
+// and the move the game played.
+struct TurnAt {
+  Rack rack;
+  Move played;
+};
+
+TurnAt turn_at(const std::vector<char>& slog, int turn) {
+  std::vector<TurnRecord> scratch;
+  const GameLog g = binlog::make_game_view(slog.data(), 0, scratch, nullptr);
+  binlog::complete_turn_records(g, g.num_records, scratch);
+  return {g.records[turn].rack_before, g.records[turn].move};
+}
+
+// A play at game 0's turn `turn` other than the one the game played.
+Move other_play(const std::vector<char>& slog, int turn, const Dictionary& dict) {
+  const TurnAt at = turn_at(slog, turn);
+  binlog::BlockDecoder decoder(InputEncodingSpec{&dict}, binlog::DecodeTask::kLeafEval);
+  const Board& board = decoder.replay_board(slog.data(), 0, uint32_t(turn));
+  const Rack hidden;
+  const MoveRequest req{board, dict, at.rack, hidden, 0, 0, 50};
+  for (const Move& m : generate_legal_plays(req))
+    if (!(m == at.played)) return m;
+  return Move::pass();
+}
+
+// A search at game 0's turn `turn` (the region's `k`-th) of two candidates:
+// the move the game played, its best, over the sidecar's two stored draws,
+// and `other` over the first.
+LabelEntry searched_entry(const std::vector<char>& slog, const BeliefSidecar& sidecar, int turn,
+                          size_t k, const Move& other) {
+  LabeledSearch s{.legal = 2};
+  s.candidates.push_back({.move = turn_at(slog, turn).played,
+                          .greedy = 0.6,
+                          .deals = {Wld{0.5f, 0.0f, 0.5f}, Wld{0.7f, 0.1f, 0.2f}}});
+  s.candidates.push_back({.move = other, .greedy = 0.4, .deals = {Wld{0.2f, 0.0f, 0.8f}}});
+  s.opp_leaves = {sidecar.draw(0, k, 0), sidecar.draw(0, k, 1)};
+  s.best = 0;
+  return {.game = 0, .turn = uint32_t(turn), .search = s};
+}
+
+std::vector<float> inputs_of(const std::vector<float>& row) {
+  return {row.begin(), row.begin() + LeafEvalTask::kInputFloats};
+}
+
+const float* wld_of(const std::vector<float>& row) {
+  return row.data() + LeafEvalTask::kInputFloats + LeafEvalTask::kWldOffset;
+}
+
+float searched_of(const std::vector<float>& row) {
+  return row[size_t(LeafEvalTask::kInputFloats + LeafEvalTask::kSearchedOffset)];
+}
+
+TEST_F(BeliefLogTest, ASearchedRowIsItsCandidatesRowWithTheSearchsValue) {
+  const std::string path = write_game("searched", 11);
+  write_sidecar(path, /*draws=*/2);
+  const std::vector<char> slog = util::read_file_bytes(path);
+  const BeliefSidecar sidecar(belief_path_of(path), slog.data(), table_->content_hash());
+  const binlog::GameMetadata& meta = first_game(slog);
+  // A turn with a play besides the one the game played.
+  size_t k = 0;
+  while (k < sidecar.game(0).size() &&
+         other_play(slog, meta.eligible_begin + int(k), *dict_).type() == MoveType::PASS)
+    ++k;
+  ASSERT_LT(k, sidecar.game(0).size());
+  const int turn = meta.eligible_begin + int(k);
+  const Move other = other_play(slog, turn, *dict_);
+  const LabelEntry entry = searched_entry(slog, sidecar, turn, k, other);
+  binlog::BlockDecoder decoder(InputEncodingSpec{dict_}, binlog::DecodeTask::kLeafEval);
+  const auto searched = [&](int candidate, int deal) {
+    std::vector<float> row(LeafEvalTask::kRowFloats);
+    decoder.decode_searched(slog.data(), path, entry, candidate, deal, {}, /*result_mix=*/0.25,
+                            /*output_row=*/0, row.data(), {.belief = &sidecar});
+    return row;
+  };
+
+  // The played move's rows are the game's rows at the turn, read in belief
+  // mode or with the deal's leave (the sidecar's draws).
+  const std::vector<float> game = leaf_row(slog, path, sidecar, turn, binlog::kOppLeaveBelief);
+  const std::vector<float> belief = searched(0, -1);
+  EXPECT_EQ(inputs_of(belief), inputs_of(game));
+  EXPECT_EQ(searched_of(belief), 1.0f);
+  EXPECT_EQ(searched_of(game), 0.0f);
+  const float mean_win = (0.5f + 0.7f) / 2;
+  EXPECT_FLOAT_EQ(wld_of(belief)[0], 0.75f * mean_win + 0.25f * wld_of(game)[0]);
+  for (int deal = 0; deal < 2; ++deal) {
+    const std::vector<float> known = searched(0, deal);
+    EXPECT_EQ(inputs_of(known), inputs_of(leaf_row(slog, path, sidecar, turn, deal))) << deal;
+    for (int w = 0; w < 3; ++w)
+      EXPECT_EQ(wld_of(known)[w], entry.search.candidates[0].deals[size_t(deal)][size_t(w)]);
+  }
+
+  // Another candidate's rows apply it in place of the played move, and its
+  // belief-mode value is its mean alone.
+  const std::vector<float> other_belief = searched(1, -1);
+  EXPECT_NE(inputs_of(other_belief), inputs_of(belief));
+  EXPECT_FLOAT_EQ(wld_of(other_belief)[0], 0.2f);
+  EXPECT_FLOAT_EQ(wld_of(other_belief)[2], 0.8f);
+}
+
+TEST_F(BeliefLogTest, TheDataLoaderServesEachLabeledTurnsSearchedRows) {
+  const std::string path = write_game("loader", 11);
+  write_sidecar(path, /*draws=*/2);
+  const std::vector<char> slog = util::read_file_bytes(path);
+  const BeliefSidecar sidecar(belief_path_of(path), slog.data(), table_->content_hash());
+  const binlog::GameMetadata& meta = first_game(slog);
+  const int turn = meta.eligible_begin + 3;
+  const LabelEntry entry = searched_entry(slog, sidecar, turn, 3, other_play(slog, turn, *dict_));
+  write_label_sidecar(labels_path_of(path), 1, forgone_slog_binding(slog.data()), {&entry, 1});
+
+  binlog::DataLoader::Params params{.spec = InputEncodingSpec{dict_},
+                                    .task = binlog::DecodeTask::kLeafEval,
+                                    .num_worker_threads = 1,
+                                    .num_prefetch_threads = 1,
+                                    .read_beliefs = true,
+                                    .read_labels = true};
+  binlog::DataLoader loader(params);
+  loader.add_file(path, 1, int64_t(slog.size()));
+  const int game_rows = int(meta.num_turns) - 1 - meta.eligible_begin;
+  // Two belief-mode rows and three deals' known-mode rows.
+  EXPECT_EQ(loader.num_positions(), game_rows + 5);
+
+  const auto searched_rows = [&](const binlog::DataLoader::EpochConfig& cfg, int want_rows) {
+    loader.epoch_start(cfg);
+    std::vector<float> rows(size_t(cfg.batch_size * LeafEvalTask::kRowFloats));
+    EXPECT_EQ(loader.load_batch(rows.data()), want_rows);
+    int searched = 0;
+    for (int r = 0; r < want_rows; ++r)
+      searched += rows[size_t(r * LeafEvalTask::kRowFloats + LeafEvalTask::kInputFloats +
+                              LeafEvalTask::kSearchedOffset)] == 1.0f;
+    return searched;
+  };
+  // Every row of the file, or a turn per game and four rows per labeled turn.
+  EXPECT_EQ(searched_rows({.batch_size = 256}, game_rows + 5), 5);
+  EXPECT_EQ(searched_rows({.batch_size = 256,
+                           .turns_per_game = 1,
+                           .belief_fraction = 0.5,
+                           .rows_per_labeled_turn = 4,
+                           .result_mix = 0.5},
+                          1 + 4),
+            4);
+}
+
+TEST_F(BeliefLogTest, SearchedRowsNeedTheirLabelsAndAMixInTheUnitInterval) {
+  const std::string path = write_game("refusals", 11);
+  write_sidecar(path, /*draws=*/0);
+  binlog::DataLoader plain({.spec = InputEncodingSpec{dict_},
+                            .task = binlog::DecodeTask::kLeafEval,
+                            .num_worker_threads = 1,
+                            .num_prefetch_threads = 1,
+                            .read_beliefs = true});
+  plain.add_file(path, 1, int64_t(std::filesystem::file_size(path)));
+  EXPECT_THROW(plain.epoch_start({.rows_per_labeled_turn = 1}), util::Exception);
+  EXPECT_THROW(plain.epoch_start({.result_mix = 1.5}), util::Exception);
 }
 
 }  // namespace

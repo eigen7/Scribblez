@@ -218,9 +218,12 @@ typedef struct DataLoaderHandle DataLoaderHandle;
 // Returns NULL for an unknown task, or one whose data (e.g. leave values)
 // fails to load. `read_beliefs` registers each file's .belief sidecar, for a
 // leaf eval loader whose epochs have a belief_fraction; NULL for another task.
+// `read_labels` registers each file's .labels sidecar, where it has one, and
+// its searched rows (DataLoader::Params::read_labels); NULL without
+// read_beliefs or for another task.
 DataLoaderHandle* scribblez_dl_new(ScribblezSession* s, int64_t memory_budget,
                                    int num_worker_threads, int num_prefetch_threads, int task,
-                                   int read_beliefs);
+                                   int read_beliefs, int read_labels);
 
 void scribblez_dl_delete(DataLoaderHandle* h);
 
@@ -242,11 +245,16 @@ int64_t scribblez_dl_num_positions(const DataLoaderHandle* h);
 // epochs cover different turns (DataLoader::EpochConfig). A leave inference
 // loader hides the observer's private history in each row with probability
 // `hide_private_fraction`, and a leaf eval loader made with read_beliefs puts
-// each row in belief mode with probability `belief_fraction`. Returns -1 for
-// a belief_fraction without read_beliefs.
+// each row in belief mode with probability `belief_fraction`. One made with
+// read_labels takes `rows_per_labeled_turn` searched rows of each labeled
+// turn, and mixes `result_mix` of the game's result into the played move's
+// belief-mode row (DataLoader::EpochConfig). Returns -1 for a belief_fraction
+// without read_beliefs, rows_per_labeled_turn without read_labels, or a
+// result_mix outside [0, 1].
 int scribblez_dl_epoch_start(DataLoaderHandle* h, int batch_size, int post_move, int apply_symmetry,
                              uint64_t seed, int turns_per_game, int epoch_index,
-                             double hide_private_fraction, double belief_fraction);
+                             double hide_private_fraction, double belief_fraction,
+                             int rows_per_labeled_turn, double result_mix);
 
 // Returns the rows written, 0 once the epoch is exhausted, or -1 if a file
 // became unreadable mid-epoch. `output` needs room for batch_size rows.

@@ -107,6 +107,11 @@ DataLoader::SidecarKeys sidecar_keys(const DataLoader::Params& params) {
                    "read_beliefs for a task without one");
     keys.belief_leave_values = &HastyEquity::instance().leave_values().content_hash();
   }
+  if (params.read_labels) {
+    RELEASE_ASSERT(params.task == DecodeTask::kLeafEval && params.read_beliefs,
+                   "read_labels needs the leaf eval task and read_beliefs");
+    keys.labels = true;
+  }
   return keys;
 }
 
@@ -122,12 +127,14 @@ DataLoader::DataFile::DataFile(const std::string& path, int64_t num_games, int64
   TurnIndex idx = read_turn_index(path_, num_games_, num_games, task);
   cumulative_turns_ = std::move(idx.cum);
   first_turns_ = std::move(idx.first_turn);
-  num_positions_ = cumulative_turns_.back();
+  num_game_positions_ = cumulative_turns_.back();
   check_sidecars(idx.metas);
+  index_searched_rows();
+  num_positions_ = num_game_positions_ + searched_cum_.back();
 }
 
 void DataLoader::DataFile::check_sidecars(const std::vector<GameMetadata>& metas) {
-  if (!keys_.forgone_lexicon && !keys_.belief_leave_values) return;
+  if (!keys_.forgone_lexicon && !keys_.belief_leave_values && !keys_.labels) return;
   if (metas.size() != size_t(num_games_)) {
     throw util::Exception("DataLoader: cannot read the game table of {}", path_);
   }
@@ -141,6 +148,40 @@ void DataLoader::DataFile::check_sidecars(const std::vector<GameMetadata>& metas
     const std::string sidecar = belief_path_of(path_);
     validate_belief_file(sidecar, uint32_t(num_games_), *keys_.belief_leave_values, binding);
     belief_size_ = int64_t(std::filesystem::file_size(sidecar));
+  }
+  const std::string labels = labels_path_of(path_);
+  if (keys_.labels && std::filesystem::exists(labels))
+    labels_ = std::make_unique<LabelSidecar>(labels, uint32_t(num_games_), binding);
+}
+
+void DataLoader::DataFile::index_searched_rows() {
+  if (!labels_) return;
+  for (const LabelEntry& e : labels_->entries()) {
+    int64_t rows = int64_t(e.search.candidates.size());
+    for (const SearchedCandidate& c : e.search.candidates) rows += int64_t(c.deals.size());
+    searched_cum_.push_back(searched_cum_.back() + rows);
+  }
+}
+
+int DataLoader::DataFile::labeled_turn_candidates(int64_t e) const {
+  return int(labels_->entries()[size_t(e)].search.candidates.size());
+}
+
+DataLoader::DataFile::SearchedRow DataLoader::DataFile::searched_row(int64_t local_pos) const {
+  const int64_t r = local_pos - num_game_positions_;
+  RELEASE_ASSERT(labels_ && r >= 0 && r < searched_cum_.back());
+  // The labeled turn is the last e with searched_cum_[e] <= r.
+  const auto it = std::upper_bound(searched_cum_.begin(), searched_cum_.end(), r);
+  const size_t e = size_t(it - searched_cum_.begin()) - 1;
+  const LabelEntry& entry = labels_->entries()[e];
+  int64_t k = r - searched_cum_[e];
+  const int64_t candidates = int64_t(entry.search.candidates.size());
+  if (k < candidates) return {&entry, int(k), -1};
+  k -= candidates;
+  for (int c = 0;; ++c) {
+    const int64_t deals = int64_t(entry.search.candidates[size_t(c)].deals.size());
+    if (k < deals) return {&entry, c, int(k)};
+    k -= deals;
   }
 }
 
@@ -550,7 +591,15 @@ void DataLoader::WorkerThread::do_work() {
   }
 
   for (size_t i = 0; i < unit_.local_positions.size(); ++i) {
-    GameTurn game_turn = file->sample_to_game_turn(unit_.local_positions[i]);
+    const int64_t pos = unit_.local_positions[i];
+    if (pos >= file->num_game_positions()) {
+      const DataFile::SearchedRow r = file->searched_row(pos);
+      decoder_.decode_searched(buf, file->path(), *r.entry, r.candidate, r.deal, unit_.augments[i],
+                               config_.result_mix, /*output_row=*/unit_.output_indices[i], output_,
+                               file->sidecars());
+      continue;
+    }
+    GameTurn game_turn = file->sample_to_game_turn(pos);
     decoder_.decode_one(buf, file->path(), game_turn.game_idx, game_turn.turn_idx,
                         unit_.augments[i], config_.post_move,
                         /*output_row=*/unit_.output_indices[i], output_, file->sidecars());
@@ -634,6 +683,36 @@ void DataLoader::SamplingManager::collect_sampled_order(const std::vector<DataFi
       append_game_turns(fi, g, f->turns_in_game(g), f->game_base(g), file_key,
                         config.turns_per_game, config.epoch_index);
     }
+    if (config.rows_per_labeled_turn <= 0) continue;
+    for (int64_t e = 0; e < f->num_labeled_turns(); ++e)
+      append_searched_rows(fi, *f, e, file_key, config);
+  }
+}
+
+void DataLoader::SamplingManager::append_searched_rows(int file_idx, const DataFile& f, int64_t e,
+                                                       uint64_t file_key,
+                                                       const EpochConfig& config) {
+  // Each kind's ordering is fixed, as a game's turns' is; the kind each row
+  // takes is drawn per epoch.
+  const int64_t base = f.labeled_turn_base(e);
+  const int64_t belief = f.labeled_turn_candidates(e);
+  const int64_t known = f.labeled_turn_rows(e) - belief;
+  const uint64_t turn_key = file_key ^ (uint64_t(e + 1) * 0xC2B2AE3D27D4EB4FULL);
+  std::vector<int64_t> belief_order(static_cast<size_t>(belief));
+  std::vector<int64_t> known_order(static_cast<size_t>(known));
+  std::iota(belief_order.begin(), belief_order.end(), base);
+  std::iota(known_order.begin(), known_order.end(), base + belief);
+  std::mt19937_64 order_rng(turn_key);
+  std::shuffle(belief_order.begin(), belief_order.end(), order_rng);
+  std::shuffle(known_order.begin(), known_order.end(), order_rng);
+  std::mt19937_64 kind_rng(turn_key ^ (uint64_t(config.epoch_index) * 0x9E3779B97F4A7C15ULL));
+  std::bernoulli_distribution in_belief(config.belief_fraction);
+  const int64_t k = config.rows_per_labeled_turn;
+  int64_t next[2] = {int64_t(config.epoch_index) * k, int64_t(config.epoch_index) * k};
+  for (int64_t j = 0; j < k; ++j) {
+    const bool b = in_belief(kind_rng);
+    const std::vector<int64_t>& order = b ? belief_order : known_order;
+    order_.push_back(EpochPosition{file_idx, order[size_t(next[b]++ % int64_t(order.size()))]});
   }
 }
 
@@ -739,6 +818,12 @@ int DataLoader::epoch_start(const EpochConfig& config) {
     throw util::Exception("DataLoader: belief_fraction {} without read_beliefs",
                           config.belief_fraction);
   }
+  if (config.rows_per_labeled_turn > 0 && !params_.read_labels) {
+    throw util::Exception("DataLoader: rows_per_labeled_turn {} without read_labels",
+                          config.rows_per_labeled_turn);
+  }
+  if (config.result_mix < 0 || config.result_mix > 1)
+    throw util::Exception("DataLoader: result_mix {} is outside [0, 1]", config.result_mix);
   file_manager_.reset_prefetch_loop();
 
   std::lock_guard<std::mutex> lock(epoch_mu_);

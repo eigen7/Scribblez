@@ -26,6 +26,13 @@ int eligible_end(const char* buf, uint32_t game_idx) {
   return metadata(buf, game_idx).eligible_end;
 }
 
+Wld mean_wld(const std::vector<Wld>& deals) {
+  Wld out{};
+  for (const Wld& w : deals)
+    for (size_t k = 0; k < out.size(); ++k) out[k] += w[k] / float(deals.size());
+  return out;
+}
+
 }  // namespace
 
 int BlockDecoder::input_floats_for(DecodeTask task, const InputEncodingSpec& spec) {
@@ -141,6 +148,38 @@ void BlockDecoder::decode_one(const char* buf, const std::string& path, uint32_t
         opp_leave_override(buf, path, game_idx, turn_idx, augment.opp_leave, sidecars.belief));
       return;
   }
+}
+
+void BlockDecoder::decode_searched(const char* buf, const std::string& path,
+                                   const LabelEntry& entry, int candidate, int deal,
+                                   RowAugment augment, double result_mix, int64_t output_row,
+                                   float* output, const Sidecars& sidecars) {
+  RELEASE_ASSERT(task_ == DecodeTask::kLeafEval);
+  const LabeledSearch& search = entry.search;
+  const SearchedCandidate& c = search.candidates.at(size_t(candidate));
+  const GameLog g = game_view(buf, entry.game, nullptr);
+  if (int(entry.turn) >= g.num_records)
+    throw util::Exception("{}: labeled turn {} of game {} is past its end", path, entry.turn,
+                          entry.game);
+  // The view reads its records from scratch_.
+  scratch_[entry.turn].move = c.move;
+  OppLeaveOverride opp;
+  if (deal < 0) {
+    opp = opp_leave_override(buf, path, entry.game, entry.turn, kOppLeaveBelief, sidecars.belief);
+  } else {
+    opp_draw_ = search.opp_leaves.at(size_t(deal));
+    opp = {.leave = &opp_draw_};
+  }
+  float* out = output + output_row * row_floats_;
+  pos_.encode_row<LeafEvalTask>(g, int(entry.turn), /*post_move=*/true, augment, out,
+                                /*forgone=*/{}, opp);
+  float* labels = out + LeafEvalTask::kInputFloats;
+  float* wld = labels + LeafEvalTask::kWldOffset;
+  const Wld target = deal < 0 ? mean_wld(c.deals) : c.deals.at(size_t(deal));
+  const double mix = deal < 0 && size_t(candidate) == search.best ? result_mix : 0.0;
+  for (size_t k = 0; k < target.size(); ++k)
+    wld[k] = float((1 - mix) * double(target[k]) + mix * double(wld[k]));
+  labels[LeafEvalTask::kSearchedOffset] = 1.0f;
 }
 
 template <typename Task>

@@ -78,7 +78,7 @@ struct ScribblezSession {
   int position_eval_legal_placement(const char* gcg_text, float* out, int out_cap, char* out_err,
                                     int err_cap) const;
   DataLoaderHandle* dl_new(int64_t memory_budget, int num_worker_threads, int num_prefetch_threads,
-                           int task, bool read_beliefs) const;
+                           int task, bool read_beliefs, bool read_labels) const;
 
   scribblez::InputEncodingSpec spec;
 
@@ -189,6 +189,7 @@ const ScribblezShape kLeafEvalTargetShapes[] = {
   {scribblez::SquarePointsTarget::kName, scribblez::SquarePointsTarget::kDims, 2, 3},
   {scribblez::GoingOutTarget::kName, scribblez::GoingOutTarget::kDims, 1, 4},
   {scribblez::EndPointsTarget::kName, scribblez::EndPointsTarget::kDims, 1, 5},
+  {scribblez::SearchedTarget::kName, scribblez::SearchedTarget::kDims, 1, 6},
   {nullptr, nullptr, 0, 0},
 };
 
@@ -701,11 +702,13 @@ struct DataLoaderHandle {
 };
 
 DataLoaderHandle* ScribblezSession::dl_new(int64_t memory_budget, int num_worker_threads,
-                                           int num_prefetch_threads, int task,
-                                           bool read_beliefs) const {
+                                           int num_prefetch_threads, int task, bool read_beliefs,
+                                           bool read_labels) const {
   const std::optional<scribblez::binlog::DecodeTask> t = decode_task(task);
   if (!t) return nullptr;
   if (read_beliefs && !scribblez::binlog::BlockDecoder::has_belief_mode(*t)) return nullptr;
+  if (read_labels && (*t != scribblez::binlog::DecodeTask::kLeafEval || !read_beliefs))
+    return nullptr;
   try {
     prepare_task(*t);
   } catch (const std::exception& e) {
@@ -719,14 +722,15 @@ DataLoaderHandle* ScribblezSession::dl_new(int64_t memory_budget, int num_worker
   p.num_worker_threads = num_worker_threads;
   p.num_prefetch_threads = num_prefetch_threads;
   p.read_beliefs = read_beliefs;
+  p.read_labels = read_labels;
   return new DataLoaderHandle(p);
 }
 
 DataLoaderHandle* scribblez_dl_new(ScribblezSession* s, int64_t memory_budget,
                                    int num_worker_threads, int num_prefetch_threads, int task,
-                                   int read_beliefs) {
-  return s->dl_new(memory_budget, num_worker_threads, num_prefetch_threads, task,
-                   read_beliefs != 0);
+                                   int read_beliefs, int read_labels) {
+  return s->dl_new(memory_budget, num_worker_threads, num_prefetch_threads, task, read_beliefs != 0,
+                   read_labels != 0);
 }
 
 void scribblez_dl_delete(DataLoaderHandle* h) { delete h; }
@@ -750,7 +754,8 @@ int64_t scribblez_dl_num_positions(const DataLoaderHandle* h) {
 
 int scribblez_dl_epoch_start(DataLoaderHandle* h, int batch_size, int post_move, int apply_symmetry,
                              uint64_t seed, int turns_per_game, int epoch_index,
-                             double hide_private_fraction, double belief_fraction) {
+                             double hide_private_fraction, double belief_fraction,
+                             int rows_per_labeled_turn, double result_mix) {
   if (!h) return 0;
   DataLoader::EpochConfig cfg;
   cfg.batch_size = batch_size;
@@ -761,6 +766,8 @@ int scribblez_dl_epoch_start(DataLoaderHandle* h, int batch_size, int post_move,
   cfg.epoch_index = epoch_index;
   cfg.hide_private_fraction = hide_private_fraction;
   cfg.belief_fraction = belief_fraction;
+  cfg.rows_per_labeled_turn = rows_per_labeled_turn;
+  cfg.result_mix = result_mix;
   try {
     return h->loader.epoch_start(cfg);
   } catch (const std::exception& e) {
