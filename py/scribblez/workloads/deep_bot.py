@@ -356,11 +356,11 @@ def progress(spec, paths: TagPaths, params) -> list[tuple[str, object]]:
     return out
 
 
-def belief_model(paths: TagPaths, params) -> tuple[Path, str]:
+def belief_model(paths: TagPaths, params, generation: int) -> tuple[Path, str]:
     """The leave inference model the Positions tab charts the opponent's rack
-    under, and its label: the newest release's, which the self-play plays."""
-    number = release.newest(paths) or 0
-    return release.export_path(paths, number, LEAVE), f"release {number}, the newest"
+    under at `generation`, and its label: the release of that number, whose
+    analysis the tab shows and which played the generation's self-play."""
+    return release.export_path(paths, generation, LEAVE), f"release {generation}"
 
 
 def run_backfill(ctx: WorkerContext) -> int:

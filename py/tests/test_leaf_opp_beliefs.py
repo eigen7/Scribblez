@@ -1,8 +1,9 @@
 """The leaf Positions tab's opponent panel (deep_bot_leaf_eval/opp_beliefs.py,
 dashboard/deep_bot_leaf_eval_api.py's belief route): every known position
-charted under the tag's fixed leave inference model on the first request,
-kept in its dashboard.db, and a position the manifest gains or whose GCG
-changes charted on the next."""
+charted under a leave inference model on the first request for it, kept in
+the tag's dashboard.db under the model's label, and a position the manifest
+gains or whose GCG changes charted on the next; a deep_bot tag's generation
+is charted under its own release."""
 
 import json
 import tempfile
@@ -65,18 +66,21 @@ def _tag(tmp_path: Path) -> TagPaths:
     return paths
 
 
-def _held(paths: TagPaths) -> dict:
+MODEL = "the model"
+
+
+def _held(paths: TagPaths, model: str = MODEL) -> dict:
     conn = db.connect(paths.dashboard_db)
     try:
-        return db.read_opp_beliefs(conn)
+        return db.read_opp_beliefs(conn, model)
     finally:
         conn.close()
 
 
-def _seed(paths: TagPaths, charts: dict):
+def _seed(paths: TagPaths, charts: dict, model: str = MODEL):
     conn = db.connect(paths.dashboard_db)
     try:
-        db.write_opp_beliefs(conn, charts)
+        db.write_opp_beliefs(conn, model, charts)
     finally:
         conn.close()
 
@@ -91,7 +95,7 @@ def charted(tmp_path_factory, leave) -> tuple[TagPaths, dict]:
     """A tag charted from scratch (every position, ~1 s), shared by the tests
     that read it."""
     paths = _tag(tmp_path_factory.mktemp("mount"))
-    return paths, opp_beliefs.charts(paths, leave)
+    return paths, opp_beliefs.charts(paths, leave, MODEL)
 
 
 def test_every_position_is_charted_and_kept(charted, leave, monkeypatch):
@@ -107,7 +111,7 @@ def test_every_position_is_charted_and_kept(charted, leave, monkeypatch):
         raise AssertionError("charted again")
 
     monkeypatch.setattr(opp_beliefs, "chart_positions", fail)
-    assert opp_beliefs.charts(paths, leave) == doc
+    assert opp_beliefs.charts(paths, leave, MODEL) == doc
 
 
 @pytest.mark.parametrize("held", ["missing", "edited"])
@@ -126,32 +130,39 @@ def test_a_position_lacking_or_edited_is_charted_again(tmp_path, charted, leave,
         return chart(replay, model, indices)
 
     monkeypatch.setattr(opp_beliefs, "chart_positions", spy)
-    assert opp_beliefs.charts(paths, leave)["AVERT"] == doc["AVERT"]
+    assert opp_beliefs.charts(paths, leave, MODEL)["AVERT"] == doc["AVERT"]
     assert asked == [AVERT]
 
 
 class BeliefRouteTest(tornado.testing.AsyncHTTPTestCase):
-    """A deep_bot tag's belief is release 0's leave inference
-    model's."""
+    """A deep_bot tag's generation N is charted under release N's leave
+    inference model."""
 
     def get_app(self):
         self.mount_root = self.enterContext(tempfile.TemporaryDirectory())
-        paths = _tag(Path(self.mount_root))
-        (paths.root / "task.json").write_text(json.dumps({"params": {}}))
-        # Every other position kept already, so the request charts only AVERT.
-        _seed(paths, _stand_ins("AVERT"))
-        export_tiny_leave_model(release.export_path(paths, 0, LEAVE))
+        self.paths = _tag(Path(self.mount_root))
+        (self.paths.root / "task.json").write_text(json.dumps({"params": {}}))
+        # Every other position kept already under release 1, so the request
+        # charts only AVERT.
+        _seed(self.paths, _stand_ins("AVERT"), "release 1")
+        for number in (0, 1):
+            export_tiny_leave_model(release.export_path(self.paths, number, LEAVE))
         return dashboard_api.make_app(self.mount_root)
 
-    def _get(self, position: int):
-        return self.fetch(f"/api/deep_bot_leaf_eval/belief?task=deep_bot&tag=t&position={position}")
+    def _get(self, position: int, generation: int = 1):
+        return self.fetch(
+            "/api/deep_bot_leaf_eval/belief?task=deep_bot&tag=t"
+            f"&position={position}&generation={generation}"
+        )
 
-    def test_a_position_is_charted_under_the_newest_release(self):
+    def test_a_generation_is_charted_under_its_own_release(self):
         r = self._get(AVERT)
         assert r.code == 200
         belief = json.loads(r.body)["belief"]
-        assert belief["model"] == "release 0, the newest"
+        assert belief["model"] == "release 1"
         assert len(belief["presence"]) == 27 and belief["leave_value"]["inferred"]["sd"] > 0
+        assert "AVERT" in _held(self.paths, "release 1")
+        assert _held(self.paths, "release 0") == {}
 
     def test_a_position_out_of_range_is_a_404(self):
         r = self._get(len(IDS))

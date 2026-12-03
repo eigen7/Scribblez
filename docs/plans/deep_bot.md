@@ -402,7 +402,9 @@ represent any distribution of positions.
      the top 100 at 0.8%. The mean shortfall is 0.0012 at `K` = 5 and 0.0007
      at `K` = 10, and the largest at `K` = 50 is 0.067.
 6. **The Positions tab:**
-   - the opponent's rack per release;
+   - the opponent's rack per release: built. The panel charts the
+     generation shown under its own release's leave inference model, and
+     the charts are kept per model (`opp_rack_chart`);
    - the search columns from the measure role.
 
 ## Open questions

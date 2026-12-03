@@ -25,8 +25,9 @@ Tables:
   leaf_value      deep_bot_leaf_eval's value of each move at each known
                   position, per analyzed generation, for a move's history
   leaf_value_analysis  the analyses leaf_value holds, as their files were
-  opp_belief      the leaf Positions tab's opponent-rack chart at each known
-                  position, under the tag's fixed leave inference model
+  opp_rack_chart  the leaf Positions tab's opponent-rack chart at each known
+                  position, under each leave inference model it was asked
+                  under (deep_bot: each release)
 
 NumPy arrays are stored as ``np.save`` BLOBs (shape + dtype preserved).
 """
@@ -136,10 +137,14 @@ CREATE TABLE IF NOT EXISTS leaf_value (
   value      REAL,              -- the leaf's value of it under that generation
   PRIMARY KEY (generation, position, move)
 ) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS opp_belief (
-  position TEXT PRIMARY KEY,    -- a known position's id
+-- Superseded by opp_rack_chart, which is keyed by the model too.
+DROP TABLE IF EXISTS opp_belief;
+CREATE TABLE IF NOT EXISTS opp_rack_chart (
+  position TEXT,                -- a known position's id
+  model    TEXT,                -- the leave inference model's label (a workload's belief_model)
   gcg_hash TEXT,                -- its GCG as charted, so an edited one is charted again
-  chart    TEXT                 -- the chart (LeaveBeliefs.chart), as JSON
+  chart    TEXT,                -- the chart (LeaveBeliefs.chart), as JSON
+  PRIMARY KEY (position, model)
 ) WITHOUT ROWID;
 -- Unused: the Positions tab computes predictions from each generation's ONNX
 -- export on demand (dashboard/api.py). Dropped so existing databases shed it.
@@ -326,18 +331,23 @@ def read_leaf_value_history(conn: sqlite3.Connection, position: str, move: str) 
     ]
 
 
-def read_opp_beliefs(conn: sqlite3.Connection) -> dict[str, tuple[str, dict]]:
-    """Every charted position's (gcg_hash, chart), by position id."""
-    rows = conn.execute("SELECT position, gcg_hash, chart FROM opp_belief")
+def read_opp_beliefs(conn: sqlite3.Connection, model: str) -> dict[str, tuple[str, dict]]:
+    """Every position's (gcg_hash, chart) under the model labelled `model`, by
+    position id."""
+    rows = conn.execute(
+        "SELECT position, gcg_hash, chart FROM opp_rack_chart WHERE model = ?", (model,)
+    )
     return {r[0]: (r[1], json.loads(r[2])) for r in rows}
 
 
-def write_opp_beliefs(conn: sqlite3.Connection, charts: dict[str, tuple[str, dict]]):
-    """Store each position's (gcg_hash, chart) in place of any held before."""
+def write_opp_beliefs(conn: sqlite3.Connection, model: str, charts: dict[str, tuple[str, dict]]):
+    """Store each position's (gcg_hash, chart) under the model labelled
+    `model`, in place of any held before."""
     with conn:
         conn.executemany(
-            "INSERT OR REPLACE INTO opp_belief (position, gcg_hash, chart) VALUES (?, ?, ?)",
-            ((p, h, json.dumps(c)) for p, (h, c) in charts.items()),
+            "INSERT OR REPLACE INTO opp_rack_chart (position, model, gcg_hash, chart) "
+            "VALUES (?, ?, ?, ?)",
+            ((p, model, h, json.dumps(c)) for p, (h, c) in charts.items()),
         )
 
 

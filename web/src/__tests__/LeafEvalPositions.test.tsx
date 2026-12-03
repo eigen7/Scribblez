@@ -58,7 +58,8 @@ function fakeFetch(url: string): Promise<Response> {
     });
   }
   if (url.startsWith('/api/deep_bot_leaf_eval/belief?')) {
-    return json({ belief });
+    const g = new URLSearchParams(url.split('?')[1]).get('generation');
+    return json({ belief: { ...belief, model: `release ${g}` } });
   }
   return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ error: 'nope' }) } as Response);
 }
@@ -67,7 +68,7 @@ const belief = {
   modelled: true, leave_length: 3, refill: 4,
   presence: [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ?'].map((tile) => ({ tile, inferred: 0.4, uniform: 0.3 })),
   leave_value: { inferred: { mean: 4, sd: 6 }, uniform: { mean: 1, sd: 8 } },
-  racks: [], model: "release 0, the self-play's",
+  racks: [], model: 'set by fakeFetch',
 };
 
 describe('LeafEvalPositions', () => {
@@ -104,9 +105,9 @@ describe('LeafEvalPositions', () => {
     await waitFor(() => expect(screen.getByText('generation 20 · 40.4%')).toBeTruthy());
   });
 
-  it("shows the opponent's rack under the tag's fixed leave inference model", async () => {
-    render(<LeafEvalPositions task="deep_bot" tag="release1" />);
-    await waitFor(() => expect(screen.getByText("leave inference release 0, the self-play's")).toBeTruthy());
+  it("shows the opponent's rack under the generation's own release", async () => {
+    render(<LeafEvalPositions task="deep_bot" tag="v1" />);
+    await waitFor(() => expect(screen.getByText('leave inference release 20')).toBeTruthy());
     expect(screen.getByText('inferred +4.0 ± 6.0 · uniform +1.0 ± 8.0')).toBeTruthy();
   });
 
