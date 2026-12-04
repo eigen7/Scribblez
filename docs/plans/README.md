@@ -114,14 +114,23 @@ moved on. New plans go here, not in `docs/` proper.
   inside the network. The contingent-draw potential map was built and
   deleted; the post-move cross-check delta has an encoder and a diagnostic
   but is not yet a model input.
-- **[deep_bot.md](deep_bot.md)**: *the project's direction; proposed, not
-  built.* DeepBot trained AlphaZero-style. The leaf takes the opponent's leave
-  as a belief or a concrete leave, with half its rows hiding the leave.
+- **[deep_bot.md](deep_bot.md)**: *phases 0-6 built.* DeepBot trained
+  AlphaZero-style. The leaf takes the opponent's leave as a belief or a
+  concrete leave, with half its rows hiding the leave.
   Self-play plays the leaf's greedy move at most turns and searches a random
   fraction of them. Each search plays every candidate a few greedy plies over
   paired opponent racks, stops at the leaf's value, races, and labels every
   candidate it valued. Generators follow the newest release. The Positions
-  tab compares the leaf with that same search at the known positions.
+  tab compares the leaf with that same search at the known positions. Its
+  self-play's labeled turns are superseded by deep_bot_cheap_self_play.md.
+- **[deep_bot_cheap_self_play.md](deep_bot_cheap_self_play.md)**: *the
+  project's direction; proposed, not built.* Revises deep_bot.md's self-play
+  to make games cheap: normal turns value static equity's top 50, no search,
+  a few exploratory plies drawn with a temperature before the first training
+  row, and game-result targets. The prefilter dataset comes from an
+  observation-only test on a random share of turns, with missed games kept as
+  their own `.slog`. A follow-up corrects game results for the luck of the
+  draw.
 
 ## Cloud compute
 
