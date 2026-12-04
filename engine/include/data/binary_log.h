@@ -154,7 +154,12 @@ int pick_any_turn(const GameLog& log, std::mt19937_64& rng);
 // .slog files of `games_per_file` games each. Serialization and I/O happen
 // outside the lock, so producers are not blocked on disk. A .slog whose games
 // made prefilter records (GameLogStorage::prefilter) gets its .prefilter
-// sidecar (data/prefilter_log.h), written before it.
+// sidecar (data/prefilter_log.h), written before it. The games with a record
+// marked to keep (PrefilterTurn::keep) are written again, as a .slog of the
+// same name under kPrefilterMissesDir, with their own .prefilter: the
+// prefilter research's misses (docs/plans/deep_bot_cheap_self_play.md).
+inline constexpr const char* kPrefilterMissesDir = "prefilter_misses";
+
 class BinaryLogWriter {
  public:
   BinaryLogWriter(const std::string& dir, int games_per_file, uint16_t flags = 0);

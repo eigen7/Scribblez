@@ -291,8 +291,10 @@ void write_prefilter(const std::filesystem::path& path, const PreparedBatch& p,
                          .turn = uint32_t(t.turn),
                          .bag = uint32_t(p.games[g].records[t.turn].bag_size_before),
                          .legal = uint32_t(r.legal),
+                         .valued = uint32_t(r.valued),
                          .best_rank = uint32_t(r.best_rank),
-                         .shortfall = r.shortfall});
+                         .shortfall = r.shortfall,
+                         .exploring = r.exploring ? 1u : 0u});
     }
   }
   if (entries.empty()) return;
@@ -300,18 +302,36 @@ void write_prefilter(const std::filesystem::path& path, const PreparedBatch& p,
                           forgone_slog_binding(meta.data(), uint32_t(meta.size())), entries);
 }
 
+// `games`, those prepare_batch keeps, as the .slog `path`, its .prefilter
+// first.
+void write_games(const std::filesystem::path& path, const std::vector<GameLogStorage>& games,
+                 uint16_t flags) {
+  const PreparedBatch prepared = prepare_batch(games);
+  if (prepared.games.empty()) return;
+  const std::vector<GameMetadata> meta = build_metadata_table(prepared);
+  write_prefilter(path, prepared, meta);
+  write_slog_file(path, prepared, meta, flags);
+}
+
+bool has_kept_record(const GameLogStorage& game) {
+  for (const PrefilteredTurn& t : game.prefilter)
+    if (t.record.keep) return true;
+  return false;
+}
+
 }  // namespace
 
 void BinaryLogWriter::write_batch(std::vector<GameLogStorage>&& games) {
-  const PreparedBatch prepared = prepare_batch(games);
-  if (prepared.games.empty()) return;
-
-  const std::vector<GameMetadata> meta = build_metadata_table(prepared);
   // A strictly increasing timestamp, so no two writes in this process collide.
-  const std::filesystem::path path =
-    std::filesystem::path(dir_) / std::format("{}.slog", util::get_unique_id());
-  write_prefilter(path, prepared, meta);
-  write_slog_file(path, prepared, meta, flags_);
+  const std::string name = std::format("{}.slog", util::get_unique_id());
+  write_games(std::filesystem::path(dir_) / name, games, flags_);
+  std::vector<GameLogStorage> kept;
+  for (const GameLogStorage& g : games)
+    if (has_kept_record(g)) kept.push_back(g);
+  if (kept.empty()) return;
+  const std::filesystem::path misses = std::filesystem::path(dir_) / kPrefilterMissesDir;
+  std::filesystem::create_directories(misses);
+  write_games(misses / name, kept, flags_);
 }
 
 }  // namespace binlog

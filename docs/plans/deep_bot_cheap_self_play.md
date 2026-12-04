@@ -203,6 +203,31 @@ next decision. That cost about 4K leaf evaluations a game.
 2. **The prefilter test:** the per-turn test with the two-blank skip and the
    blank rule, the record's new fields, and the missed games as their own
    `.slog`. Check the blank rule against phase 5's 200-game reading.
+   - **Built.** DeepBot's `--prefilter-probability` and
+     `--prefilter-keep-k` (`deep_bot`'s `prefilter_probability`, default
+     0.048, and `prefilter_keep_k`, now 50), in self-play only. A test turn
+     values every legal move separately from its normal candidates, so the
+     move played is unchanged. The record gains `valued` and `exploring`
+     (`.prefilter` version 2). The `.slog` writer writes the games whose
+     best ranked beyond the cutoff again under the chunk's
+     `prefilter_misses/`, and the generator delivers them with their
+     sidecars to `data/prefilter_misses/`; the trainer no longer copies
+     chunks.
+   - **Reading**, 1,000 self-play games of release 32 of v1 at the defaults:
+     1,033 tests in 642 games, 47 games a second against 73 without tests.
+     The blank rule left 61% of the legal moves valued. The best was outside
+     static equity's top 50 at 2.0% of tests (2.5% of the non-exploratory
+     ones; none of the 195 exploratory ones). The misses `.slog` held 21
+     games in 13 KB, against 630 KB for the chunk. The mean shortfall at
+     `K` = 50 was 0.00057, but three turns (0.31, 0.10, 0.09) make most of
+     it: without them it is 0.00008, near phase 5's 0.000055.
+   - **The blank rule against every legal move**, 300 games valuing every
+     legal move: the leaf's best was a move the rule skips at 3 of 6,386
+     turns, one of them on a rack with both blanks, which the test skips
+     anyway. The other two ranked 300th and 175th in static equity, so the
+     rule loses about one in fifty of the misses beyond the top 50. Racks
+     with one blank averaged 3,884 legal moves, of which the rule kept
+     1,390.
 3. **A run** of the cheap self-play, launched by hand from a `deep_bot` tag.
 4. **The luck correction**, planned in
    [deep_bot_luck_correction.md](deep_bot_luck_correction.md).

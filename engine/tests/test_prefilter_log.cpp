@@ -1,6 +1,8 @@
 // The .prefilter sidecar (data/prefilter_log.h): the .slog writer files every
 // prefilter record beside its .slog, addressed by the game's index in the
-// file and the turn's record, with the turn's bag.
+// file and the turn's record, with the turn's bag; and it writes the games
+// with a record marked to keep again, as a .slog of the same name under
+// prefilter_misses/ with their own records.
 
 #include "agent/agent.h"
 #include "data/binary_log.h"
@@ -13,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -31,13 +34,14 @@ Dictionary small_dict() {
 }
 
 // Plays the top-scoring move, reporting a made-up prefilter record at every
-// turn.
+// turn, each marked to keep if `keep`.
 class RecordingAgent : public Agent {
  public:
-  RecordingAgent() : Agent(0, "recorder") {}
+  explicit RecordingAgent(bool keep = false) : Agent(0, "recorder"), keep_(keep) {}
   MoveDecision make_move(const MoveRequest& req) override;
 
  private:
+  bool keep_;
   int moves_ = 0;
 };
 
@@ -47,7 +51,12 @@ MoveDecision RecordingAgent::make_move(const MoveRequest& req) {
   for (const Move& m : plays)
     if (best.type() == MoveType::PASS || m.score() > best.score()) best = m;
   MoveDecision d(best);
-  d.prefilter = {.legal = int(plays.size()) + 1, .best_rank = 1 + moves_ % 7, .shortfall = {}};
+  d.prefilter = {.legal = int(plays.size()) + 1,
+                 .valued = int(plays.size()),
+                 .best_rank = 1 + moves_ % 7,
+                 .shortfall = {},
+                 .exploring = moves_ % 2 == 0,
+                 .keep = keep_};
   d.prefilter.shortfall[2] = 0.01f * float(moves_++);
   return d;
 }
@@ -57,19 +66,21 @@ class PrefilterLogTest : public ::testing::Test {
   void SetUp() override { tmp_ = scribblez::testing::make_temp_dir("scribblez_prefilter_log"); }
   void TearDown() override { std::filesystem::remove_all(tmp_); }
 
-  // `games` games as one .slog under tmp_; returns the .slog's path.
-  std::string write_games(int games);
+  // `games` games as one .slog under tmp_, those in `kept` reporting records
+  // marked to keep; returns the .slog's path.
+  std::string write_games(int games, const std::vector<int>& kept = {});
 
   Dictionary dict_ = small_dict();
   std::filesystem::path tmp_;
 };
 
-std::string PrefilterLogTest::write_games(int games) {
+std::string PrefilterLogTest::write_games(int games, const std::vector<int>& kept) {
   {
     binlog::BinaryLogWriter writer(tmp_.string(), games);
     for (int g = 0; g < games; ++g) {
-      RecordingAgent a0;
-      RecordingAgent a1;
+      const bool keep = std::ranges::find(kept, g) != kept.end();
+      RecordingAgent a0(keep);
+      RecordingAgent a1(keep);
       Game game(a0, a1, dict_, uint64_t(g + 1));
       game.play();
       writer.append(game.extract_log());
@@ -98,9 +109,31 @@ TEST_F(PrefilterLogTest, TheSlogWriterFilesEveryPrefilterRecordWithItsBag) {
       EXPECT_EQ(int(e.turn), turn);
       EXPECT_EQ(int(e.bag), log.records[turn].bag_size_before);
       EXPECT_GE(e.best_rank, 1u);
+      EXPECT_EQ(e.valued + 1, e.legal);
+      // Each agent's own moves alternate exploring, starting with its first.
+      EXPECT_EQ(e.exploring, turn % 4 < 2 ? 1u : 0u);
     }
   }
   EXPECT_EQ(k, sidecar.entries.size());
+  EXPECT_FALSE(std::filesystem::exists(tmp_ / binlog::kPrefilterMissesDir));
+}
+
+TEST_F(PrefilterLogTest, TheKeptGamesAreWrittenAgainUnderPrefilterMisses) {
+  const std::string path = write_games(3, {1});
+  const std::filesystem::path misses =
+    tmp_ / binlog::kPrefilterMissesDir / std::filesystem::path(path).filename();
+  ASSERT_TRUE(std::filesystem::exists(misses));
+  const std::vector<char> all = binlog::load_slog_input(path);
+  const std::vector<char> kept = binlog::load_slog_input(misses.string());
+  const PrefilterSidecar sidecar(prefilter_path_of(misses.string()));
+  EXPECT_EQ(sidecar.header.num_games, 1u);
+  std::vector<TurnRecord> scratch_all, scratch_kept;
+  const GameLog want = binlog::make_game_view(all.data(), 1, scratch_all, nullptr);
+  const GameLog got = binlog::make_game_view(kept.data(), 0, scratch_kept, nullptr);
+  ASSERT_EQ(got.num_records, want.num_records);
+  for (int t = 0; t < got.num_records; ++t) EXPECT_EQ(got.records[t].move, want.records[t].move);
+  EXPECT_EQ(int(sidecar.entries.size()), got.num_records);
+  for (const PrefilterEntry& e : sidecar.entries) EXPECT_EQ(e.game, 0u);
 }
 
 }  // namespace

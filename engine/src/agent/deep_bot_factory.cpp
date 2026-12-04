@@ -49,6 +49,13 @@ po::options_description deepbot_options(DeepBot::Params& p) {
     ("explore-temperature",
      po::value<double>(&p.explore_temperature)->default_value(p.explore_temperature),
      "a random opening's exploratory move: the temperature, in win probability")  //
+    ("prefilter-probability",
+     po::value<double>(&p.prefilter_probability)->default_value(p.prefilter_probability),
+     "the share of turns the prefilter research tests, valuing every legal move "
+     "(the .prefilter sidecar)")  //
+    ("prefilter-keep-k", po::value<int>(&p.prefilter_keep_k)->default_value(p.prefilter_keep_k),
+     "a test whose best ranks beyond this in static equity keeps its game in the "
+     "prefilter_misses .slog")  //
     ("seed", po::value<uint64_t>(&p.seed), "the leaves' quantile jitter (default: SeedProducer)");
   return desc;
 }
@@ -62,6 +69,10 @@ void validate(const DeepBot::Params& p) {
   if (p.explore_moves < 1) throw util::CleanException("deepbot: --explore-moves must be positive");
   if (!(p.explore_temperature > 0))
     throw util::CleanException("deepbot: --explore-temperature must be positive");
+  if (p.prefilter_probability < 0 || p.prefilter_probability > 1)
+    throw util::CleanException("deepbot: --prefilter-probability must be in [0, 1]");
+  if (p.prefilter_keep_k < 1)
+    throw util::CleanException("deepbot: --prefilter-keep-k must be positive");
 }
 
 // The leaf network the factory serves, or the playouts that stand in for it.

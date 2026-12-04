@@ -21,9 +21,12 @@ and the .belief sidecars the leaf's belief-mode rows read, both written by the
 generator under the release that played the chunk, so a row reads the belief
 its own release acted on.
 
-With `candidates=0` DeepBot values every legal move, so each of its turns also
-makes a prefilter record, which the chunk's .prefilter sidecar files and the trainer
-summarizes, keeping the chunks with misses (deep_bot/prefilter.py).
+In self-play, `prefilter_probability` of DeepBot's turns are the prefilter
+research's test turns, which value every legal move without changing the move
+played (docs/plans/deep_bot_cheap_self_play.md, "The prefilter dataset"). The
+chunk's .prefilter sidecar files their records, which the trainer summarizes,
+and the games whose best was outside `prefilter_keep_k` go, with their
+sidecars, to data/prefilter_misses/ (deep_bot/prefilter.py).
 
 The singleton trainer (scribblez/deep_bot/trainer.py) hosts the
 data home, scores each generation under its newest release and release 0,
@@ -152,10 +155,14 @@ class DeepBotParams:
     leaf_belief_fraction: float = param(
         0.5, "the share of the leaf's rows that read the belief rather than the true leave"
     )
-    # The prefilter research (deep_bot/prefilter.py).
+    # The prefilter research (deep_bot/prefilter.py), in self-play only:
+    # about one test turn a game.
+    prefilter_probability: float = param(
+        0.048, "the share of self-play turns DeepBot tests for the prefilter research"
+    )
     prefilter_keep_k: int = param(
-        10,
-        "keep every chunk with a turn whose best is outside static equity's top K, for the "
+        50,
+        "keep every game with a test whose best is outside static equity's top K, for the "
         "prefilter research (data/prefilter_misses/, never evicted)",
     )
     # The rows-clocks, in generations of this workload's rows. At the defaults
@@ -207,11 +214,15 @@ class DeepBotParams:
             raise ParamsError(
                 f"games_per_chunk must be in 1..{GAMES_PER_CHUNK}, got {self.games_per_chunk}"
             )
-        if not 0.0 <= self.leaf_belief_fraction <= 1.0:
-            raise ParamsError(
-                f"leaf_belief_fraction must be in [0, 1], got {self.leaf_belief_fraction}"
-            )
-        for name in ("search_candidates", "search_ply_moves", "search_first_deals"):
+        for name in ("leaf_belief_fraction", "prefilter_probability"):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                raise ParamsError(f"{name} must be in [0, 1], got {getattr(self, name)}")
+        for name in (
+            "search_candidates",
+            "search_ply_moves",
+            "search_first_deals",
+            "prefilter_keep_k",
+        ):
             if getattr(self, name) < 1:
                 raise ParamsError(f"{name} must be >= 1, got {getattr(self, name)}")
         if 0 < self.analysis_search_deals < self.search_first_deals:
@@ -260,11 +271,22 @@ def newest_release(ctx: WorkerContext) -> int:
 
 
 def write_chunk_sidecars(leave: Path, chunk_dir: Path, threads: int):
-    """A chunk's sidecars: the .forgone the leave inference rows and the
-    belief tool read, then the .belief under the leave inference model
-    `leave`, the one the chunk's release played with."""
-    forgone.write_sidecars(chunk_dir, threads)
-    beliefs.write_sidecars(chunk_dir, leave, threads)
+    """A chunk's sidecars, and its prefilter misses' (prefilter.MISSES_DIR):
+    the .forgone the leave inference rows and the belief tool read, then the
+    .belief under the leave inference model `leave`, the one the chunk's
+    release played with."""
+    misses = chunk_dir / prefilter.MISSES_DIR
+    for d in (chunk_dir, misses) if misses.is_dir() else (chunk_dir,):
+        forgone.write_sidecars(d, threads)
+        beliefs.write_sidecars(d, leave, threads)
+
+
+def prefilter_options(params) -> str:
+    """DeepBot's options for self-play's prefilter test turns."""
+    return (
+        f" --prefilter-probability={params.prefilter_probability}"
+        f" --prefilter-keep-k={params.prefilter_keep_k}"
+    )
 
 
 def release_cycle(ctx: WorkerContext) -> Cycle:
@@ -274,7 +296,7 @@ def release_cycle(ctx: WorkerContext) -> Cycle:
     print(f"playing release {number}")
     leave = release.export_path(paths, number, LEAVE)
     return Cycle(
-        release_spec(paths.root, number, ctx.params),
+        release_spec(paths.root, number, ctx.params) + prefilter_options(ctx.params),
         functools.partial(write_chunk_sidecars, leave),
     )
 
@@ -283,7 +305,7 @@ def run_generate(ctx: WorkerContext) -> int:
     """Hidden-leaves DeepBot self-play on the newest release, each game
     opening with DeepBot's exploratory plies, each chunk with its .forgone and
     .belief sidecars and its .prefilter where its games made prefilter
-    records."""
+    records, and its prefilter misses delivered beside the generations."""
     return generate_cycles(
         ctx,
         functools.partial(release_cycle, ctx),
@@ -292,6 +314,7 @@ def run_generate(ctx: WorkerContext) -> int:
         random_opening_mean=ctx.params.explore_plies_mean,
         games_per_chunk=ctx.params.games_per_chunk,
         optional_suffixes=OPTIONAL_CHUNK_SIDECARS,
+        side_dirs=(prefilter.MISSES_DIR,),
     )
 
 

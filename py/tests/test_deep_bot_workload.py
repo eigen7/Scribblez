@@ -21,11 +21,14 @@ from scribblez.deep_bot import (
     matches,
     measure,
     measure_dispatch,
+    prefilter,
     release,
     seeds,
 )
+from scribblez.deep_bot_leaf_eval import beliefs
 from scribblez.deep_bot_leaf_eval import positions as leaf_positions
 from scribblez.generational import lifecycle
+from scribblez.leave_inference import forgone
 from scribblez.match_eval import harness
 from scribblez.params import ParamsError
 from scribblez.paths import DONE_SUFFIX, TagPaths
@@ -122,19 +125,31 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
         openings.append(kwargs["random_opening_mean"])
         (out_dir / f"{out_dir.name}.slog").write_bytes(b"x")
         if len(played) == 1:
-            # Only the first chunk's games made prefilter records.
+            # Only the first chunk's games made prefilter records, one a miss,
+            # which the .slog writer wrote again under prefilter_misses/.
             (out_dir / f"{out_dir.name}.prefilter").write_bytes(b"x")
+            misses = out_dir / prefilter.MISSES_DIR
+            misses.mkdir()
+            for suffix in (".slog", ".prefilter"):
+                (misses / f"{out_dir.name}{suffix}").write_bytes(b"x")
             _publish(paths, 1)  # the trainer publishes while the first chunk plays
         return 0
 
-    def write_sidecars(leave, chunk_dir, threads):
-        sidecar_models.append(leave)
+    def write_suffix(suffix, chunk_dir):
         for slog in chunk_dir.glob("*.slog"):
-            for suffix in deep_bot.CHUNK_SIDECARS:
-                slog.with_suffix(suffix).write_bytes(b"x")
+            slog.with_suffix(suffix).write_bytes(b"x")
+
+    def write_beliefs(chunk_dir, leave, threads):
+        sidecar_models.append(leave)
+        write_suffix(beliefs.SUFFIX, chunk_dir)
 
     monkeypatch.setattr(selfplay_gen, "run_games", run_games)
-    monkeypatch.setattr(deep_bot, "write_chunk_sidecars", write_sidecars)
+
+    def write_forgone(chunk_dir, threads):
+        write_suffix(forgone.SUFFIX, chunk_dir)
+
+    monkeypatch.setattr(forgone, "write_sidecars", write_forgone)
+    monkeypatch.setattr(beliefs, "write_sidecars", write_beliefs)
 
     assert deep_bot.run_generate(_ctx(tmp_path, "generate", max_cycles=2)) == 0
 
@@ -143,15 +158,20 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
         return (
             f"--type=deepbot-endgame --leaf-model={leaf} --leave-inference={leave} "
             "--candidates=50 --opp-leaves=16 --explore-moves=5 --explore-temperature=0.02 "
-            "--belief-mode"
+            "--belief-mode --prefilter-probability=0.048 --prefilter-keep-k=50"
         )
 
     assert played == [spec(0), spec(1)]
     # Self-play opens each game with DeepBot's exploratory plies.
     assert openings == [PARAMS.explore_plies_mean] * 2
-    assert sidecar_models == [release.export_path(paths, n, LEAVE) for n in (0, 1)]
+    # The first chunk's misses get their sidecars under the same release.
+    leaves = [release.export_path(paths, n, LEAVE) for n in (0, 1)]
+    assert sidecar_models == [leaves[0], leaves[0], leaves[1]]
     staged = sorted(p.suffix for p in (paths.data_dir / "staging").iterdir())
     assert staged == [".belief", ".belief", ".forgone", ".forgone", ".prefilter", ".slog", ".slog"]
+    # The misses go beside the generations, not to staging.
+    kept = sorted(p.suffix for p in (paths.data_dir / prefilter.MISSES_DIR).iterdir())
+    assert kept == [".belief", ".forgone", ".prefilter", ".slog"]
     tag_files = workloads.resolve(SPEC.role("generate").tag_files)
     assert tag_files(paths, PARAMS) == [
         "releases/release_000001/leave.onnx",

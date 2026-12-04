@@ -7,11 +7,11 @@ self-play has completed it:
 
 1. it scores the newest release's models and release 0's on generation `g`,
    which none of them has trained on, and summarizes its prefilter records
-   (deep_bot/prefilter.py), copying aside the chunks with misses;
+   (deep_bot/prefilter.py);
 2. it trains each unit one epoch over its own window ending at `g`;
 3. it publishes release `g + 1`, the two exports then the manifest, then the
    rolling checkpoint of both models and optimizers, the cursor, the
-   prefilter summary and misses, and last the generation's record;
+   prefilter summary, and last the generation's record;
 4. it evicts the generations older than the longer window.
 
 Record keys carry their model's name (`leave_`, `leaf_`), and release 0's
@@ -22,7 +22,6 @@ later tag of this workload seeds from (deep_bot/unit_set.py).
 
 import functools
 import os
-import shutil
 import sys
 import time
 from dataclasses import asdict, dataclass
@@ -87,15 +86,13 @@ def _deliver_release(remote: bool, paths: TagPaths, number: int):
 
 
 def _deliver_generation(
-    sink, remote, paths, gen, checkpoint_snap, state_snap, recorder, staged, research
+    sink, remote, paths, gen, checkpoint_snap, state_snap, recorder, staged, summary
 ):
     """One generation's deliveries: the release it made, the state pair, the
-    prefilter research's summary and misses, and last the record."""
+    prefilter research's summary, and last the record."""
     _deliver_release(remote, paths, gen + 1)
     state_pair.deliver(sink, checkpoint_snap, state_snap, gen)
-    summary, misses = research
     sink.push_json(prefilter.summary_rel(gen), summary)
-    prefilter.deliver_misses(sink, misses, gen)
     recorder.deliver_staged(staged)
 
 
@@ -104,7 +101,7 @@ def games_in(gen_dir) -> int:
 
 
 def _publish_generation(
-    by_kind, recorder, paths, params, state, gen: int, record: dict, research, ctx
+    by_kind, recorder, paths, params, state, gen: int, record: dict, summary, ctx
 ):
     """Advance the cursor past generation `gen`, publish the release it made
     and the checkpoint, and queue the generation's deliveries."""
@@ -127,7 +124,7 @@ def _publish_generation(
             state_pair.snapshot(paths.train_state_path, gen),
             recorder,
             staged,
-            research,
+            summary,
         ),
     )
 
@@ -142,14 +139,11 @@ def run_one_generation(by_kind, baseline, recorder, paths, params, state, ctx):
     record |= unit_set.prefixed(BASELINE, evaluate_generation(baseline, gen_dir, ctx["cpu"]))
     summary = prefilter.summary(prefilter.entries(gen_dir))
     record |= prefilter.metrics(summary)
-    misses = prefilter.copy_misses(gen_dir, params.prefilter_keep_k, ctx["scratch"])
     t_train = time.time()
     record |= unit_set.train(by_kind, paths, params, state, ctx["cpu"])
     sys.stdout.write("\n")
     t_publish = time.time()
-    _publish_generation(
-        by_kind, recorder, paths, params, state, gen, record, (summary, misses), ctx
-    )
+    _publish_generation(by_kind, recorder, paths, params, state, gen, record, summary, ctx)
     finished = ctx["deliverer"].collect()
     ctx["stats"].cycle_done(
         {
@@ -213,12 +207,8 @@ def run(ctx: WorkerContext) -> int:
         {f"loss_{kind}": 1.0 for kind in KINDS},
         default_controls(),
     )
-    # The trainer's scratch: the prefilter misses' copies awaiting delivery.
-    scratch = paths.work_dir(ctx.worker_id)
-    shutil.rmtree(scratch, ignore_errors=True)
     run_ctx = {
         "tag": ctx.tag,
-        "scratch": scratch,
         "sink": ctx.sink,
         "remote": ctx.kind != "local",
         "read_controls": functools.partial(read_controls, ctx.sink),

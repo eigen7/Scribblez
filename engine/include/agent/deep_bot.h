@@ -24,10 +24,20 @@
 // (MoveDecision::values). At a random opening's turn its exploratory move
 // draws among its `explore_moves` best values instead, each with probability
 // proportional to exp(value / `explore_temperature`)
-// (docs/plans/deep_bot_cheap_self_play.md, "Exploration"). With every legal
-// move as a candidate, each turn's decision also reports its prefilter record
+// (docs/plans/deep_bot_cheap_self_play.md, "Exploration").
+//
+// The prefilter research's test (docs/plans/deep_bot_cheap_self_play.md,
+// "The prefilter dataset") reports a turn's prefilter record
 // (MoveDecision::prefilter, agent/prefilter_turn.h) for the .prefilter
-// sidecar. A candidate that empties
+// sidecar: at every turn with every legal move as a candidate, and otherwise
+// at a `prefilter_probability` share of turns, drawn by the turn's seed. A
+// test turn values every legal move separately from its normal candidates, so
+// it plays the move a turn without the test would. It skips a rack with
+// both blanks, whose legal moves run to the tens of thousands, and leaves
+// unvalued a play of a blank that scores kBlankRuleMargin or more below the
+// turn's highest-scoring move (blank_rule_kept). A record whose best ranks
+// beyond `prefilter_keep_k` marks its game to keep in the prefilter_misses
+// .slog (binlog::BinaryLogWriter). A candidate that empties
 // the bag is valued like any other, since the leaf trains on every turn the
 // game did not end at. Hidden leaves only, before the endgame:
 // EndgameAgent<DeepBot> solves the turns with the bag empty.
@@ -100,6 +110,10 @@ class DeepBot : public Agent {
     // this temperature in win probability.
     int explore_moves = 5;
     double explore_temperature = 0.02;
+    // The share of turns the prefilter research tests; moot with every legal
+    // move as a candidate, where every turn has a record.
+    double prefilter_probability = 0.0;
+    int prefilter_keep_k = 50;  // a record whose best ranks beyond this keeps its game
     uint64_t seed = 0;
   };
 
@@ -163,6 +177,15 @@ class DeepBot : public Agent {
   std::vector<WeightedLeave> opp_leaves(const belief::LeaveQuery& q) const;
   // This turn's params_.opp_leaves draws of the opponent's leave.
   std::vector<Rack> opp_draws(const belief::LeaveQuery& q) const;
+  // The prefilter record of the turn `decision` decided at `req`, whose
+  // belief query was `q`; an empty one at a turn that has none.
+  PrefilterTurn prefilter_record(const MoveRequest& req, const belief::LeaveQuery& q,
+                                 const MoveDecision& decision) const;
+  // Whether this turn is a test turn: drawn by its seed, never with both
+  // blanks on the rack.
+  bool tests_this_turn(const MoveRequest& req) const;
+  // A test turn's record: every legal move the blank rule keeps, valued.
+  PrefilterTurn prefilter_test(const MoveRequest& req, const belief::LeaveQuery& q) const;
   uint64_t turn_seed() const;
 
   Params params_;
@@ -176,8 +199,18 @@ class DeepBot : public Agent {
 size_t best_value(const std::vector<CandidateValue>& values);
 
 // The prefilter record of a turn whose every legal move `values` holds, in
-// static equity's order.
+// static equity's order, every one valued. A move left unvalued may stand at
+// value 0, a certain loss, which is never the best.
 PrefilterTurn prefilter_turn(const std::vector<CandidateValue>& values);
+
+// The points below the turn's highest-scoring move at which a test turn
+// leaves a play of a blank unvalued: it gives up those points and the
+// blank's leave value together, so it is not the leaf's best.
+inline constexpr int kBlankRuleMargin = 40;
+
+// The indices of `moves` a test turn values: all but the plays that place a
+// blank and score kBlankRuleMargin or more below the highest-scoring move.
+std::vector<size_t> blank_rule_kept(const std::vector<Move>& moves);
 
 // An exploratory draw's index into `values`: one of the `moves` best (the
 // earlier on ties), with probability proportional to

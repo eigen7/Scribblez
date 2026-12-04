@@ -109,7 +109,6 @@ def _context(paths: TagPaths, monkeypatch, remote: bool = False):
         "cpu": type("Cpu", (), {"dataloader_workers": 1})(),
         "stats": type("S", (), {"cycle_done": lambda self, phases, units, nbytes: None})(),
         "deliverer": OutputDeliverer(),
-        "scratch": paths.work_dir("trainer"),
     }
     return recorder, ctx, staged
 
@@ -151,11 +150,10 @@ def test_a_generation_is_scored_trained_and_published_and_seeds_the_next_tag(
         # Before any training the newest release is release 0.
         assert record[key] == record[f"r0_{key}"], key
     assert record["loss_leave"] > 0 and record["loss_leaf"] > 0
-    # HastyBot's games make no prefilter records: an empty summary, no misses.
+    # HastyBot's games make no prefilter records: an empty summary.
     assert record["prefilter_turns"] == 0
     summary = json.loads((tag.root / prefilter.summary_rel(0)).read_text())
     assert summary["turns"] == 0
-    assert not (tag.data_dir / prefilter.MISSES_DIR).exists()
 
     resumed = units.build_units(tag, PARAMS, CPU, KINDS)
     assert unit_set.resume(resumed, tag, CPU, trainer.DeepBotState) == state
