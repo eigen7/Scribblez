@@ -40,7 +40,12 @@ from scribblez.params import param
 from scribblez.paths import MATCH_RESULTS_DIR, TagPaths
 from scribblez.trunk_arms import NORMALIZE_SCALAR_HELP, TRUNK_CONV, TRUNK_TRANSFORMER, TRUNKS
 from scribblez.value_net import positions as value_positions
-from scribblez.value_net.wld_loss import CROSS_ENTROPY, EXPECTED_SCORE_MSE, WLD_LOSSES
+from scribblez.value_net.wld_loss import (
+    CROSS_ENTROPY,
+    EXPECTED_SCORE_MSE,
+    LUCK_SOURCES,
+    WLD_LOSSES,
+)
 from scribblez.workloads import known_position_inputs, positions_backfill
 from scribblez.workloads.base import (
     TRT_WORKSPACE_GB,
@@ -146,6 +151,11 @@ class ValueNetParams:
         "the share of each row's luck (the .luck sidecars') subtracted from its result; "
         "needs expected_score_mse; 0 = none",
     )
+    luck_source: str = param(
+        "baseline",
+        "whose luck the correction subtracts: 'baseline', or 'network' (the draw network's "
+        "where it rated a refill, the baseline's elsewhere)",
+    )
     # Model (value_net/model.py).
     trunk: str = param(
         TRUNK_TRANSFORMER,
@@ -200,6 +210,8 @@ class ValueNetParams:
             raise params_mod.ParamsError(f"wld_loss must be one of {WLD_LOSSES}")
         if self.luck_weight < 0:
             raise params_mod.ParamsError(f"luck_weight must be >= 0, got {self.luck_weight}")
+        if self.luck_source not in LUCK_SOURCES:
+            raise params_mod.ParamsError(f"luck_source must be one of {tuple(LUCK_SOURCES)}")
         if self.luck_weight > 0 and self.wld_loss != EXPECTED_SCORE_MSE:
             raise params_mod.ParamsError("luck_weight needs wld_loss=expected_score_mse")
 

@@ -63,6 +63,7 @@ def unit_params(kind: str, seed_config: dict, params):
         changes["belief_fraction"] = params.value_belief_fraction
         changes["wld_loss"] = params.value_wld_loss
         changes["luck_weight"] = params.value_luck_weight
+        changes["luck_source"] = params.value_luck_source
     return replace(seed, **changes)
 
 

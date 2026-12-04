@@ -321,9 +321,16 @@ VALUE_NET_SCORES = [
     # generation's games rated their draws.
     (
         "Value target variance: raw and luck-corrected",
-        ["value_eval_target_var_raw", "value_eval_target_var_luck"],
+        [
+            "value_eval_target_var_raw",
+            "value_eval_target_var_luck",
+            "value_eval_target_var_luck_network",
+        ],
     ),
-    ("Luck correction: lower bound on the noise removed", ["value_eval_luck_noise_cut_min"]),
+    (
+        "Luck correction: lower bound on the noise removed",
+        ["value_eval_luck_noise_cut_min", "value_eval_luck_noise_cut_min_network"],
+    ),
 ]
 
 

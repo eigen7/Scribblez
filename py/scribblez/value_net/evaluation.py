@@ -135,6 +135,7 @@ def _model_rows(model, raw: dict, device) -> dict[str, np.ndarray]:
         ),
         "outcome": wld[:, 0] + 0.5 * wld[:, 1],
         "luck": raw["luck"].numpy()[:, 0],
+        "luck_network": raw["luck_network"].numpy()[:, 0],
         "pool": _seat_sizes(raw["input_scalar"].numpy())[2],
         "bag_empty": refills_empty_bag(raw["input_scalar"].numpy()),
         "features": win_table_features(raw["input_scalar"].numpy()),
@@ -203,6 +204,16 @@ def luck_metrics(rows: dict[str, np.ndarray]) -> dict[str, float]:
     }
 
 
+def luck_reads(rows: dict[str, np.ndarray]) -> dict[str, float]:
+    """luck_metrics by the baseline's luck, and where the rows read the draw
+    network's too, its corrected reads with the suffix `_network`."""
+    out = luck_metrics(rows)
+    if (rows["luck_network"] != rows["luck"]).any():
+        network = luck_metrics(rows | {"luck": rows["luck_network"]})
+        out |= {f"{k}_network": v for k, v in network.items() if "luck" in k}
+    return out
+
+
 def eval_metrics(rows: dict[str, np.ndarray], expected: dict[str, np.ndarray]) -> dict[str, float]:
     squares = max(float(rows["empty_squares"].sum()), 1.0)
     sq_err = float(rows["points_sq_err_sum"].sum())
@@ -219,7 +230,7 @@ def eval_metrics(rows: dict[str, np.ndarray], expected: dict[str, np.ndarray]) -
         "eval_end_points_rmse": (end_sq_err / ends) ** 0.5,
         "eval_end_points_var_ratio": float(rows["end_var"].sum()) / max(end_sq_err, 1e-9),
     }
-    m |= luck_metrics(rows)
+    m |= luck_reads(rows)
     subsets = _row_subsets(rows)
     for subset, sel in subsets:
         if (labelled & sel).any():

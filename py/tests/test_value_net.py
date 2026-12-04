@@ -266,6 +266,39 @@ def test_luck_metrics_bound_the_noise_the_correction_removes():
     assert evaluation.luck_metrics({"outcome": outcome, "luck": np.zeros(4)}) == {}
 
 
+def test_the_correction_reads_the_draw_networks_luck_when_told_to(batches):
+    torch.manual_seed(0)
+    model = ValueNetModel(_shape("conv"))
+    batch = batches[0]
+    with torch.no_grad():
+        out = model(batch["input_spatial"], batch["input_scalar"])
+    targets = {k: batch[k].clone() for k in model.target_keys()}
+    targets["luck"] = torch.full_like(targets["luck"], 0.2)
+    targets["luck_network"] = torch.full_like(targets["luck_network"], -0.2)
+    cfg = dataclasses.replace(
+        unit.loss_config(value_net.ValueNetParams()), wld_loss=EXPECTED_SCORE_MSE, luck_weight=1.0
+    )
+    by_baseline = model.compute_loss(out, targets, cfg)["wld"]
+    by_network = model.compute_loss(out, targets, dataclasses.replace(cfg, luck_source="network"))
+    assert not torch.isclose(by_baseline, by_network["wld"])
+
+
+def test_luck_reads_add_the_networks_where_it_rated():
+    outcome = np.array([1.0, 0.0, 1.0, 0.0])
+    rows = {
+        "outcome": outcome,
+        "expected": np.full(4, 0.5),
+        "luck": np.array([0.2, -0.1, -0.2, 0.1]),
+        "luck_network": np.array([0.3, -0.2, -0.1, 0.1]),
+    }
+    reads = evaluation.luck_reads(rows)
+    network = evaluation.luck_metrics(rows | {"luck": rows["luck_network"]})
+    assert reads["eval_luck_noise_cut_min_network"] == network["eval_luck_noise_cut_min"]
+    assert "eval_target_var_raw_network" not in reads
+    same = evaluation.luck_reads(rows | {"luck_network": rows["luck"]})
+    assert not any(k.endswith("_network") for k in same)
+
+
 def test_the_luck_weight_needs_the_expected_score_loss():
     with pytest.raises(ParamsError, match="expected_score_mse"):
         value_net.ValueNetParams(luck_weight=0.5)

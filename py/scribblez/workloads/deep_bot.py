@@ -175,6 +175,11 @@ class DeepBotParams:
     value_luck_weight: float = param(
         0.0, "the share of each row's luck subtracted from its result; 0 = none"
     )
+    value_luck_source: str = param(
+        "baseline",
+        "whose luck the value network subtracts: 'baseline', or 'network' (the draw "
+        "network's where it rated a refill)",
+    )
     # The prefilter research (deep_bot/prefilter.py), in self-play only:
     # about one test turn a game.
     prefilter_probability: float = param(
@@ -254,6 +259,8 @@ class DeepBotParams:
             raise ParamsError(
                 "value_luck_weight needs value_wld_loss=expected_score_mse and luck_samples > 0"
             )
+        if self.value_luck_source not in ("baseline", "network"):
+            raise ParamsError("value_luck_source must be 'baseline' or 'network'")
         for name in (
             "search_candidates",
             "search_ply_moves",
