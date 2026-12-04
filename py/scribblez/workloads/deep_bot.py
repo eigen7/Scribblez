@@ -11,14 +11,18 @@ its seeds under it (`finalize`): either a previous tag of this workload
 leave_inference and a deep_bot_leaf_eval tag.
 
 Self-play and the matches play one policy, the params' DeepBot: by default the
-greedy player, which values every legal move once with the leaf in belief
-mode. Each chunk carries the .forgone sidecars the leave inference rows read
+greedy player, which values static equity's best 50 moves once each with the
+leaf in belief mode. Self-play opens each game with a random opening of about
+`explore_plies_mean` exploratory plies, each drawn among the leaf's best few
+moves with a temperature, and training rows start at its last ply
+(docs/plans/deep_bot_cheap_self_play.md); the matches open without one. Each
+chunk carries the .forgone sidecars the leave inference rows read
 and the .belief sidecars the leaf's belief-mode rows read, both written by the
 generator under the release that played the chunk, so a row reads the belief
 its own release acted on.
 
-The greedy player values every legal move, so each of its turns also makes a
-prefilter record, which the chunk's .prefilter sidecar files and the trainer
+With `candidates=0` DeepBot values every legal move, so each of its turns also
+makes a prefilter record, which the chunk's .prefilter sidecar files and the trainer
 summarizes, keeping the chunks with misses (deep_bot/prefilter.py).
 
 The singleton trainer (scribblez/deep_bot/trainer.py) hosts the
@@ -94,7 +98,7 @@ class DeepBotParams:
     # The policy: DeepBot on the newest release, in both seats of self-play
     # and as the matches' player.
     candidates: int = param(
-        0, "DeepBot's candidates: HastyBot's best by static equity; 0 = every legal move"
+        50, "DeepBot's candidates: HastyBot's best by static equity; 0 = every legal move"
     )
     belief_mode: bool = param(
         True,
@@ -104,6 +108,14 @@ class DeepBotParams:
     opp_leaves: int = param(
         16, "the opponent's leaves DeepBot values each candidate over outside belief mode"
     )
+    # Exploration (docs/plans/deep_bot_cheap_self_play.md, "Exploration"), in
+    # self-play only: the random opening's plies, each DeepBot's exploratory
+    # move. Training rows start at the last of them.
+    explore_plies_mean: float = param(
+        4.0, "self-play's exploratory plies per game: the mean of a rounded exponential"
+    )
+    explore_moves: int = param(5, "an exploratory ply draws among the leaf's best this many")
+    explore_temperature: float = param(0.02, "an exploratory ply's temperature, in win probability")
     # The Positions tab's labeled-turn search (deep_bot/position_search.py),
     # with `analysis_search_deals` deals.
     search_candidates: int = param(50, "the Positions tab's search: the greedy turn's best moves")
@@ -117,7 +129,9 @@ class DeepBotParams:
     search_race_sigmas: float = param(
         3.0, "the Positions tab's search: standard errors below the leader that stop a candidate"
     )
-    # Self-play. Greedy self-play plays ~4.5 games a second on one machine.
+    # Self-play. At the defaults it plays ~70 games a second on one machine
+    # (release 32 of tag v1), the leaf about three quarters of that time, so a
+    # generation takes about as long as the trainer's ~45 s of training on it.
     games_per_generation: int = param(5000, "self-play games per generation")
     games_per_chunk: int = param(
         200, "games per generator chunk: how soon a generator picks up a new release"
@@ -185,6 +199,10 @@ class DeepBotParams:
             raise ParamsError("match_seed must not be 0, which play_game reads as a random seed")
         if self.candidates < 0:
             raise ParamsError(f"candidates must be >= 0, got {self.candidates}")
+        if self.explore_plies_mean < 0 or self.explore_moves < 1 or self.explore_temperature <= 0:
+            raise ParamsError(
+                "need explore_plies_mean >= 0, explore_moves >= 1 and explore_temperature > 0"
+            )
         if not 0 < self.games_per_chunk <= GAMES_PER_CHUNK:
             raise ParamsError(
                 f"games_per_chunk must be in 1..{GAMES_PER_CHUNK}, got {self.games_per_chunk}"
@@ -214,7 +232,9 @@ def deepbot_spec(leaf: Path, leave: Path, params) -> str:
     release's leaf network and leave inference model."""
     spec = (
         f"--type=deepbot-endgame --leaf-model={leaf} --leave-inference={leave} "
-        f"--candidates={params.candidates} --opp-leaves={params.opp_leaves}"
+        f"--candidates={params.candidates} --opp-leaves={params.opp_leaves} "
+        f"--explore-moves={params.explore_moves} "
+        f"--explore-temperature={params.explore_temperature}"
     )
     if params.belief_mode:
         spec += " --belief-mode"
@@ -260,15 +280,16 @@ def release_cycle(ctx: WorkerContext) -> Cycle:
 
 
 def run_generate(ctx: WorkerContext) -> int:
-    """Hidden-leaves DeepBot self-play on the newest release, without random
-    openings, each chunk with its .forgone and .belief sidecars and its
-    .prefilter where its games made prefilter records."""
+    """Hidden-leaves DeepBot self-play on the newest release, each game
+    opening with DeepBot's exploratory plies, each chunk with its .forgone and
+    .belief sidecars and its .prefilter where its games made prefilter
+    records."""
     return generate_cycles(
         ctx,
         functools.partial(release_cycle, ctx),
         CHUNK_SIDECARS,
         face_up_leaves=False,
-        random_opening_mean=0.0,
+        random_opening_mean=ctx.params.explore_plies_mean,
         games_per_chunk=ctx.params.games_per_chunk,
         optional_suffixes=OPTIONAL_CHUNK_SIDECARS,
     )
