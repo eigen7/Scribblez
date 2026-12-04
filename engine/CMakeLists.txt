@@ -540,6 +540,8 @@ if(SCRIBBLEZ_BUILD_TESTS)
   add_parity_binary(test_rack_inference_parity)
   # The DeepBot value network, and its leave values gate.
   add_parity_binary(test_value_net_parity)
+  # The luck correction's draw network.
+  add_parity_binary(test_draw_value_parity)
 
   # The suite's one TensorRT test: that this machine can build and run a
   # TensorRT plan at all, on the smallest model.

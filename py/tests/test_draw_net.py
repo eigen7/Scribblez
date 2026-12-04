@@ -14,6 +14,7 @@ from scribblez import ffi
 from scribblez.dataset import SlogDataset
 from scribblez.draw_net.baseline import Baseline
 from scribblez.draw_net.model import TILE_KINDS, DrawValueModel
+from scribblez.draw_net.onnx_export import RATINGS, export_onnx
 from scribblez.trunk_arms import TRUNKS
 from scribblez.value_net.model import ValueNetModel, ValueNetShape
 
@@ -108,3 +109,20 @@ def test_a_seven_tile_rack_is_worth_its_sub_leaves_mean():
     assert seven == pytest.approx(subs.mean())
     assert baseline.rack_value(np.stack([_counts("?"), _counts("")])).tolist()[1] == 0
     assert baseline.rack_value(_counts("?")[None])[0] > 0
+
+
+def test_the_export_names_its_tensors_and_says_it_is_residual(tmp_path):
+    """The engine's DrawValueSpec binds these names and widths; the parity
+    test (gpu_parity.py) checks the values."""
+    onnx = pytest.importorskip("onnx")
+    model = DrawValueModel(_shape("conv"), residual=True)
+    export_onnx(model, tmp_path / "draw.onnx", leave_values="lv", provenance={"tag": "t"})
+    graph = onnx.load(tmp_path / "draw.onnx")
+    dims = {
+        v.name: [d.dim_value for d in v.type.tensor_type.shape.dim][1:]
+        for v in [*graph.graph.input, *graph.graph.output]
+    }
+    assert dims["input_draws"] == [RATINGS, TILE_KINDS]
+    assert dims["input_base"] == [RATINGS] and dims["draw_logits"] == [RATINGS]
+    meta = {p.key: p.value for p in graph.metadata_props}
+    assert (meta["graph"], meta["residual"], meta["leave_values"]) == ("draw_value", "1", "lv")

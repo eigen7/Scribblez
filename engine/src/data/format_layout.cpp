@@ -9,6 +9,7 @@
 #include "game/move.h"
 #include "game/rack.h"
 #include "lexicon/leave_value_arrays.h"
+#include "nn/model_specs.h"
 #include "sim/sim_runner.h"
 #include "sim/win_pct_table.h"
 #include "sim/win_table_feature.h"
@@ -168,6 +169,8 @@ json::object build_constants() {
   // The value network row (encoding/value_net_input_encoder.h): its version, and
   // where the model finds each block.
   using ValueNet = ValueNetInputEncoder;
+  // The draw network's served rows (nn::DrawValueSpec): draws rated a refill.
+  c["draw_value"] = {{"ratings", nn::kDrawRatings}};
   c["value_net"] = {{"format_version", kValueNetFormatVersion},
                     {"spatial_planes", ValueNet::kSpatialPlanes},
                     {"my_leave0", ValueNet::kMyLeave0},
