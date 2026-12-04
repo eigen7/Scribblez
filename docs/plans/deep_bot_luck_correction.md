@@ -14,7 +14,8 @@ thresholds are fixed in advance.
 
 The leaf's value target becomes the game's result minus the luck of every
 draw its row could not see. Two value functions do the rating:
-- **a leave-table baseline**, which needs no training;
+- **a baseline from the win table and the leave table**, which needs no
+  training;
 - **a draw network**, a small head over a shared trunk, so a single forward
   pass rates all N draws.
 
@@ -49,7 +50,7 @@ sampled uniformly from `B`:
 
     luck = V(d) − (1/N) Σ V(s_i)
 
-Each luck term has mean zero, for any `V`, under three conditions:
+Each luck term has mean zero, for any `V`, under four conditions:
 1. **The samples come from the true bag:** the tiles actually in it at the
    refill, which excludes the opponent's rack. The generator holds the bag.
    The drawer's view of the unseen tiles is the wrong pool.
@@ -60,6 +61,12 @@ Each luck term has mean zero, for any `V`, under three conditions:
    outcome partly memorizes that game's luck, and would then cancel some of
    the game's real signal along with it. A release's network trains only on
    generations before the ones it plays, as the leaf already does.
+
+4. **One function rates the actual draw and every sample.** Nothing may
+   reach the actual draw's rating that a sample's doesn't get computed the
+   same way. That includes any part of the network shared across the draws:
+   if the trunk saw the actual draw, every sample's rating would carry it,
+   and the difference would no longer have mean zero.
 
 `V`'s quality only changes how much variance goes. Randomness that is never
 corrected, such as an exploratory move, just stays in the target.
@@ -105,33 +112,30 @@ leaf's service.
 Chunks from before the sidecar existed lack it, so it is an optional chunk
 sidecar. The loader reads such rows uncorrected.
 
-## The baseline: the leave table
+## The baseline: the win table over the rack's leave value
 
-**What it rates.** Macondo's leave table, which HastyBot's static equity
+**The rack's value.** Macondo's leave table, which HastyBot's static equity
 already reads, values leaves of up to 6 tiles (`kLeaveArraysMaxLength`). A
-refilled rack has 7. The baseline's rack value is the mean of the table's
-values over the rack's seven 6-tile sub-leaves. A rack shorter than 7 (the bag
-ran low) gets its own leave value. The max over the sub-leaves is the obvious
-alternative, and both cost seven lookups, so the variance comparison below
-picks.
+refilled rack has 7, so its value is the mean of the table's values over its
+seven 6-tile sub-leaves. A rack shorter than 7 (the bag ran low) gets its own
+leave value.
 
-**From equity to win probability: a logistic fit, not a fixed sigmoid.** A
-draw worth +10 equity swings a close game by much more than a decided one, so
-the rating must depend on the score:
+**From equity to win probability: the win table** (`sim/win_pct_table.h`),
+which already maps a spread and the tiles unseen to a win probability, with
+`win_table_feature` building its cell from a spread and a leave. The drawer's
+rating is the table at:
+- the drawer's lead after its move, plus the rack's value;
+- the tiles the drawer can't see after the draw: the bag plus the opponent's
+  rack.
 
-    V = σ(a_b × spread + c_b × rack_value + d_b)
+The table's cell is for the side to move, and after a refill the opponent
+moves next, so the rating ignores the tempo. That costs some variance
+reduction and no bias, since the rating is one fixed function.
 
-- `spread` is the drawer's lead after its move.
-- `a`, `c` and `d` are fit per bag-size bucket `b`, by logistic regression of
-  the drawer's result on earlier generations' draw events.
-- The spread is the same for the actual draw and every sample, so it sets
-  only where on the sigmoid the draw sits, which is how much a rack's quality
-  is worth at that score.
-
-**Where it comes from.** The trainer fits the coefficients at each generation
-step from its window and ships them in the release as a small JSON beside the
-models. That satisfies condition 3. Until a release has a fit, generators
-write no baseline terms.
+The table already captures why the same equity matters more in a close game:
+its spread rows flatten toward the extremes. It is Macondo's bundled table
+(`WinPctTable::macondo_default`), fixed for the run, so condition 3 holds
+trivially, and the baseline exists from the first generation.
 
 The baseline is board-blind. It can't see that a Q is dead on this board, or
 that the S hooks are gone. That is the room the network has to show it
@@ -150,8 +154,23 @@ removes.
   the opponent to move;
 - **the draw:** the drawn tiles' 27 counts. The rack is the leave plus these,
   and the bag after the draw is the bag before minus these.
+- **the draw's lexical facts**, computed the same way for the actual draw and
+  every sample (condition 4). Whether a rack bingos is a discrete lexical
+  fact that a network won't infer from 27 counts, and it is worth about 50
+  points. The word map (`lexicon/word_map.h`) answers it with hash lookups
+  on the rack's letter multiset, no move generation:
+  - whether the rack anagrams to a 7-letter word;
+  - whether the rack plus some letter on the board anagrams to an 8-letter
+    word, ignoring whether it fits there;
+  - a blank expands to each of the 26 letters.
 
-**Its shape: a trunk over the context and a head over each draw.**
+  That is a few dozen lookups per draw without a blank and about a thousand
+  with one: microseconds. Placement is left to the trunk, which sees the
+  board's open lanes.
+
+**Its shape: a trunk over the context and a head over each draw.** The trunk
+never sees the actual draw (condition 4): it is the context alone, and the
+actual draw is just one more row of the head's batch.
 - The trunk runs once per refill. The head, a small MLP over the trunk's
   embedding and the draw's counts, runs for the actual draw and the N
   samples.
@@ -171,7 +190,7 @@ leave model.
 - It is released with the others, so generation `g`'s network trained only on
   generations before `g`.
 - The first release has no network. Until one exists, generators write the
-  baseline's terms alone.
+  baseline's terms alone; the baseline needs nothing from a release.
 
 ## Training on corrected targets
 
@@ -219,13 +238,12 @@ what answers that.
 1. **The sidecar and the baseline.**
    - the `Game`'s refill hook and samples from the true bag;
    - the `.luck` sidecar;
-   - the trainer's logistic fit, shipped in the release;
    - the loader's correction and the mean-squared-error value loss;
    - the variance metrics.
 
    It checks the whole pipeline before any new model exists. The first
    reading: the baseline's variance against the raw targets', on a few
-   hundred games, and the sub-leaf mean against the max.
+   hundred games.
 2. **The draw network:** the model family, its export and parity, the
    batched service in the generators, and its trainer unit. Generators write
    both functions' terms, and the variance metrics compare them.
@@ -238,6 +256,18 @@ what answers that.
   the head is cheap, so N can be large. A short draw (one to three tiles)
   could instead enumerate its distinct draws exactly, with hypergeometric
   weights.
+- **A placement-aware rating.** The best move's score needs a move
+  generation per draw, about 67 µs on HastyBot's word-map path. At N = 64 that is about 90 ms of CPU a
+  game, likely more than the rest of a cheap game. Condition 4 rules out
+  giving it to the actual draw alone, but two ratings can split the
+  samples:
+
+      luck = [V₁(d) − mean over N of V₁] + [(V₂ − V₁)(d) − mean over M of (V₂ − V₁)]
+
+  `V₁` is the network without move generation, over N samples. `V₂` adds the
+  best move's score, over a few `M`. Each bracket has mean zero, and the
+  second has little variance when `V₂` is close to `V₁`. Worth trying only if
+  the lexical facts leave a clear gap.
 - **`w`**, and whether to ramp it up as the network improves.
 - **The network's target:** the raw result, or the result corrected by the
   previous release's terms. The latter is still unbiased and has less noise

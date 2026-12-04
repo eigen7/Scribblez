@@ -136,9 +136,10 @@ moved on. New plans go here, not in `docs/` proper.
   targets. The generator rates each draw against draws sampled from the true
   bag and files the difference in a `.luck` sidecar. The leaf trains on the
   result minus the luck of the draws its row could not see, with a
-  mean-squared-error value loss. A leave-table baseline, fit by logistic
-  regression, comes first; a draw network, a trunk per refill and a head per
-  draw, has to beat it on the corrected targets' variance.
+  mean-squared-error value loss. A baseline, the win table over the rack's
+  leave value, comes first; a draw network, a trunk per refill and a head per
+  draw with word-map bingo facts per draw, has to beat it on the corrected
+  targets' variance.
 
 ## Cloud compute
 
