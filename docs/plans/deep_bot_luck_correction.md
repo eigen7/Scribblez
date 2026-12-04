@@ -260,6 +260,24 @@ equal games, is what answers that.
 2. **The draw network:** the model family, its export and parity, the
    batched service in the generators, and its trainer unit. Generators write
    both functions' terms, and the variance metrics compare them.
+   - **2a, measured offline first:** the loader's `draw_value` task, one row
+     per refill after a turn (`training/draw_value_task.h`: the context as a
+     value network row with the opponent's whole rack for their leave, the
+     drawn counts, the bag, the drawer's result); the model
+     (`draw_net/model.py`: the value network's trunk, started from a tag's
+     value network, and a head over each draw's counts); and
+     `scripts.draw_net.offline_eval`, which trains it on a tag's window,
+     writes its luck into copies of held-out games' `.luck` (the opening
+     racks keep the baseline's) and scores both through the trainer's read.
+   - **First reading**, v2's window (6 generations, 474K rows) and 3,000
+     held-out games of release 27: the network removes at least 13.7% of the
+     targets' noise after 2 epochs and 14.6% after 6, against the
+     baseline's 18.8%. The two raters' luck correlates at 0.70 per refill.
+     At each one's best weight the network removes 6.8% of the target
+     variance and the baseline 9.8%; both together, at their best weights,
+     10.5%. The network's training loss flattens (0.424, 0.414, then 0.410
+     by the sixth epoch), so it is not short of epochs: on this data it
+     reads the draw less well than the leave table does.
 3. **Training on it:** a run with `value_luck=network`, compared against one
    without the correction at equal games.
 
