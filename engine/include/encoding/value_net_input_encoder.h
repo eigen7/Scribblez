@@ -1,9 +1,9 @@
 #pragma once
 
-// The DeepBot leaf evaluation model's input (py/scribblez/value_net/
-// model.py): a rollout's leaf, after one player moved from a full rack and the
-// other replied, neither drawing. The row is from the side of the player who
-// just moved. The opponent's leave is either known (known mode) or a belief
+// The DeepBot value network's input (py/scribblez/value_net/model.py): a
+// rollout's leaf, after one player moved from a full rack and the other
+// replied, neither drawing. The row is from the side of the player who just
+// moved. The opponent's leave is either known (known mode) or a belief
 // about it (belief mode, docs/plans/deep_bot_belief_value_net.md). The unseen tiles
 // are every tile on neither the board nor my leave: the opponent's leave and
 // the pool both refills come from.
@@ -59,7 +59,7 @@ namespace scribblez {
 class Dictionary;
 class LeaveValues;
 
-// The format version of the value network model's input. Bump it whenever a row's
+// The format version of the value network's input. Bump it whenever a row's
 // layout or meaning changes; checkpoints and models stamp it.
 inline constexpr int kValueNetFormatVersion = 3;
 

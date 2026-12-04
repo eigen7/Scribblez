@@ -23,7 +23,7 @@ namespace scribblez {
 
 namespace {
 
-// The most leaves one call of the leaf is asked about: each holds a board
+// The most leaves one call of the value network is asked about: each holds a board
 // (~6 KB), as for DeepBot (DeepBot::kLeavesPerCall).
 constexpr size_t kLeavesPerCall = 16384;
 
@@ -208,7 +208,7 @@ CpuLeaf cutoff_leaf(const Line& line) {
           {st.scores[size_t(p)], st.scores[size_t(1 - p)]}};
 }
 
-// Values every line at its cutoff, from player 0's side: the leaf's, but
+// Values every line at its cutoff, from player 0's side: the value network's, but
 // where the game ended, the exact result stop_if_over set.
 void value_cutoffs(std::vector<Line>& lines, Context& ctx) {
   std::vector<Line*> open;

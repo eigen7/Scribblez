@@ -170,7 +170,7 @@ const ScribblezShape kRackInferenceTargetShapes[] = {
   {nullptr, nullptr, 0, 0},
 };
 
-// The leaf evaluation task's shapes (training/value_net_task.h).
+// The value network task's shapes (training/value_net_task.h).
 constexpr int kValueNetSpatialDims[3] = {scribblez::ValueNetInputEncoder::kSpatialPlanes,
                                          scribblez::kBoardSide, scribblez::kBoardSide};
 constexpr int kValueNetScalarDims[1] = {scribblez::ValueNetInputEncoder::kScalarFloats};

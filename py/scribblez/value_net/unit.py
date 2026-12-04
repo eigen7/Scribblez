@@ -1,4 +1,4 @@
-"""The value network model as a trainer drives it: built from a run's params,
+"""The value network as a trainer drives it: built from a run's params,
 trained one epoch over a window of generations, evaluated on game
 directories beside two win tables, and exported for the engine. The
 value_net trainer drives one; the deep_bot trainer

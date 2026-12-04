@@ -35,7 +35,7 @@ moved on. New plans go here, not in `docs/` proper.
 - **[subtree_bot.md](subtree_bot.md)**: *proposed, partly built.* A two-level
   simulation agent for standard Scrabble. For each candidate and each sampled
   opponent rack, the opponent's reply is chosen in a subtree run on the
-  opponent's own beliefs. Sims are two mechanical moves ending at a leaf
+  opponent's own beliefs. Sims are two mechanical moves ending at a value
   network, with racks from a generational rack inference model. Each sim's
   residuals against a search network (value, per-square ownership and
   points, end-of-game outcomes, and the opponent's searched reply) are
@@ -44,7 +44,7 @@ moved on. New plans go here, not in `docs/` proper.
   and budgets the opponent's subtrees.
 - **[subtree_bot_v0.md](subtree_bot_v0.md)**: *proposed, not built.* The
   implementation plan for SubtreeBot's first two models, trained from
-  HastyBot-vs-HastyBot games in standard Scrabble. First, a standalone leave
+  HastyBot-vs-HastyBot games in standard Scrabble. First, a standalone rack
   inference model, with free labels from replay, a 5-move history with
   pre-move cross-checks, and a 29-float output (a weight per letter plus a
   tilt on absolute leave value) over the exact pool prior, trained by a
@@ -52,7 +52,7 @@ moved on. New plans go here, not in `docs/` proper.
   policy-set model in both forms, on exhaustively simmed pools whose rollouts stop at a
   win table, with opponent leaves drawn from the rack inference model. Each
   is one dashboard workload that generates, trains, slides its window and
-  publishes eval metrics. The win table is a standalone fit that the leave
+  publishes eval metrics. The win table is a standalone fit that the rack
   inference workload also refits each generation, and every artifact carries
   a format version distinct from its generation.
 - **[subtree_bot_roadmap.md](subtree_bot_roadmap.md)**: *proposed, not built.*
@@ -115,14 +115,15 @@ moved on. New plans go here, not in `docs/` proper.
   deleted; the post-move cross-check delta has an encoder and a diagnostic
   but is not yet a model input.
 - **[deep_bot.md](deep_bot.md)**: *phases 0-6 built.* DeepBot trained
-  AlphaZero-style. The leaf takes the opponent's leave as a belief or a
-  concrete leave, with half its rows hiding the leave.
-  Self-play plays the leaf's greedy move at most turns and searches a random
+  AlphaZero-style. The value network takes the opponent's leave as a belief
+  or a concrete leave, with half its rows hiding the leave. Self-play plays
+  the value network's greedy move at most turns and searches a random
   fraction of them. Each search plays every candidate a few greedy plies over
-  paired opponent racks, stops at the leaf's value, races, and labels every
-  candidate it valued. Generators follow the newest release. The Positions
-  tab compares the leaf with that same search at the known positions. Its
-  self-play's labeled turns are superseded by deep_bot_cheap_self_play.md.
+  paired opponent racks, stops at the value network's estimate, races, and
+  labels every candidate it valued. Generators follow the newest release. The
+  Positions tab compares the value network with that same search at the known
+  positions. Its self-play's labeled turns are superseded by
+  deep_bot_cheap_self_play.md.
 - **[deep_bot_cheap_self_play.md](deep_bot_cheap_self_play.md)**: *the
   project's direction; proposed, not built.* Revises deep_bot.md's self-play
   to make games cheap: normal turns value static equity's top 50, no search,
@@ -132,22 +133,22 @@ moved on. New plans go here, not in `docs/` proper.
   their own `.slog`. A follow-up corrects game results for the luck of the
   draw.
 - **[deep_bot_luck_correction.md](deep_bot_luck_correction.md)**: *proposed,
-  not built.* AIVAT-style variance reduction of the leaf's game-result
-  targets. The generator rates each draw against draws sampled from the true
-  bag and files the difference in a `.luck` sidecar. The leaf trains on the
-  result minus the luck of the draws its row could not see, with a
-  mean-squared-error value loss. A baseline, the win table over the rack's
-  leave value, comes first; a draw network, a trunk per refill and a head per
-  draw, has to beat it on the corrected targets' variance.
+  not built.* AIVAT-style variance reduction of the value network's
+  game-result targets. The generator rates each draw against draws sampled
+  from the true bag and files the difference in a `.luck` sidecar. The value
+  network trains on the result minus the luck of the draws its row could not
+  see, with a mean-squared-error value loss. A baseline, the win table over the
+  rack's leave value, comes first; a draw network, a trunk per refill and a
+  head per draw, has to beat it on the corrected targets' variance.
 
 ## Cloud compute
 
 - **[deep_bot_belief_value_net.md](deep_bot_belief_value_net.md)**: *proposed,
   plan-reviewed, not built.* DeepBot's phase 2 in four PRs: a `.belief`
   sidecar written by the trainer under the pinned rack model, input format
-  version 3 in both encoders (the GPU path that serves the leaf stays, the join
-  planes go), belief mode with a held-out read against DeepBot's 16-draw
-  average, and the generation-0 run.
+  version 3 in both encoders (the GPU path that serves the value network
+  stays, the join planes go), belief mode with a held-out read against
+  DeepBot's 16-draw average, and the generation-0 run.
 - **[cloud_training.md](cloud_training.md)**: *landed, partly superseded.*
   Running trainers on rented GPUs, several tags in parallel: the trainer's
   record/controls contract, the torch runtime and the bucket legs (all still

@@ -1,6 +1,6 @@
 #pragma once
 
-// The opponent's leave beliefs at positions of one .slog, from the leave
+// The opponent's leave beliefs at positions of one .slog, from the rack
 // inference model (docs/plans/subtree_bot_v0.md, "Workload 2"): what the survey
 // tool's --rack-inference sims under. Each position's model input is the
 // training row itself, decoded by BlockDecoder's kRackInference task from the

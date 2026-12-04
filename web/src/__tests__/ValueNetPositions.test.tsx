@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import ValueNetPositions from '../components/ValueNetPositions';
 
-// value_net's Positions tab against a canned data API: the leaf's
+// value_net's Positions tab against a canned data API: the value network's
 // values and the matches' pick are the selected generation's, the slider
 // labels a generation with its match score, a click draws a move and charts
-// its value over the generations, a move the leaf did not value says why, and
+// its value over the generations, a move the value network did not value says why, and
 // the opponent's rack is the tag's fixed rack inference model's.
 
 const empty15 = () => Array.from({ length: 15 }, () => Array<null>(15).fill(null));
@@ -79,25 +79,25 @@ describe('ValueNetPositions', () => {
     vi.unstubAllGlobals();
   });
 
-  it("opens on the newest generation's reference and ranks the moves by the leaf", async () => {
+  it("opens on the newest generation's reference and ranks the moves by the value network", async () => {
     render(<ValueNetPositions task="value_net" tag="v2" />);
     await waitFor(() => expect(screen.getByText('On the board: G11 TORI')).toBeTruthy());
     expect(screen.getByText(/generation 20 \(8,000,000 rows\) · match 0\.545 ± 0\.012/)).toBeTruthy();
-    expect(screen.getByText('leaf #53 · 20.2%')).toBeTruthy();
+    expect(screen.getByText('value net #53 · 20.2%')).toBeTruthy();
     expect(screen.getByText(/296 moves, best first/)).toBeTruthy();
   });
 
-  it("lists each move's points beside its leaf eval and equity rank", async () => {
+  it("lists each move's points beside the value network's value and its equity rank", async () => {
     render(<ValueNetPositions task="value_net" tag="v2" />);
-    await waitFor(() => expect(screen.getByText('leaf eval')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('value net')).toBeTruthy());
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers).toEqual(['#', 'move', 'points', 'leaf eval', '', 'equity rank', '']);
+    expect(headers).toEqual(['#', 'move', 'points', 'value net', '', 'equity rank', '']);
     const row = screen.getAllByRole('row')[1];
     expect([...row.querySelectorAll('td')].map((td) => td.textContent).slice(0, 4))
       .toEqual(['1', '15D .ROTIC', '36', '40.4%']);
   });
 
-  it('draws a clicked move on the board and charts its leaf eval', async () => {
+  it("draws a clicked move on the board and charts the value network's value of it", async () => {
     render(<ValueNetPositions task="value_net" tag="v2" />);
     await waitFor(() => expect(screen.getByText('generation 20 · 20.2%')).toBeTruthy());
     fireEvent.click(screen.getAllByText('15D .ROTIC')[0]);
@@ -145,12 +145,12 @@ describe('ValueNetPositions', () => {
         : fakeFetch(url),
     ));
 
-  it("lists each move's hasty rollouts beside its leaf eval and charts them", async () => {
+  it("lists each move's hasty rollouts beside the value network's value and charts them", async () => {
     serveRollouts(true);
     render(<ValueNetPositions task="value_net" tag="v2" />);
-    await waitFor(() => expect(screen.getByText('leaf #53 · 20.2% · rollouts #1 · 50.0%')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('value net #53 · 20.2% · rollouts #1 · 50.0%')).toBeTruthy());
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers).toEqual(['#', 'move', 'points', 'leaf eval', '', 'hasty rollout win%', 'rollout rank', 'equity rank', '']);
+    expect(headers).toEqual(['#', 'move', 'points', 'value net', '', 'hasty rollout win%', 'rollout rank', 'equity rank', '']);
     const row = screen.getAllByRole('row')[1];
     expect([...row.querySelectorAll('td')].map((td) => td.textContent).slice(5, 7)).toEqual(['30.0%', '#2']);
     expect(screen.getByText(/Hasty rollouts \(tag t1\)/)).toBeTruthy();
@@ -164,7 +164,7 @@ describe('ValueNetPositions', () => {
     await waitFor(() => expect(screen.getByText(/another rack inference model/)).toBeTruthy());
   });
 
-  it("lists each move's search value beside its leaf eval", async () => {
+  it("lists each move's search value beside the value network's", async () => {
     const p = payload(20);
     const searched = {
       ...p,
@@ -177,9 +177,9 @@ describe('ValueNetPositions', () => {
         : fakeFetch(url),
     ));
     render(<ValueNetPositions task="deep_bot" tag="v1" />);
-    await waitFor(() => expect(screen.getByText('leaf #53 · 20.2% · search #1 · 55.0%')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('value net #53 · 20.2% · search #1 · 55.0%')).toBeTruthy());
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers).toEqual(['#', 'move', 'points', 'leaf eval', '', 'search win%', 'search rank', 'equity rank', '']);
+    expect(headers).toEqual(['#', 'move', 'points', 'value net', '', 'search win%', 'search rank', 'equity rank', '']);
     const row = screen.getAllByRole('row')[1];
     expect([...row.querySelectorAll('td')].map((td) => td.textContent).slice(5, 7)).toEqual(['35.0%', '#2']);
     expect(screen.getByText(/up to 64 paired deals each/)).toBeTruthy();

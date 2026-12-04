@@ -302,7 +302,7 @@ tool keep their CPU path; a backend selector routes batches to the device.
    blank racks; exchanges and the endgame adjustments if PR 3 left them out.
 5. **Integration:** the backend selector in SimRunner and the survey tool.
    Batching across candidates and per-rollout opponent leaves are in place
-   (see [Batches of candidates](#batches-of-candidates)); host-side leave
+   (see [Batches of candidates](#batches-of-candidates)); host-side rack
    inference to supply those leaves is not.
 
 Deferred: the opponent-ply table. The rest of PR 5's integration, with the
@@ -376,7 +376,7 @@ The kernel leaves every rollout's end state (board, both players' leaves
 before their draws, cross-checks, scores, bag) in device memory
 (`rollout_abi::LeafState`). `GpuRolloutValues` (the demo's `--value-model`)
 evaluates every leaf with a
-[DeepBot leaf eval](../value_net_results.md) export: a second kernel
+[DeepBot value network](../value_net_results.md) export: a second kernel
 builds each leaf's `ValueNetInputEncoder` row straight into the TensorRT
 net's input buffers (`NeuralNet::device_ptr`, `predict_device_inputs`), in
 batches of the net's maximum rows, and nothing but the three win/draw/loss
@@ -388,10 +388,10 @@ the `leaf-conv-nojoin` run (generation 77, exported by
 
 Measured as above (65,536 rollouts, FP16):
 
-| Position | Rollout kernel | Leaf encoder | Leaf model | Rollouts + leaves |
-|----------|----------------|--------------|------------|-------------------|
-| seed 2   | 540K/s         | 3.0M rows/s  | 272K/s     | 171K/s            |
-| seed 1   | 138K/s         | 2.9M rows/s  | 267K/s     | 88K/s             |
+| Position | Rollout kernel | Leaf encoder | Value network | Rollouts + leaves |
+|----------|----------------|--------------|---------------|-------------------|
+| seed 2   | 540K/s         | 3.0M rows/s  | 272K/s        | 171K/s            |
+| seed 1   | 138K/s         | 2.9M rows/s  | 267K/s        | 88K/s             |
 
 The model, not the encoder, is the leaf's cost, near the 256K evals/s the
 [results](../value_net_results.md) measured for this trunk. The same
@@ -525,16 +525,17 @@ value network 6.3 s before this section's change.
 
   | Trunk | Evaluations/s |
   |-------|---------------|
-  | conv 64 x 4 (the current leaf) | 265,000 |
+  | conv 64 x 4 (the current value network) | 265,000 |
   | conv 48 x 4 | 330,000 |
   | conv 64 x 2 | 378,000 |
   | conv 32 x 4 | 540,000 |
   | conv 32 x 2 | 690,000 |
 
-  A conv 32 x 4 leaf would take the chunk to about 9 seconds (11 pools a
-  second), if it labels as well; the [value network results](../value_net_results.md)
-  found every arm tied, which suggests capacity is not what the leaf needs, but
-  only a training run says.
+  A conv 32 x 4 value network would take the chunk to about 9 seconds (11
+  pools a second), if it labels as well; the
+  [value network results](../value_net_results.md) found every arm tied,
+  which suggests capacity is not what the value network needs, but only a
+  training run says.
 
 Not done: the opponent-ply table; dropping the two-blank table (rare,
 ~200 MB) in favor of designation enumeration for those items, which matters

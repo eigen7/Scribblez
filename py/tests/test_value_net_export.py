@@ -1,4 +1,4 @@
-"""The DeepBot value network model's ONNX export: the graph takes the row, emits
+"""The ONNX export of DeepBot's value network: the graph takes the row, emits
 every head, and carries the metadata the engine's ValueNetSpec gates on; and
 the trainer's per-generation export, which the tag's matches and analyses
 read."""

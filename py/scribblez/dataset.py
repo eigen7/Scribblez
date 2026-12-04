@@ -83,7 +83,7 @@ class SlogDataset:
         # Rack inference: the fraction of rows whose observer's private history
         # is hidden (the engine's LeaveHistory::hide_private).
         self.hide_private_fraction = hide_private_fraction
-        # Leaf eval: the fraction of rows in belief mode, which read each
+        # Value network: the fraction of rows in belief mode, which read each
         # .slog's .belief sidecar (the engine's DataLoader::EpochConfig).
         self.belief_fraction = belief_fraction
 

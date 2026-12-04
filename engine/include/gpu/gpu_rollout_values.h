@@ -1,7 +1,7 @@
 #pragma once
 
 // Rollout batches valued on the GPU (sim/rollout_values.h): the hasty-rollout
-// kernel plays every task, a second kernel writes each end state's leaf eval
+// kernel plays every task, a second kernel writes each end state's input
 // row straight into the value network's TensorRT input buffers, and the
 // network's win/draw/loss logits come back to the host. For a batch that sums
 // its maps, a third kernel completes them from the network's continuation

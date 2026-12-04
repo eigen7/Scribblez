@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generate the fixture for the leaf eval TensorRT parity test.
+"""Generate the fixture for the value network TensorRT parity test.
 
-The engine serves the DeepBot value network model from its ONNX export through
+The engine serves DeepBot's value network from its ONNX export through
 TensorRT (nn::ValueNetSpec). This script records the PyTorch outputs as ground truth for
 engine/tests/test_value_net_parity.cpp. py/tools/gpu_parity.py runs it; to
 run it by hand, from py/:
@@ -91,7 +91,7 @@ def main() -> int:
     rows = random_rows(np.random.default_rng(args.seed), args.num_rows)
     (out / "inputs.bin").write_bytes(rows.tobytes())
     (out / "expected.bin").write_bytes(reference(model, rows).tobytes())
-    print(f"Wrote the leaf eval fixture ({args.num_rows} rows) to {out}")
+    print(f"Wrote the value network fixture ({args.num_rows} rows) to {out}")
     return 0
 
 

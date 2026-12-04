@@ -223,14 +223,14 @@ on its own player's information.
 
 **The leaf: a network.** After a sim's fixed moves, a small network turns
 the leaf position into a win probability: the
-[value network model](../value_net_results.md), a conv trunk over the
+[value network](../value_net_results.md), a conv trunk over the
 board, the cross-checks, both players' leaves, the pool, the spread, the
 pool size and the bag after both refills.
 
-- **Both leaves are known to the leaf,** because the sim holds both racks:
-  the mover's own, and the opponent's as sampled from the mover's belief. The
-  network's value at one sampled leaf is not the value of the position as the
-  mover sees it; the mean over the sampled leaves is.
+- **Both leaves are known to the value network,** because the sim holds both
+  racks: the mover's own, and the opponent's as sampled from the mover's
+  belief. The network's value at one sampled leaf is not the value of the
+  position as the mover sees it; the mean over the sampled leaves is.
 - **The value is from the player who just moved.** It is taken from the side
   that owns the evaluation (Bob in his subtree, Alice in hers), as `1 − P`
   when the other side moved last.
@@ -1188,7 +1188,7 @@ value network evaluation. On the dev laptop's GPU (RTX 5000 Ada), the rollout
 kernel runs 140,000 to 540,000 two-ply rollouts a second, depending on how
 many racks hold a blank, and the value network about 270,000 evaluations a
 second in FP16; together, 90,000 to 170,000 sims a second
-([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md#the-leaf-network-on-the-device)).
+([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md#the-value-network-on-the-device)).
 That is roughly 2 to 4 seconds a turn. The same sims on the 28-thread CPU,
 with the win table as the leaf, ran 20,000 to 164,000 rollouts a second in the
 same measurement, so 2 to 17 seconds a turn; with the value network fed from
@@ -1383,8 +1383,8 @@ subtree's part of step 11 and steps 12 and 13 wait.
    existing hook, shows in the maps), and the going-out calibration in the
    last turns.
 8. **Maps from sims.** The kernel and the CPU reference return each
-   candidate's summed maps and end-of-game outcomes, completed by the leaf
-   network's predictions, and the agent forms residuals against the leaf
+   candidate's summed maps and end-of-game outcomes, completed by the value
+   network's predictions, and the agent forms residuals against the value
    network's prediction on the post-move position (v0, [The search
    network](#the-search-network)). *Measure:* the noise of a square's
    residual against the rollout count. Done; measured on SubtreeBot's
@@ -1406,7 +1406,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
    pools. *Measure:* bytes and GPU time per group. The generator is
    `policy_set_pool_tool --group-positions-per-game`, writing a `.group`
    beside each `.pool` (data/group_log.h); measured 2026-11-11 on 10
-   HastyBot games, one group each, under the `v1` value network and leave
+   HastyBot games, one group each, under the `v1` value network and rack
    inference model at the defaults (the played move and the static-equity
    top 3, two draws from ranks 4 to 31, one from the tail and one exchange,
    8 racks, 100 rollouts per reply raced, maps over 4, 8 and 12 rollouts): a
@@ -1440,7 +1440,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
       labels its ownership, points, going-out and end-of-game heads
       (`policy_set/continuation.py`, the targets from
       training/played_continuation.h through the pool replay), decoded per
-      candidate from its vector added to the board tokens; the leaf
+      candidate from its vector added to the board tokens; the value
       network's classes, scale and moment losses, so the two networks' maps
       read alike. The heads are trained, not yet exported: the agent reads
       maps from the value network until the store needs the search network's
@@ -1460,7 +1460,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
       HastyBot: each agrees with it as often as it agrees with itself.
 11. **Generations,** as one dashboard workload
     ([subtree_bot_generations.md](subtree_bot_generations.md)). SubtreeBot plays
-    itself under the `hasty` reply model, and its games train the next leave
+    itself under the `hasty` reply model, and its games train the next rack
     inference model (warm-started, on a short window), value network and
     policy, the pools kept from self-play's own screen and the grouped pools
     labeled from its positions under the new models

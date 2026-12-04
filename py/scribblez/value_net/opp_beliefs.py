@@ -1,5 +1,5 @@
-"""The opponent panel of the leaf Positions tab (dashboard/
-value_net_api.py): at each known position, the mover's belief about
+"""The opponent panel of the value network's Positions tab
+(dashboard/value_net_api.py): at each known position, the mover's belief about
 the opponent's rack (LeaveBeliefs.chart: each tile's chance of being on it
 and the value of the leave they kept, beside the same under no information)
 under the rack inference model that played the generation the tab shows

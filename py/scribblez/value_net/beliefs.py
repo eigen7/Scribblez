@@ -1,4 +1,4 @@
-"""The .belief sidecars the leaf's belief-mode rows read
+"""The .belief sidecars the value network's belief-mode rows read
 (engine/include/data/belief_log.h; docs/plans/deep_bot_belief_value_net.md, "The
 belief sidecar"): one beside each .slog, under the rack inference model
 named below for each workload.

@@ -87,7 +87,7 @@ struct ScoreDiffOutput {
   static constexpr RowDecode kDecode = RowDecode::kIdentity;
 };
 
-// The value network model's continuation heads (docs/plans/subtree_bot.md, "The
+// The value network's continuation heads (docs/plans/subtree_bot.md, "The
 // search network"): what follows the leaf, from the side of the player who
 // just moved. A per-square output is plane-major, kBoardCells floats per
 // plane, in the row's board frame. Points are in units of kScoreDiffInputScale.
@@ -270,7 +270,7 @@ class RackInferenceSpec {
   using AuxOutputs = TensorList<>;
 };
 
-// The DeepBot leaf evaluation model (py/scribblez/value_net): a
+// The DeepBot value network (py/scribblez/value_net): a
 // ValueNetInputEncoder row to win/draw/loss and score difference, from the
 // side of the player who moved last. Batches are large: a rollout kernel
 // hands it every leaf of a batch at once.
@@ -282,7 +282,7 @@ class ValueNetSpec {
   static constexpr const char* kChannelsTensor = nullptr;
   static constexpr int kDefaultMaxRows = 1024;
   static constexpr int kOptRows = 1024;
-  // A transformer leaf's fused attention needs more than the default 1 GiB at
+  // A transformer value network's fused attention needs more than the default 1 GiB at
   // kDefaultMaxRows: at 1 GiB TensorRT finds no tactic for it at all, and at
   // 2 GiB it builds a plan that plays ~1.7x slower than this cap's.
   // py/scribblez/workloads/value_net.py's VALUE_TRT_WORKSPACE_GB mirrors it.

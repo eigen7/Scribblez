@@ -3,8 +3,8 @@ import OppRackBelief from './OppRackBelief';
 import { getJSON } from '../lib/api';
 import { RackBeliefChart } from '../lib/surveyTypes';
 
-// The leaf Positions tab's opponent panel: the mover's belief about the
-// opponent's rack at one known position under the rack inference model that
+// The opponent panel of the value network's Positions tab: the mover's belief
+// about the opponent's rack at one known position under the rack inference model that
 // played the generation the tab shows (/api/value_net/belief): a
 // deep_bot tag's release of that number, a value_net tag's pinned
 // model at every generation. The first request under a model charts every

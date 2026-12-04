@@ -60,7 +60,7 @@ void scribblez_set_worker_count(int n);
 //      "opp_leave_tiles" (7,), "opp_leave_length", "opp_leave_valid",
 //      "opp_leave_cause" (1,) each, "leave_pool" (27,), "bag_size" (1,)
 //   2  public rack inference: task 1's tensors, the input in its public view
-//   3  DeepBot leaf evaluation: training/value_net_task.h's input; targets
+//   3  DeepBot value network: training/value_net_task.h's input; targets
 //      "wld" (3,), "score_diff" (1,). Loads HastyBot's leave values.
 // The shape lists are in row order and owned by the library. Each query
 // returns NULL or -1 for an unknown task code.
@@ -71,12 +71,12 @@ int scribblez_task_row_floats(ScribblezSession* s, int task);
 // Training rows of `task` for specific positions: row j is (game_idx[j],
 // turn_idx[j]), encoded exactly as the DataLoader would, minus the symmetry
 // transpose. `out` takes n rows of scribblez_task_row_floats(s, task). Returns 0
-// on success, -1 on an I/O or header error, an unknown task, or, for leave
+// on success, -1 on an I/O or header error, an unknown task, or, for rack
 // inference, a missing or mismatched .forgone sidecar or a turn past the
 // game's eligible region (the reason goes to stderr).
 //
 // For consumers that pair rows with per-position data (such as a held-out
-// set's cached results) and so must address positions directly. `hide_private` hides a leave
+// set's cached results) and so must address positions directly. `hide_private` hides a rack
 // inference row's observer's private history (LeaveHistory::hide_private); other tasks ignore it.
 // `opp_leave` picks the opponent's leave a value network row reads (RowAugment::opp_leave): -1 the
 // true one, -2 the .belief sidecar's belief (belief mode), i >= 0 its i-th stored draw. A value

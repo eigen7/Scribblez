@@ -1,6 +1,6 @@
 #pragma once
 
-// The DeepBot leaf evaluation training task: a post-move row from the mover's
+// The DeepBot value network's training task: a post-move row from the mover's
 // side, ValueNetInputEncoder's input, labelled with the game's outcome, each
 // empty square's fate over the rest of the game, which the task declares
 // kRecordsSquareFates to receive (encoding/square_fates.h), and how the game

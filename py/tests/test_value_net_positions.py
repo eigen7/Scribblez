@@ -1,7 +1,7 @@
-"""A leaf export's analysis of the known positions (value_net/positions.py)
+"""A value network export's analysis of the known positions (value_net/positions.py)
 and the Positions tab's data API over it (dashboard/value_net_api.py):
 the matches' pick is the best of the top candidates, the moves are ranked by
-the leaf, and the tab lists the best and every
+the value network, and the tab lists the best and every
 named move of a generation's analysis beside that generation's match."""
 
 import json
@@ -23,7 +23,7 @@ def _v(move: str, value: float, rank: int) -> dict:
 
 
 def test_the_pick_is_the_best_of_the_top_candidates():
-    # The leaf likes the 4th-ranked move best, but the matches choose among 3.
+    # The value network likes the 4th-ranked move best, but the matches choose among 3.
     record = {
         "pick": "X",
         "values": [_v("a", 0.2, 1), _v("b", 0.5, 2), _v("c", 0.3, 3), _v("d", 0.9, 4)],
@@ -41,7 +41,7 @@ def test_with_a_single_legal_move_the_pick_is_the_records():
     assert lp.match_pick({"pick": "only"}, 10) == "only"
 
 
-def test_an_entry_ranks_the_moves_by_the_leaf_and_reads_the_pick():
+def test_an_entry_ranks_the_moves_by_the_value_network_and_reads_the_pick():
     tori = next(p for p in known_positions.load() if p.id == "TORI")
     record = {
         "pick": "ignored",
@@ -155,7 +155,7 @@ def _tori() -> known_positions.Position:
 
 
 def _with_rollouts(tmp_path, monkeypatch, values: dict, gcg_hash: str | None = None):
-    """A repo hasty rollouts file for TORI, and the leaf tag's frozen params."""
+    """A repo hasty rollouts file for TORI, and the value_net tag's frozen params."""
     run = hasty_rollouts.run_settings("li", 292, 1024, 600)
     doc = {
         "tag": "t1",
@@ -228,7 +228,7 @@ def test_a_deep_bot_analysis_lists_its_searchs_values_in_place_of_the_rollouts(
     p = api.position_payload((paths.tag, paths.task, str(tmp_path)), 20, index)
     assert p["rollouts"] is None
     assert p["search"] == {**settings, "num_values": 2}
-    # The search's best, G11 TORI, is listed beside the leaf's.
+    # The search's best, G11 TORI, is listed beside the value network's.
     rows = {v["move"]: (v["search"], v["search_rank"]) for v in p["values"]}
     assert rows == {"15D .ROTIC": (0.35, 2), "G11 TORI": (0.55, 1)}
 

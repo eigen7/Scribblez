@@ -1,7 +1,7 @@
 // sim/hasty_rollout_task's CPU reference and sim/rollout_values's CPU
 // backend: the deal (known opponent leaves, refills, an exchange's returned
-// tiles), the pairing of a group's starts, the leaves recorded for the leaf
-// eval model, and the outcomes.
+// tiles), the pairing of a group's starts, the leaves recorded for the value
+// network, and the outcomes.
 
 #include "agent/hasty_bot.h"
 #include "game/board.h"

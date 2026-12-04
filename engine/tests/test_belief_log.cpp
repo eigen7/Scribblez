@@ -1,4 +1,4 @@
-// The .belief sidecar (data/belief_log.h): one entry per turn of the leave
+// The .belief sidecar (data/belief_log.h): one entry per turn of the rack
 // inference rows' region, each the query's cause and length, the model's
 // parameters and the belief's summaries within the stored precision; the
 // held-out draws are DeepBot's (belief/leave_draws.h); and a sidecar that does

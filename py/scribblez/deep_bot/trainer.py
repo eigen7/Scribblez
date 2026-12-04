@@ -15,7 +15,7 @@ self-play has completed it:
    prefilter summary, and last the generation's record;
 4. it evicts the generations older than the longer window.
 
-Record keys carry their model's name (`leave_`, `leaf_`), and release 0's
+Record keys carry their model's name (`rack_`, `value_`), and release 0's
 scores the further prefix `r0_`. The two training losses are `loss_<model>`,
 the names the dashboard's Loss tab stacks. The rolling checkpoint is what a
 later tag of this workload seeds from (deep_bot/unit_set.py).

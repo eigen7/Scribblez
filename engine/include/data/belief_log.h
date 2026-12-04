@@ -1,8 +1,8 @@
 #pragma once
 
-// The .belief sidecar: at every turn of the companion .slog that a leave
+// The .belief sidecar: at every turn of the companion .slog that a rack
 // inference row is made from, the mover's belief about the opponent's kept
-// leave under one rack inference model, with the summaries of it the leaf
+// leave under one rack inference model, with the summaries of it the value
 // network reads in belief mode (docs/plans/deep_bot_belief_value_net.md). A
 // summary takes a pass over every leave of the belief's length
 // (LeaveSampler::moments), about 21 ms at length 6, too slow to redo per row
@@ -18,7 +18,7 @@
 //
 // Game g has one entry per turn of the rack inference rows' region,
 // [eligible_begin, eligible_end) of its metadata, in turn order. A turn that
-// begins with an empty bag has none, though the leaf's rows go on past it
+// begins with an empty bag has none, though the value network's rows go on past it
 // (BlockDecoder::row_turns): the opponent holds every unseen tile, so the
 // belief is certain and a belief-mode row reads that rack as known mode does.
 //

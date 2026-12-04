@@ -240,7 +240,7 @@ RACK_INFERENCE_QUALITY = [
         ["eval_invalid_no_opponent_move", "eval_invalid_empty_leave", "eval_invalid_pass"],
     ),
 ]
-# The leaf eval read (value_net/evaluation.py): on the held-out games'
+# The value network's read (value_net/evaluation.py): on the held-out games'
 # rows, the model's log loss of the mover's expected score beside the win
 # tables' (the one fitted from the window, and Macondo's), overall, by pool
 # size and by whether both refills empty the bag, the model's own WLD and

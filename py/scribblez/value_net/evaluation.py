@@ -1,4 +1,4 @@
-"""The value network model's held-out read, beside the win table's on the same rows.
+"""The value network's held-out read, beside the win table's on the same rows.
 
 The win table is what SubtreeBot's sims valued a leaf with (docs/plans/
 subtree_bot.md, "The leaf: a win table"), so it is the baseline the model has

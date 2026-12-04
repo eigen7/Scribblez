@@ -2,26 +2,26 @@
 
 **Measured 2026-12-02** for phase 0 of [plans/deep_bot.md](plans/deep_bot.md#phases):
 the legal-move counts that price a greedy turn, the spread of the cutoff value
-from one deal to the next, and the leaf's throughput. They set the first
-values of `k`, `R`, `K` and `p`.
+from one deal to the next, and the value network's throughput. They set the
+first values of `k`, `R`, `K` and `p`.
 
 ## Setup
 
 - **Positions:** value_net `v1`'s 2,000 held-out games, HastyBot
   self-play (`holdout/seed1-games2000`). Only turns with tiles in the bag are
-  measured: the turns DeepBot plays with its leaf.
-- **Models:** the `v1` leaf at generation 362 (the width-64 transformer, format
-  version 3), and the rack inference model `v1` at generation 292, as `v1`
-  pins it.
+  measured: the turns DeepBot plays with its value network.
+- **Models:** the `v1` value network at generation 362 (the width-64
+  transformer, format version 3), and the rack inference model `v1` at
+  generation 292, as `v1` pins it.
 - **Tool:** `engine/apps/search_budget_tool.cpp`, summarized by
   `py/scripts/deep_bot/search_budget_report.py`:
 
   ```
   search_budget_tool --measure moves --slog-dir $H --out moves.jsonl
-  search_budget_tool --measure spread --slog-dir $H --value-model $LEAF \
-    --rack-inference $LEAVE --out spread.jsonl
+  search_budget_tool --measure spread --slog-dir $H --value-model $VALUE \
+    --rack-inference $RACK --out spread.jsonl
   search_budget_tool --measure throughput --slog-dir $H --games 50 \
-    --batch-sizes 128 256 512 1024 2048 4096 8192 --value-model $LEAF \
+    --batch-sizes 128 256 512 1024 2048 4096 8192 --value-model $VALUE \
     --out throughput.jsonl
   python -m scripts.deep_bot.search_budget_report --moves moves.jsonl \
     --spread spread.jsonl --throughput throughput.jsonl
@@ -53,11 +53,11 @@ moves was valued over 32 deals at `k` = 0, 2 and 4 plies:
   belief, and shuffles the rest of the unseen tiles by its own seed. Deal *i*
   is the same for every candidate and every `k`, so the values are paired.
 - **The plies are HastyBot's,** on both sides. The plan's plies are greedy
-  turns under the belief-mode leaf, which phase 3 builds; the spread under
-  them may differ.
-- **The cutoff** is the leaf in known mode, or the exact result where the game
-  ended first. A bag emptied within the plies is played out by HastyBot, where
-  the plan would solve it; both give each deal a 0 or a 1.
+  turns under the belief-mode value network, which phase 3 builds; the spread
+  under them may differ.
+- **The cutoff** is the value network in known mode, or the exact result where
+  the game ended first. A bag emptied within the plies is played out by
+  HastyBot, where the plan would solve it; both give each deal a 0 or a 1.
 - **`k` = 0** is the leaf right after the candidate, as DeepBot values
   candidates today: only the opponent's leave varies.
 
@@ -95,16 +95,16 @@ best and second-best means is under one standard error of their difference in
 standard error would take about 220 deals per candidate at `k` = 2. So:
 - **The move a labeled turn plays** is, among near-ties, mostly chosen by the
   deals' noise. Those near-ties cost little.
-- **Its rows' targets** are unbiased apart from the leaf's own error, so the
-  noise averages out over rows. A row at six deals still carries about 1/60
-  of a game result's variance. But one row's noise (SD 0.06) is larger than
-  the spread among the top 10's values at a turn (median SD 0.018 at
-  `k` = 0), so the ranking the siblings teach comes from many turns, not from
-  one.
+- **Its rows' targets** are unbiased apart from the value network's own
+  error, so the noise averages out over rows. A row at six deals still carries
+  about 1/60 of a game result's variance. But one row's noise (SD 0.06) is
+  larger than the spread among the top 10's values at a turn (median SD 0.018
+  at `k` = 0), so the ranking the siblings teach comes from many turns, not
+  from one.
 - **Racing** drops only candidates clearly behind. With near-ties common, many
   candidates stay in the race, and `R` per candidate stays high for them.
 
-## Leaf throughput
+## Value network throughput
 
 Evaluations a second through DeepBot's route: host leaves (a board, both
 leaves, the scores) encoded on the device, then the network under TensorRT
@@ -129,8 +129,9 @@ about 30% throughout; two runs agreed to within 10%:
   small calls win was not profiled; activations that stay in the GPU's L2
   cache are the likely reason, since this model is bound by memory traffic
   ([value_net_results.md](value_net_results.md#throughput-why-the-model-is-this-small)).
-- **DeepBot calls the leaf with up to 4,096 rows** (`DeepBot::Params::value_rows`),
-  which this measurement puts at about half the rate of 256.
+- **DeepBot calls the value network with up to 4,096 rows**
+  (`DeepBot::Params::value_rows`), which this measurement puts at about half
+  the rate of 256.
 - **Building the host leaves** (`make_rollout_start` for each move) runs at
   about 130K a second on one thread, so a few threads keep the network fed.
 
@@ -153,5 +154,5 @@ quarter of a second of the GPU.
   `value_rows` default could move now; a match's games a second would show
   what it buys end to end.
 - **`k` = 2 is the starting point.** `k` = 4 doubles the plies' cost and
-  nearly doubles the variance; what it buys is less of the leaf's bias, which
-  this measurement cannot see.
+  nearly doubles the variance; what it buys is less of the value network's
+  bias, which this measurement cannot see.

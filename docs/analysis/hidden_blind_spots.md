@@ -10,7 +10,7 @@ hand, as guideposts: what the winning move is doing, and how much of the
 sim's verdict to believe.
 
 The positions come from the `hidden_blind_spots` tag `v1`: 1,005 kept
-positions out of 68,000 screened, all confirmed at 5,000 rollouts under leaf
+positions out of 68,000 screened, all confirmed at 5,000 rollouts under value
 network `leaf-conv-join-32-4b` generation 730 and rack inference model
 `tilted2` generation 1188. The tag lives on the mount, not in the repo
 (`/workspace/mount/tags/hidden_blind_spots/v1/data/gcg/<id>.gcg`), so every

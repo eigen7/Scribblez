@@ -39,10 +39,11 @@ po::options_description deepbot_options(DeepBot::Params& p) {
     ("rack-inference", po::value<std::string>(&p.rack_inference),
      "the rack inference model (ONNX) the opponent's leaves are drawn from")  //
     ("candidates", po::value<int>(&p.candidates)->default_value(p.candidates),
-     "HastyBot's best moves by static equity that the leaf values; 0 for every legal move")  //
+     "HastyBot's best moves by static equity that the value network values; 0 for every "
+     "legal move")  //
     ("belief-mode", po::bool_switch(&p.belief_mode),
-     "value each candidate once, the leaf reading the rack inference model's belief about "
-     "the opponent's leave, rather than over --opp-leaves drawn leaves")  //
+     "value each candidate once, the value network reading the rack inference model's belief "
+     "about the opponent's leave, rather than over --opp-leaves drawn leaves")  //
     ("opp-leaves", po::value<int>(&p.opp_leaves)->default_value(p.opp_leaves),
      "the opponent's leaves each candidate is valued over, outside belief mode")  //
     ("explore-moves", po::value<int>(&p.explore_moves)->default_value(p.explore_moves),

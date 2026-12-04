@@ -1,5 +1,5 @@
 """The rack_inference train role (docs/plans/subtree_bot_v0.md, "Workload 1:
-rack_inference"): position_eval's consume-and-train loop for the leave
+rack_inference"): position_eval's consume-and-train loop for the rack
 inference model, with the win table as its side product.
 
 Per generation it waits for self-play to complete the cursor generation,

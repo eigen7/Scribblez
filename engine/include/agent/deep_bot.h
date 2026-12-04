@@ -2,21 +2,21 @@
 
 // DeepBot (--type=deepbot): the value network (py/scribblez/value_net)
 // as a player (docs/plans/deep_bot.md); the harness that measures how good an
-// evaluator the leaf is, and the self-play player whose games it trains on.
+// evaluator the value network is, and the self-play player whose games it trains on.
 // Each turn it values each of HastyBot's top `candidates` moves by static equity, or every
 // legal move, at the position right after it, from its own side with the
 // opponent to move (encoding/value_net_input_encoder.h), which is the row the
-// leaf trained on at every post-move turn of its games. The opponent's leave,
-// which the game hides, enters the row in one of the leaf's two modes:
+// value network trained on at every post-move turn of its games. The opponent's leave,
+// which the game hides, enters the row in one of the value network's two modes:
 //   - known mode: `opp_leaves` values drawn from the rack inference model's
 //     belief at stratified quantiles (every draw empty where the leave is
 //     known to be empty, and a random rack of the unseen tiles after a pass,
-//     which kept the whole rack), and a candidate's value is its leaf win
-//     value's mean over them; draws that land on the same leave are valued
+//     which kept the whole rack), and a candidate's value is the mean of the
+//     value network's win value over them; draws that land on the same leave are valued
 //     once, weighted by their count, except under a noisy leaf (the
 //     monte-carlo leaf), where each draw gets a playout of its own;
 //   - belief mode: the belief itself, summarized as the .belief sidecar
-//     summarizes it for the leaf's training rows (belief::summarize), so a
+//     summarizes it for the value network's training rows (belief::summarize), so a
 //     candidate is one evaluation. With every legal move as a candidate, this
 //     is the greedy player of docs/plans/deep_bot.md's self-play.
 // It plays the best value, the earlier candidate (the better static equity)
@@ -38,7 +38,7 @@
 // turn's highest-scoring move (blank_rule_kept). A record whose best ranks
 // beyond `prefilter_keep_k` marks its game to keep in the prefilter_misses
 // .slog (binlog::BinaryLogWriter). A candidate that empties
-// the bag is valued like any other, since the leaf trains on every turn the
+// the bag is valued like any other, since the value network trains on every turn the
 // game did not end at. Hidden leaves only, before the endgame:
 // EndgameAgent<DeepBot> solves the turns with the bag empty.
 
@@ -90,13 +90,13 @@ class DeepBot : public Agent {
     std::string name;
     // The value network (a value_net ONNX export), "synthetic" for
     // the CPU reference's logistic leaf (tests), or kMonteCarloLeaf for the
-    // leaf's target computed by playouts, one per opponent leave drawn. Read
-    // by the factory.
+    // value network's target computed by playouts, one per opponent leave
+    // drawn. Read by the factory.
     std::string value_model{};
     std::string value_precision = "fp16";
     // Rows per value network call, as games' leaves are gathered: calls of a
     // few hundred rows are the fastest per row
-    // (docs/deep_bot_phase0_results.md#leaf-throughput).
+    // (docs/deep_bot_phase0_results.md#value-network-throughput).
     int value_rows = 256;
     // The rack inference model (ONNX) the opponent's leaves are drawn from.
     // Read by the factory, which requires it.
@@ -150,15 +150,15 @@ class DeepBot : public Agent {
                              boost::program_options::options_description& extra,
                              const char* type_label);
 
-  // Each candidate's value: its leaf win value's mean over the opponent's
-  // leaves `opp`, weighted, from the side of the player who moves `moves`.
-  // The leaf is asked a few candidates at a time (kLeavesPerCall), so memory
+  // Each candidate's value: the mean of the value network's win value over the
+  // opponent's leaves `opp`, weighted, from the side of the player who moves
+  // `moves`. The value network is asked a few candidates at a time (kLeavesPerCall), so memory
   // stays bounded however many candidates and leaves there are. Public for the
   // tests.
   std::vector<double> values(const MoveRequest& req, const std::vector<Move>& moves,
                              const std::vector<WeightedLeave>& opp) const;
 
-  // The most leaves one call of the leaf is asked about, but never fewer
+  // The most leaves one call of the value network is asked about, but never fewer
   // than one candidate's: each is a post-move board (~6 KB), and an analysis
   // over every legal move (THAN's ~20,000) at a hundred leaves would
   // otherwise hold tens of GB.
@@ -205,7 +205,7 @@ PrefilterTurn prefilter_turn(const std::vector<CandidateValue>& values);
 
 // The points below the turn's highest-scoring move at which a test turn
 // leaves a play of a blank unvalued: it gives up those points and the
-// blank's leave value together, so it is not the leaf's best.
+// blank's leave value together, so it is not the value network's best.
 inline constexpr int kBlankRuleMargin = 40;
 
 // The indices of `moves` a test turn values: all but the plays that place a

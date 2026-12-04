@@ -221,7 +221,7 @@ std::vector<WeightedLeave> DeepBot::opp_leaves(const belief::LeaveQuery& q) cons
 }
 
 std::vector<Rack> DeepBot::opp_draws(const belief::LeaveQuery& q) const {
-  // Before the opponent's first move the leave is empty, as the leaf's
+  // Before the opponent's first move the leave is empty, as the value network's
   // training rows have it. It is still drawn opp_leaves times: a noisy leaf
   // plays each draw out apart.
   if (ply_ == 0) return std::vector<Rack>(size_t(params_.opp_leaves));

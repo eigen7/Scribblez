@@ -1759,7 +1759,7 @@ Corpus::Corpus(const Dictionary& dict, int games, uint64_t first_seed, bool with
 
 }  // namespace forgone_sidecar_test
 
-// Each game's entries are its replay's forgone plays, one per turn a leave
+// Each game's entries are its replay's forgone plays, one per turn a rack
 // inference row can read.
 TEST(ForgoneSidecar, HoldsEachGamesForgonePlays) {
   using namespace forgone_sidecar_test;

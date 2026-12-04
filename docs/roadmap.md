@@ -18,28 +18,29 @@ summarizes them and places them among what exists. Earlier directions are in
 
 DeepBot values a move by the value network's estimate of the position right
 after it. The network is a convolutional or transformer trunk over the board
-and both players' tiles (the [value network](#the-leaf-network)). The opponent's
-rack is unknown, so DeepBot reasons over the rack inference model's belief
-about it (the [rack inference model](#the-rack-inference-model)).
+and both players' tiles (the [value network](#the-value-network)). The
+opponent's rack is unknown, so DeepBot reasons over the rack inference model's
+belief about it (the [rack inference model](#the-rack-inference-model)).
 
 The plan takes it in four steps:
 
-- **The belief-input leaf.** The value network takes the opponent's leave either
+- **The belief-input value network.** It takes the opponent's leave either
   as a concrete leave or as the rack inference model's belief, and half its
   training rows hide the concrete leave, so one network serves both uses. A
   turn then costs one leaf evaluation per candidate instead of one per
   candidate and drawn leave.
 - **Cheap self-play with searched labels.** At most turns self-play plays the
-  leaf's best move outright. A random fraction of turns is searched instead:
-  each candidate is played a few plies on, over opponent racks drawn from the
-  belief, and valued by the leaf where the search stops. The search's best is
-  played, and every candidate it valued becomes a training row.
+  value network's best move outright. A random fraction of turns is searched
+  instead: each candidate is played a few plies on, over opponent racks drawn
+  from the belief, and valued by the value network where the search stops.
+  The search's best is played, and every candidate it valued becomes a
+  training row.
 - **Continuous training.** Generators play the newest release while the
   trainer's window spans many releases.
 - **The prefilter as research.** Which moves a turn values is chosen by cheap,
-  non-neural decision stumps whose union should almost always hold the leaf's
-  best. Static equity's top moves are the first; the self-play records the
-  data that measures them.
+  non-neural decision stumps whose union should almost always hold the value
+  network's best. Static equity's top moves are the first; the self-play
+  records the data that measures them.
 
 Today's DeepBot (`--type=deepbot`) is the first form: it values static
 equity's top candidates, each over leaves drawn from the belief, with no
@@ -51,9 +52,9 @@ The phases are [plans/deep_bot.md](plans/deep_bot.md#phases)'s.
 
 | Phase | Status |
 |------|--------|
-| 0. Measurements: the cutoff value's spread, legal-move counts, leaf throughput at small batches | Not started; the spread waits for phase 4's search |
+| 0. Measurements: the cutoff value's spread, legal-move counts, value network throughput at small batches | Not started; the spread waits for phase 4's search |
 | 1. Small changes: THAN out of the known positions; the opponent's rack panel; the retired workloads removed | Done (2026-11-25) |
-| 2. The belief-input leaf: input format version 3 (join planes removed), the belief sidecar, the trainer's two modes ([deep_bot_belief_value_net.md](plans/deep_bot_belief_value_net.md)) | Next |
+| 2. The belief-input value network: input format version 3 (join planes removed), the belief sidecar, the trainer's two modes ([deep_bot_belief_value_net.md](plans/deep_bot_belief_value_net.md)) | Next |
 | 3. The greedy player: DeepBot in belief mode, one evaluation per candidate | Not started |
 | 4. The labeled-turn search in the engine | Not started |
 | 5. The continuous workload, `deep_bot` | Not started |
@@ -79,10 +80,10 @@ tags and results remain valid for that variant.
   trains both models on those games, publishing them as the next release.
   Its rows' targets are still game results; phase 4's searched values come
   next.
-- **The Positions tab** of both leaf workloads: the known positions
-  ([positions/NWL23/known-positions](../positions/NWL23/known-positions/README.md))
-  under each analyzed generation, the leaf's value of every move, and the
-  mover's belief about the opponent's rack.
+- **The Positions tab** of both value network workloads: the known
+  positions ([positions/NWL23/known-positions](../positions/NWL23/known-positions/README.md))
+  under each analyzed generation, the value network's value of every move,
+  and the mover's belief about the opponent's rack.
 - **The position evaluation model** and its workload (`position_eval`), with
   its placement heads and Monte Carlo ground truth. DeepBot does not use it;
   its architecture findings carry over to the value network.
@@ -116,7 +117,7 @@ tags and results remain valid for that variant.
   value).
 - **Trained on**: the true leaves replay recovers from self-play, with the
   forgone plays (what the opponent could have played and did not) as input.
-- **Role**: DeepBot draws the opponent's leaves from it; from phase 2 the leaf
+- **Role**: DeepBot draws the opponent's leaves from it; from phase 2 the value
   network also reads it directly.
 
 ## Rack inference

@@ -69,7 +69,7 @@ struct RolloutResult {
 };
 
 // A rollout's end state, left in device memory for the leaf encoder kernel,
-// which builds the value network model's input rows from it there; nothing comes
+// which builds the value network's input rows from it there; nothing comes
 // back to the host. Player 0 is us, 1 the opponent.
 struct LeafState {
   uint8_t squares[kSquares];

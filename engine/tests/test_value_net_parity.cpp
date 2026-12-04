@@ -1,4 +1,4 @@
-// The DeepBot value network model served through TensorRT (nn::ValueNetSpec),
+// The DeepBot value network served through TensorRT (nn::ValueNetSpec),
 // checked against the PyTorch reference on the same rows, and its leave
 // values gate.
 //

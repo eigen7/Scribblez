@@ -29,8 +29,8 @@ struct RolloutBackend {
   // Throws util::CleanException for an inconsistent combination.
   void validate() const;
   // The process-wide backend for these settings, shared by every caller that
-  // asks while one holds it (SharedRegistry): the GPU one carries a leaf
-  // engine and the lexicon tables on the device. Game threads may call it
+  // asks while one holds it (SharedRegistry): the GPU one carries a value
+  // network engine and the lexicon tables on the device. Game threads may call it
   // concurrently: its run() calls are serialized, and its predictions of
   // concurrent callers are gathered into one network call. `dict` is not part
   // of the key, so every caller must pass the same (process-lifetime)

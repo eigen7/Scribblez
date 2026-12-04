@@ -29,14 +29,14 @@
 // i-th from the mover's belief (belief/leave_draws.h) and shuffles the rest of
 // the unseen tiles by its own seed; it is the same for every candidate and
 // every ply count, so the values are paired. HastyBot then plays the plies on
-// both sides, and the leaf values the cutoff in known mode, or the exact
-// result stands where the game ended first (a bag emptied within the plies
-// plays out). Ply count 0 is the leaf right after the candidate, as DeepBot
-// values candidates today. HastyBot stands in for the plan's greedy plies
-// under the belief-mode leaf, which phase 3 builds. A line per turn: its
-// "file", "game", "turn" and "bag", and per candidate its "move",
-// "equity_rank", and per ply count the deals' "values" and how many "ended"
-// before the cutoff.
+// both sides, and the value network values the cutoff in known mode, or the
+// exact result stands where the game ended first (a bag emptied within the
+// plies plays out). Ply count 0 is the leaf right after the candidate, as
+// DeepBot values candidates today. HastyBot stands in for the plan's greedy
+// plies under the value network in belief mode, which phase 3 builds. A line
+// per turn: its "file", "game", "turn" and "bag", and per candidate its
+// "move", "equity_rank", and per ply count the deals' "values" and how many
+// "ended" before the cutoff.
 //
 // --measure search: at one turn per game, drawn as for spread, the greedy
 // turn's single belief-mode evaluation of every legal move, then the labeled
@@ -48,7 +48,7 @@
 // among the greedy values, and per candidate its "move", "greedy" value and
 // each deal's win value ("deals").
 //
-// --measure throughput: the leaf's evaluations a second through DeepBot's
+// --measure throughput: the value network's evaluations a second through DeepBot's
 // route (sim/rollout_values.h's predict_wld: host leaves, encoded on the
 // device) at each of --batch-sizes, over the post-move leaves of every legal
 // move at one turn per game, the opponent's leave empty (its content does not
@@ -525,8 +525,8 @@ void measure_search(const std::vector<SampledTurn>& turns, const Options& opt,
                     const Dictionary& dict, std::ostream& out) {
   const belief::AgentRackModel model =
     belief::agent_rack_model(opt.rack_inference, HastyEquity::instance().leave_values());
-  // Calls of a few hundred rows are the leaf's fastest per row
-  // (docs/deep_bot_phase0_results.md#leaf-throughput).
+  // Calls of a few hundred rows are the value network's fastest per row
+  // (docs/deep_bot_phase0_results.md#value-network-throughput).
   RolloutBackend backend{
     .value_model = opt.value_model, .value_precision = opt.value_precision, .value_rows = 256};
   backend.validate();
@@ -565,7 +565,7 @@ std::vector<CpuLeaf> legal_move_leaves(const std::vector<SampledTurn>& turns,
   return out;
 }
 
-// The leaf's evaluations a second at `batch` rows a call, over `leaves` in
+// The value network's evaluations a second at `batch` rows a call, over `leaves` in
 // turn, for about `seconds`.
 json::object batch_throughput(const std::vector<const CpuLeaf*>& leaves, int batch,
                               const Options& opt, const Dictionary& dict) {

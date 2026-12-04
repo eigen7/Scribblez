@@ -1,4 +1,4 @@
-"""A leaf export's view of the known positions (deep_bot/known_positions.py),
+"""A value network export's view of the known positions (deep_bot/known_positions.py),
 what value_net's Positions tab shows: DeepBot's value of every legal
 move at each position (engine agent/deep_bot.h, its opponent leaves drawn from
 the matches' rack inference model), the move's points, its rank under that
@@ -53,8 +53,8 @@ def player_spec(
     model: Path | str, leave: Path, opp_leaves: int, candidates: int = ALL_MOVES
 ) -> str:
     """DeepBot valuing static equity's best `candidates` moves (by default
-    every legal move) with leaf `model`, an export or DeepBot's monte-carlo
-    leaf."""
+    every legal move) with leaf model `model`: a value network export or
+    DeepBot's monte-carlo leaf."""
     return (
         f"--type=deepbot --value-model={model} --rack-inference={leave} "
         f"--candidates={candidates} --opp-leaves={opp_leaves} --seed={ANALYSIS_SEED}"
@@ -74,7 +74,7 @@ def match_pick(record: dict, candidates: int) -> str:
 
 def entry(p: Position, record: dict, candidates: int) -> dict:
     """The analysis of one position: every valued move, best first, with its
-    leaf rank, and the matches' pick with how it reads against the answer."""
+    value network rank, and the matches' pick with how it reads against the answer."""
     ranked = sorted(record.get("values", []), key=lambda v: (-v["value"], v["equity_rank"]))
     pick = match_pick(record, candidates)
     return {

@@ -99,7 +99,7 @@ struct RolloutRacks {
 };
 RolloutRacks rollout_racks(const RolloutBatch& batch, const rollout_abi::RolloutTask& task);
 
-// A rollout's end state as the value network model reads it (rollout_abi's
+// A rollout's end state as the value network reads it (rollout_abi's
 // LeafState on the host): the board, each player's rack after its last move
 // before its draw, and the scores. Player 0 is us. Where `opp_belief` is set
 // the row is in belief mode (encoding/value_net_input_encoder.h): my belief

@@ -1,5 +1,5 @@
-"""The leaf Positions tab's opponent panel (value_net/opp_beliefs.py,
-dashboard/value_net_api.py's belief route): every known position
+"""The opponent panel of the value network's Positions tab
+(value_net/opp_beliefs.py, dashboard/value_net_api.py's belief route): every known position
 charted under a rack inference model on the first request for it, kept in
 the tag's dashboard.db under the model's label, and a position the manifest
 gains or whose GCG changes charted on the next; a deep_bot tag's generation
@@ -135,7 +135,7 @@ def test_a_position_lacking_or_edited_is_charted_again(tmp_path, charted, leave,
 
 
 class BeliefRouteTest(tornado.testing.AsyncHTTPTestCase):
-    """A deep_bot tag's generation N is charted under release N's leave
+    """A deep_bot tag's generation N is charted under release N's rack
     inference model."""
 
     def get_app(self):

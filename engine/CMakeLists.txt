@@ -351,7 +351,7 @@ target_link_libraries(belief_sidecar_tool PRIVATE
   Threads::Threads)
 
 # Measurements for DeepBot's labeled-turn search (docs/plans/deep_bot.md): phase 0's
-# legal-move counts, cutoff value spread across deals and leaf throughput, and the
+# legal-move counts, cutoff value spread across deals and value network throughput, and the
 # search itself at recorded turns.
 add_executable(search_budget_tool apps/search_budget_tool.cpp)
 target_link_libraries(search_budget_tool PRIVATE
@@ -535,7 +535,7 @@ if(SCRIBBLEZ_BUILD_TESTS)
   add_parity_binary(test_nn_inference_parity)
   # The rack inference model, and its leave values and format version gates.
   add_parity_binary(test_rack_inference_parity)
-  # The DeepBot value network model, and its leave values gate.
+  # The DeepBot value network, and its leave values gate.
   add_parity_binary(test_value_net_parity)
 
   # The suite's one TensorRT test: that this machine can build and run a

@@ -91,7 +91,7 @@ recorded beside the format version but never checked as a format.
 | Win table | `kWinTableFormatVersion` in a `#`-prefixed header ahead of the CSV grid. It covers the grid's shape and the feature definition, so a change to `win_table_feature` bumps it | header lines: `tag` and `generation` (or the CLI's corpus), `policy`, `games`, `positions` |
 | Rack inference ONNX | metadata `rack_inference_format_version`, covering the encoder's inputs and the 29-float output layout. `RackInferenceSpec::kVersions` gates it and rejects a missing entry. Also stamped: `leave_values`, the content hash of the KLV whose values it was trained against, checked at load; `rack_inference_public`, stamped by public-task exports (absent reads as 0) and refused at load when 1 | metadata `tag`, `generation`, `policy` (the `hasty_spec` string), `head` |
 | Rack inference checkpoint | `rack_inference_format_version` and the `leave_values` hash in the checkpoint config. Resuming with a different value is refused, as the evidence trainer refuses a mismatched `move_encoding_version` | `GenerationalState` |
-| Leaf eval ONNX | metadata `value_net_format_version`, covering `ValueNetInputEncoder`'s row (which the GPU encoder kernel matches) and the win/draw/loss output. `ValueNetSpec` gates it. Also stamped: `leave_values`, checked at load | metadata `tag`, `generation` |
+| Value network ONNX | metadata `value_net_format_version`, covering `ValueNetInputEncoder`'s row (which the GPU encoder kernel matches) and the win/draw/loss output. `ValueNetSpec` gates it. Also stamped: `leave_values`, checked at load | metadata `tag`, `generation` |
 | Pool sidecar | `kPoolFormatVersion` in its header, after the magic | header: the value network's and the rack inference model's identities (ONNX hash, tag, generation, format version), or uniform beliefs; `rollouts` |
 | Policy-set ONNX and checkpoints | the existing `input_encoding_version` and `move_encoding_version`, plus `policy_set_format_version` (`kPolicySetFormatVersion`) for the opponent-rack and equity inputs and each form's set-conditioning stage and outputs | `tag`, `generation`, `form` |
 
@@ -106,7 +106,7 @@ The policy-set model's label rollouts stop at a
 [versioned win table](subtree_bot.md#sims).
 
 **It is a side product of the `rack_inference` workload.** That workload
-already plays the games the table is fitted from, under the policy the leave
+already plays the games the table is fitted from, under the policy the rack
 inference model learns. subtree_bot.md's generations pair them for that reason:
 "its games train the next rack inference model and fit the next win
 table". The trainer refits the table from its window every generation and
@@ -298,7 +298,7 @@ the replay.
   `Move::transpose()`. Its cross-check planes get a spatial transpose that
   also swaps the horizontal and vertical halves. As elsewhere, no encoder
   knows about the augmentation.
-- **`EncodeContext`** gains a pointer to the history, which only the leave
+- **`EncodeContext`** gains a pointer to the history, which only the rack
   inference task reads.
 
 #### The leave pool
@@ -605,7 +605,7 @@ A generator worker's cycle:
    games, `face_up_leaves=False`, without random openings.
 2. **Pick positions.** `positions_per_game` turns (default 2) of each game,
    uniform over the eligible region, seeded by the chunk's name.
-3. **Record forgone plays** with `forgone_play_tool`, which the leave
+3. **Record forgone plays** with `forgone_play_tool`, which the rack
    inference model's input needs.
 4. **Label each position** with `policy_set_pool_tool`, on the GPU, over the
    design's [candidate set](subtree_bot.md#labels): up to `rollouts` (default
@@ -641,7 +641,7 @@ into its `.pool`. Per position:
   the pending rounds of as many as fill it (`--launch-tasks`, 32,768
   rollouts by default), so the
   GPU stays busy while each pool's race narrows.
-- **The leaf** is `--value-model <ONNX path>`, a `value_net` export,
+- **The value network** is `--value-model <ONNX path>`, a `value_net` export,
   evaluated on the device from the rows the encoder kernel writes. A rollout
   that ends the game takes its exact outcome. Values are win probabilities
   (`p_win + p_draw/2`) from the chooser's side.
@@ -908,21 +908,21 @@ The GPU races at the same checkpoints, so it should run about the same 27%:
 some 18,700 rollouts for the average pool. The demo measured 88,000 to
 171,000 rollouts a second with the value network on the dev laptop's GPU,
 depending on blanks
-([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md#the-leaf-network-on-the-device)),
+([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md#the-value-network-on-the-device)),
 which is 0.1 to 0.2 seconds for the average pool: 5 to 9 times the CPU
 recipe's rate on the same machine, which ran one more mechanical ply and the
 win table. The CPU stays free for self-play and the rack inference model.
 Measured 2026-10-23 with `policy_set_pool_tool` on one `tilted2` chunk (50
 games, 100 pools, 838 candidates on average), the `leaf-conv-nojoin`
-generation 77 leaf in FP16 and `tilted2`'s generation 1188 rack model, on the
-idle dev laptop: 100 pools in 14.6 seconds, 6.9 pools a second, about 7 times
-the CPU recipe. Racing ran 20% of the full matrix (1.7M rollouts). The time is
-all on the GPU: the rollout kernel 7.9 seconds (216,000 rollouts a second) and
-the value network 6.3 seconds (270,000 a second); the CPU's preparation runs
-ahead on its own thread. Launches of 8,192 to 131,072 rollouts ran within 3%
-of each other, so the default of 32,768 is not a lever. An exact equity bound
-in the kernel then took the chunk to 12.9 seconds (7.7 pools a second); a
-smaller value network is the next lever
+generation 77 value network in FP16 and `tilted2`'s generation 1188 rack model,
+on the idle dev laptop: 100 pools in 14.6 seconds, 6.9 pools a second, about 7
+times the CPU recipe. Racing ran 20% of the full matrix (1.7M rollouts). The
+time is all on the GPU: the rollout kernel 7.9 seconds (216,000 rollouts a
+second) and the value network 6.3 seconds (270,000 a second); the CPU's
+preparation runs ahead on its own thread. Launches of 8,192 to 131,072 rollouts
+ran within 3% of each other, so the default of 32,768 is not a lever. An exact
+equity bound in the kernel then took the chunk to 12.9 seconds (7.7 pools a
+second); a smaller value network is the next lever
 ([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md#tuning-on-the-pool-workload)).
 The real rate on the fleet is shown on the Stats tab.
 
@@ -1057,9 +1057,9 @@ checked rollout for rollout by `gpu_rollout_demo`:
     table's and the horizon), and the survey tool's pool recipe deleted.
 11. **The workload.** The `value_net` trainer exports every
     generation to its tag's `models/`, as `rack_inference` does, so a
-    generation can be pinned. `policy_set` gains the leaf pin and loses
-    `horizon_plies` and the win table input, and its generator runs the pool
-    tool. Then a fresh tag.
+    generation can be pinned. `policy_set` gains the value network pin and
+    loses `horizon_plies` and the win table input, and its generator runs the
+    pool tool. Then a fresh tag.
 
 *Measure:* the generator's pools per hour against the CPU recipe's, and
 whether the forms' recall against the static-equity baseline moves with the

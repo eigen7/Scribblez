@@ -20,7 +20,7 @@ namespace {
 
 // What game threads share of one backend. GpuRolloutValues is not
 // thread-safe, so its calls are serialized; concurrent games' run() calls
-// queue. A leaf harness's turn values a few hundred leaves, too few to fill
+// queue. A DeepBot turn values a few hundred leaves, too few to fill
 // the GPU, so concurrent games' predictions are gathered into one call
 // (util::CallerLedBatcher), one gathering per kind.
 class SharedRolloutValues : public RolloutValues {

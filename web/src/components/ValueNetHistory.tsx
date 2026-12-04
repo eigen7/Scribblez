@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { getJSON } from '../lib/api';
 
-// The leaf's value of one move at one known position over every analyzed
+// The value network's value of one move at one known position over every analyzed
 // generation (/api/value_net/history), for the Positions tab's
 // selected move. The slider's generation is marked; a generation that did not
 // value the move breaks the line. Where the move has a hasty rollout value
-// (what a leaf trained on HastyBot's self-play should value it at), a dashed
-// line marks it: the level such a leaf's line should approach.
+// (what a value network trained on HastyBot's self-play should value it at), a
+// dashed line marks it: the level such a value network's line should approach.
 
 export interface HistoryPoint {
   generation: number;
@@ -134,7 +134,7 @@ export function HistoryChart({
         {shown ? `generation ${shown.generation} · ${pctText(shown.value)}` : ' '}
         {rollout != null && <span style={{ color: ROLLOUT_COLOR }}> · hasty rollouts {pctText(rollout)}</span>}
       </div>
-      <svg width={WIDTH} height={HEIGHT} role="img" aria-label="leaf eval over generations">
+      <svg width={WIDTH} height={HEIGHT} role="img" aria-label="value network's value over generations">
         <Axes s={s} />
         {rollout != null && <RolloutLine s={s} rollout={rollout} />}
         <path d={linePath(points, s)} fill="none" stroke="#3a86d4" strokeWidth={2} strokeLinejoin="round" />
@@ -180,7 +180,7 @@ export default function ValueNetHistory({
   const { points, error } = useHistory(task, tag, position, move, newest);
   return (
     <div className="dbp-panel dbp-history">
-      <div className="dbp-panel-title">Leaf eval of <span className="dbp-answer-move">{display}</span> by generation</div>
+      <div className="dbp-panel-title">Value network&apos;s value of <span className="dbp-answer-move">{display}</span> by generation</div>
       {error && <div className="dbp-error">{error}</div>}
       {!error && (points ? <HistoryChart points={points} generation={generation} rollout={rollout} /> : (
         <div className="muted"><span className="scz-spinner" style={{ verticalAlign: 'middle' }} /> reading every generation…</div>

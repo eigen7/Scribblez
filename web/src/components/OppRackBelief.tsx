@@ -2,7 +2,7 @@ import { useState } from 'react';
 import LeaveValueCurves from './LeaveValueCurves';
 import { RackBeliefChart } from '../lib/surveyTypes';
 
-// The leaf Positions tab's opponent-rack panel (ValueNetOppBelief): what the mover
+// The opponent-rack panel of the value network's Positions tab (ValueNetOppBelief): what the mover
 // believes the opponent holds, from the rack inference model. A grouped bar per tile -- the chance the rack holds one under
 // the model, beside the same under no information -- the kept leave's value
 // under each (LeaveValueCurves) where the chart has it, and sample racks, the

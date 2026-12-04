@@ -1,6 +1,6 @@
 // The sim-survey viewer's data, as py/scribblez/sim_survey_viewer.py builds it
 // from a CPU survey; py/scripts/sim_survey_viewer.py serves it at /api/survey.
-// Also the opponent-rack chart the leaf Positions tab shows (RackBeliefChart).
+// Also the opponent-rack chart the value network's Positions tab shows (RackBeliefChart).
 import { PlacedTile } from '../types';
 
 // One side's next move after the candidate, over the confirming sim's rollouts.

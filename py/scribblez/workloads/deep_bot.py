@@ -1,5 +1,5 @@
 """The deep_bot workload: DeepBot's generations (docs/plans/deep_bot.md,
-"Continuous training"). A tag starts from a rack inference model and a leaf
+"Continuous training"). A tag starts from a rack inference model and a value
 network (its seeds), plays DeepBot on them against itself, and trains both
 models on those games, warm-started from the seeds.
 
@@ -12,12 +12,12 @@ rack_inference and a value_net tag.
 
 Self-play and the matches play one policy, the params' DeepBot: by default the
 greedy player, which values static equity's best 50 moves once each with the
-leaf in belief mode. Self-play opens each game with a random opening of about
-`explore_plies_mean` exploratory plies, each drawn among the leaf's best few
-moves with a temperature, and training rows start at its last ply
+value network in belief mode. Self-play opens each game with a random opening
+of about `explore_plies_mean` exploratory plies, each drawn among the value
+network's best few moves with a temperature, and training rows start at its last ply
 (docs/plans/deep_bot_cheap_self_play.md); the matches open without one. Each
 chunk carries the .forgone sidecars the rack inference rows read
-and the .belief sidecars the leaf's belief-mode rows read, both written by the
+and the .belief sidecars the value network's belief-mode rows read, both written by the
 generator under the release that played the chunk, so a row reads the belief
 its own release acted on.
 
@@ -105,7 +105,8 @@ class DeepBotParams:
     )
     belief_mode: bool = param(
         True,
-        "value each candidate once with the leaf reading the opponent's leave as the belief; "
+        "value each candidate once with the value network reading the opponent's leave as "
+        "the belief; "
         "False: over opp_leaves leaves drawn from it",
     )
     opp_leaves: int = param(
@@ -117,7 +118,9 @@ class DeepBotParams:
     explore_plies_mean: float = param(
         4.0, "self-play's exploratory plies per game: the mean of a rounded exponential"
     )
-    explore_moves: int = param(5, "an exploratory ply draws among the leaf's best this many")
+    explore_moves: int = param(
+        5, "an exploratory ply draws among the value network's best this many"
+    )
     explore_temperature: float = param(0.02, "an exploratory ply's temperature, in win probability")
     # The Positions tab's labeled-turn search (deep_bot/position_search.py),
     # with `analysis_search_deals` deals.
@@ -133,8 +136,8 @@ class DeepBotParams:
         3.0, "the Positions tab's search: standard errors below the leader that stop a candidate"
     )
     # Self-play. At the defaults it plays ~70 games a second on one machine
-    # (release 32 of tag v1), the leaf about three quarters of that time, so a
-    # generation takes about as long as the trainer's ~45 s of training on it.
+    # (release 32 of tag v1), the value network about three quarters of that
+    # time, so a generation takes about as long as the trainer's ~45 s of training on it.
     games_per_generation: int = param(5000, "self-play games per generation")
     games_per_chunk: int = param(
         200, "games per generator chunk: how soon a generator picks up a new release"
@@ -153,7 +156,8 @@ class DeepBotParams:
         5, "value network: turns trained per game per generation; 0 = every eligible turn"
     )
     value_belief_fraction: float = param(
-        0.5, "the share of the leaf's rows that read the belief rather than the true leave"
+        0.5,
+        "the share of the value network's rows that read the belief rather than the true leave",
     )
     # The prefilter research (deep_bot/prefilter.py), in self-play only:
     # about one test turn a game.
@@ -354,7 +358,7 @@ def finalize(spec, paths: TagPaths, params: DeepBotParams) -> DeepBotParams:
 
 
 def backfill_exports(paths: TagPaths, params, number: int) -> tuple[Path, Path]:
-    """The positions_backfill.Exports of release `number`: its value network and leave
+    """The positions_backfill.Exports of release `number`: its value network and rack
     inference model, which its analysis drew the opponent's leaves from."""
     return release.export_path(paths, number, VALUE), release.export_path(paths, number, RACK)
 

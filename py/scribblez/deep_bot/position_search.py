@@ -2,8 +2,8 @@
 Positions tab"): the labeled-turn search (engine sim/labeled_turn_search.h)
 run at the known positions under the release an analysis is of, which the
 measure role adds to the analysis it delivers. It is the self-play's search
-with more deals, so the tab sets what the leaf says of a move beside what its
-training data would.
+with more deals, so the tab sets what the value network says of a move beside
+what its training data would.
 
 An analysis then carries `search`, the settings it ran with, and each
 position's entry its own `search`, the searched candidates' values: each one's

@@ -1,4 +1,4 @@
-# DeepBot leaf evaluation: trunk and join-plane comparison
+# DeepBot value network: trunk and join-plane comparison
 
 The first runs of the `value_net` workload: a small network that
 values the leaf of a SubtreeBot rollout ([plans/subtree_bot.md](plans/subtree_bot.md)),

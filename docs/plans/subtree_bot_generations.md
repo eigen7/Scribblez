@@ -39,7 +39,7 @@ generation of SubtreeBot under that arrangement is three new tags made by hand
 in the right order, and the games are played three times.
 
 SubtreeBot's games serve all three trainers at once. One game record gives the
-rack inference model its rows (replay recovers every leave), the leaf
+rack inference model its rows (replay recovers every leave), the value
 network its rows (every turn, labelled by the game's result), and the policy
 its pools. So the loop has one corpus, and the natural unit is one tag.
 
@@ -79,7 +79,7 @@ trainer works on the last.
 | `.survivors` | self-play itself (below) | the policy's target and the value head's, at the screen's survivors |
 | `.group` | `policy_set_pool_tool`, off until the store (step 12) | the store input |
 
-The chunk's `.pool` header already names the value network and leave
+The chunk's `.pool` header already names the value network and rack
 inference model its labels came from, by hash, tag and generation
 (`PoolSources`, data/pool_log.h). That is the chunk's release stamp. The
 trainer reads it for each generation's share of games played on the newest
@@ -213,9 +213,9 @@ same units, so they still run, and their results stay bit-identical. The
 
 1. **Evaluate before training.** Release `g`'s models are scored on
    generation `g`, which none of them has trained on and which the newest
-   agent played. This replaces the fixed held-out sets (the leave and leaf
-   trainers' self-played HastyBot games, `policy_set`'s held-out chunks),
-   which would age as the policy moves, and it spends no games on
+   agent played. This replaces the fixed held-out sets (the rack inference and
+   value network trainers' self-played HastyBot games, `policy_set`'s held-out
+   chunks), which would age as the policy moves, and it spends no games on
    evaluation.
 2. **Train** each model one epoch over its own window of generations ending
    at `g` (`rack_window`, `value_window`, `policy_window`).
@@ -274,8 +274,8 @@ rows share their game's result. The policy's window shrinks from `v1`'s 10:
 at 40,000 pools a generation, ten generations are an hour of training for
 each release.
 
-The win tables the leave and leaf trainers refit are not carried: nothing in
-SubtreeBot reads them.
+The win tables the rack inference and value network trainers refit are not
+carried: nothing in SubtreeBot reads them.
 
 ## The generator
 
@@ -475,14 +475,14 @@ are added by hand, as `policy_set` tag `v1`'s are.
 
 ## Sizing
 
-On one laptop GPU the loop plays about 26,000 games a day: 13 releases at
-2,000 games each, with 520,000 leave and leaf rows and as many pools. The
-matches take about 15% of that at `match_games` 200, leaving 11 releases a
-day. The
-seeds trained on 117 million rows (rack inference), 419 million (leaf) and
-1.3 million pools (policy: about 140,000 pools, each about ten times).
+On one laptop GPU the loop plays about 26,000 games a day: 13 releases at 2,000
+games each, with 520,000 rack inference and value network rows and as many
+pools. The matches take about 15% of that at `match_games` 200, leaving 11
+releases a day. The seeds trained on 117 million rows (rack inference), 419
+million (value network) and 1.3 million pools (policy: about 140,000 pools,
+each about ten times).
 
-So the policy gets several times its seed's corpus in a day. The leaf
+So the policy gets several times its seed's corpus in a day. The value
 network gets a thousandth of its seed's rows a day, and whether rows from
 SubtreeBot's games move it at that rate is the open question for it: its curve
 under release 0 against the newest release answers that in the first days.

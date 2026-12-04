@@ -1,10 +1,11 @@
 """The prefilter research's data (docs/plans/deep_bot.md, "The prefilter as
 research"; docs/plans/deep_bot_cheap_self_play.md, "The prefilter dataset"),
 from the .prefilter sidecars DeepBot's test turns make (engine
-data/prefilter_log.h): one record per test turn, at which the leaf valued
-every legal move the blank rule kept, holding A, the static equity rank of
-the leaf's best, the bag B, and at each of a few cutoffs K how far the leaf's
-best within static equity's top K falls short of the overall best.
+data/prefilter_log.h): one record per test turn, at which the value network
+valued every legal move the blank rule kept, holding A, the static equity rank
+of the value network's best, the bag B, and at each of a few cutoffs K how far
+the value network's best within static equity's top K falls short of the
+overall best.
 
 The trainer summarizes each generation it trains on into
 - its generation record, as scalars the dashboard charts (`metrics`): per K,
@@ -12,7 +13,7 @@ The trainer summarizes each generation it trains on into
 - prefilter/gen_<g>.json under the tag (`summary`): the count of turns at each
   (A, B), and per K the shortfalls' sum, sum of squares, maximum and
   histogram (SHORTFALL_EDGES), with how many turns were exploratory moves and
-  the share of legal moves the leaf valued.
+  the share of legal moves the value network valued.
 
 The misses, the games whose best was outside DeepBot's --prefilter-keep-k,
 are kept by the generators: the .slog writer writes them again under

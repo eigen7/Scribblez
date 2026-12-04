@@ -6,22 +6,20 @@ with that generation's match against HastyBot. A deep_bot tag's
 api.make_app().
 
 Routes (all but the first take task + tag):
-  /api/known_positions                 the known positions, in manifest order
-  /api/value_net/generations  the analyzed generations (the slider),
-                                       with their rows trained and match score
-  /api/value_net/position     ?position=&generation= -> the board,
-                                       the matches' pick there, and the leaf's
-                                       value of the moves worth listing, beside
-                                       their hasty rollouts' (value_net/
-                                       hasty_rollouts.py) where the repo holds
-                                       them
-  /api/value_net/history      ?position=&move= -> the leaf's value of
-                                       one move under every analyzed generation
-  /api/value_net/belief       ?position= -> the mover's belief about
-                                       the opponent's rack under the tag's
-                                       fixed rack inference model
-                                       (value_net/opp_beliefs.py),
-                                       charted on the first request and kept
+  /api/known_positions        the known positions, in manifest order
+  /api/value_net/generations  the analyzed generations (the slider), with
+                              their rows trained and match score
+  /api/value_net/position     ?position=&generation= -> the board, the
+                              matches' pick there, and the value network's
+                              value of the moves worth listing, beside their
+                              hasty rollouts' (value_net/hasty_rollouts.py)
+                              where the repo holds them
+  /api/value_net/history      ?position=&move= -> the value network's value
+                              of one move under every analyzed generation
+  /api/value_net/belief       ?position= -> the mover's belief about the
+                              opponent's rack under the tag's fixed rack
+                              inference model (value_net/opp_beliefs.py),
+                              charted on the first request and kept
 
 An analysis is read again only when its file changes, which happens when the
 positions backfill (workloads/positions_backfill.py) adds the positions the
@@ -50,7 +48,7 @@ from scribblez.value_net import hasty_rollouts, opp_beliefs
 from scribblez.value_net import positions as value_positions
 from scribblez.workloads import deep_bot, value_net
 
-# The likeliest moves under the leaf the table lists, besides any that the
+# The likeliest moves under the value network the table lists, besides any that the
 # reference, static equity or the pick names.
 SHOWN_VALUES = 25
 # The hasty rollouts' and the search's best moves the table lists too.
@@ -112,8 +110,8 @@ def sync_values(paths: TagPaths, conn):
 
 
 def history(tag_key: tuple[str, str, str], position: str, move: str) -> list[dict]:
-    """The leaf's value of `move` at `position` under each analyzed
-    generation, ascending; null under one that did not value it."""
+    """The value network's value of `move` at `position` under each
+    analyzed generation, ascending; null under one that did not value it."""
     paths = TagPaths(*tag_key)
     conn = db.connect(paths.dashboard_db)
     try:
@@ -170,8 +168,8 @@ def generation_list(paths: TagPaths) -> list[dict]:
 
 def rollout_ranks(values: list[dict], by_move: dict[str, float]) -> dict[str, int]:
     """Each move's rank under the values `by_move` (the hasty rollouts' or the
-    search's), the better static equity first on ties, over the leaf's
-    `values` they cover."""
+    search's), the better static equity first on ties, over the value
+    network's `values` they cover."""
     covered = sorted(
         (v for v in values if v["move"] in by_move),
         key=lambda v: (-by_move[v["move"]], v["equity_rank"]),
@@ -187,7 +185,7 @@ def values_json(
     search: dict[str, float] | None = None,
 ) -> list[dict]:
     """The value table's rows, best first: the SHOWN_VALUES best under the
-    leaf, the SHOWN_ROLLOUTS best under the hasty rollouts and under the
+    value network, the SHOWN_ROLLOUTS best under the hasty rollouts and under the
     search, and any move in `named`, each drawn on the pre-move `board` and
     with its rollout and search values (null where it has none)."""
     search = search or {}
@@ -243,7 +241,7 @@ def payload(
 ) -> dict:
     """The tab's view of a known position under one generation: its
     board_view, the matches' pick there and how it reads against the answer,
-    and the leaf's values of the moves worth listing beside their hasty
+    and the value network's values of the moves worth listing beside their hasty
     `rollouts` (hasty_rollouts.of_position), which `rollouts_about`
     (rollouts_json) describes, and the analysis's search's values where it
     ran the search (deep_bot/position_search.py), its settings as `search`
@@ -272,8 +270,9 @@ def position_payload(tag_key: tuple[str, str, str], generation: int, index: int)
     paths = TagPaths(*tag_key)
     p = known_positions.load()[index]
     doc = hasty_rollouts.load()
-    # The hasty rollouts are the exact target of value_net's leaf,
-    # which trains on HastyBot's self-play; deep_bot's has the search instead.
+    # The hasty rollouts are the exact target of a value_net tag's value
+    # network, which trains on HastyBot's self-play; a deep_bot tag's has the
+    # search instead.
     hasty = task == value_net.SPEC.name
     rollouts = hasty_rollouts.of_position(doc, p) if hasty else None
     value_params = tasks.read_params(workloads.get(task), tag, mount_root)

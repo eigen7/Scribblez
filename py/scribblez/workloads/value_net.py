@@ -174,10 +174,10 @@ class ValueNetParams:
     match_opp_leaves: int = param(
         16, "the opponent's leaves DeepBot values each candidate over, drawn from the belief"
     )
-    # 128 draws over every legal move of the known positions are ~3.7M leaf
+    # 128 draws over every legal move of the known positions are ~3.7M value
     # network calls a generation, an estimated 80 s at the ~48K a second
     # measured in October for DeepBot's host path; 16 sample the belief too
-    # coarsely to tell a leaf's error from its draws'.
+    # coarsely to tell the value network's error from its draws'.
     analysis_opp_leaves: int = param(
         128, "the opponent's leaves the Positions tab's analysis values each move over"
     )
@@ -206,14 +206,14 @@ TRAINER_GPU_KEY = ("batch_size", "width", "depth", "num_heads")
 # gaps. Without the plan it first builds it, its scratch capped at
 # TRT_WORKSPACE_GB.
 _BELIEF_TOOL_MEASURED_GB = 0.5
-# Match eval: DeepBot (a 64x4 leaf, a rack_inference export) against
+# Match eval: DeepBot (a 64x4 value network, a rack_inference export) against
 # HastyBot-endgame, its two TensorRT plans already cached, on the RTX 5000 Ada
-# (2026-11-17): the conv leaf at 28 threads over 1000 pairs peaked at 1.77 GiB,
-# the transformer leaf at 8 and at 28 threads over 100 pairs at 3.31 GiB. On a
-# machine without the plans each engine first builds its plan, whose scratch is
-# capped: the rack inference plan at TRT_WORKSPACE_GB, the leaf plan at
-# VALUE_TRT_WORKSPACE_GB (ValueNetSpec::kWorkspaceBytes,
-# engine/include/nn/model_specs.h). The leaf plan's cap, the larger, bounds
+# (2026-11-17): the conv value network at 28 threads over 1000 pairs peaked at
+# 1.77 GiB, the transformer value network at 8 and at 28 threads over 100 pairs
+# at 3.31 GiB. On a machine without the plans each engine first builds its plan,
+# whose scratch is capped: the rack inference plan at TRT_WORKSPACE_GB, the
+# value network plan at VALUE_TRT_WORKSPACE_GB (ValueNetSpec::kWorkspaceBytes,
+# engine/include/nn/model_specs.h). The value network plan's cap, the larger, bounds
 # that part: a bound, not a measurement (a cold transformer run peaked at
 # 7.86 GiB in all).
 VALUE_TRT_WORKSPACE_GB = 8.0
@@ -287,8 +287,9 @@ def inputs(params, mount_root: Path) -> dict[str, Path]:
 
 
 def deepbot_player(ctx: WorkerContext, model: Path) -> tuple[str, bool]:
-    """A leaf export as the match plays it (match_eval.runner.Player): DeepBot
-    with the endgame solved, under hidden leaves, as the leaf trained."""
+    """A value network export as the match plays it (match_eval.runner.Player):
+    DeepBot with the endgame solved, under hidden leaves, as the value network
+    trained."""
     p = ctx.params
     leave = resolve_input(ctx, RACK_INPUT, rack_model_path(p, ctx.mount_root))
     spec = (
@@ -349,7 +350,7 @@ def run_generate(ctx: WorkerContext) -> int:
 
 SPEC = WorkloadSpec(
     name="value_net",
-    title="Train DeepBot leaf eval",
+    title="Train DeepBot value network",
     params_cls=ValueNetParams,
     roles=(
         RoleSpec(

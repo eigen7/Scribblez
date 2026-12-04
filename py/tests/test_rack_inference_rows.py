@@ -28,7 +28,7 @@ def _write_slogs(out_dir: Path) -> list[Path]:
 
 @pytest.fixture
 def slogs(tmp_path) -> list[Path]:
-    """test_slog_writer games with their .forgone sidecars, which leave
+    """test_slog_writer games with their .forgone sidecars, which rack
     inference rows require."""
     paths = _write_slogs(tmp_path)
     tool = _ENGINE_DIR / "forgone_play_tool"

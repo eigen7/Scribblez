@@ -1,6 +1,6 @@
 #pragma once
 
-// The value network model's target computed rather than predicted: a leaf's
+// The value network's target computed rather than predicted: a leaf's
 // win/draw/loss as the outcome of one playout from it, both sides
 // EndgameAgent<HastyBot> at its defaults under hidden leaves, the policy and
 // rules of the self-play the value network trains on

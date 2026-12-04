@@ -13,13 +13,14 @@ import { useDebouncedValue } from '../lib/useDebouncedValue';
 // The Positions tab of value_net and deep_bot: one known position at
 // a time under one generation's value network, as the match slot analyzed it
 // after that generation's match (py/scribblez/value_net/positions.py).
-// DeepBot's value of every legal move (the leaf's win value after the move,
+// DeepBot's value of every legal move (the value network's win value after the move,
 // its mean over opponent leaves from the rack inference model), and the move
 // the matches' DeepBot plays: the best of HastyBot's top candidates. For a
 // value_net tag, where the repo holds the position's hasty rollouts
 // (py/scribblez/value_net/hasty_rollouts.py: each move played out to
-// the game's end by HastyBot, what a leaf trained on HastyBot's self-play
-// should value it at), each move's rollout value stands beside its leaf value;
+// the game's end by HastyBot, what a value network trained on HastyBot's
+// self-play should value it at), each move's rollout value stands beside the
+// value network's;
 // for a deep_bot tag, where the analysis ran it, the labeled-turn search's
 // value (py/scribblez/deep_bot/position_search.py), what the self-play's
 // training targets would make of the move. Clicking a move
@@ -30,7 +31,7 @@ import { useDebouncedValue } from '../lib/useDebouncedValue';
 const VALUE_COLOR = '#3a86d4';
 
 interface Valued extends MoveRef {
-  value: number; // the leaf's win value, 0..1
+  value: number; // the value network's win value, 0..1
   points?: number; // what the move scores; absent from analyses written before the pick tool reported it
   equity_rank: number;
   value_rank: number;
@@ -83,22 +84,22 @@ interface Generation {
   ci_half_width: number | null;
 }
 
-// Where the leaf puts a move, and the hasty rollouts where they cover it; or
+// Where the value network puts a move, and the hasty rollouts where they cover it; or
 // that it has no value (a position with a single legal move).
 function valueText(byMove: Map<string, Valued>, move: string): string {
   const v = byMove.get(move);
   if (!v) return 'not valued';
   const rollout = v.rollout != null ? ` · rollouts #${v.rollout_rank} · ${pct(v.rollout)}` : '';
   const search = v.search != null ? ` · search #${v.search_rank} · ${pct(v.search)}` : '';
-  return `leaf #${v.value_rank} · ${pct(v.value)}${rollout}${search}`;
+  return `value net #${v.value_rank} · ${pct(v.value)}${rollout}${search}`;
 }
 
 function SearchNote({ s }: { s: SearchInfo }) {
   return (
     <div className="dbp-note">
       Search: the labeled turn&apos;s search the self-play trains on, under this generation&apos;s release.
-      The leaf&apos;s best {s.candidates} each play {s.plies} greedy plies over static equity&apos;s
-      top {s.ply_moves}, then the leaf values the position knowing both racks; up to {s.deals} paired
+      The value network&apos;s best {s.candidates} each play {s.plies} greedy plies over static equity&apos;s
+      top {s.ply_moves}, then the value network values the position knowing both racks; up to {s.deals} paired
       deals each, from {s.first_deals} on raced, a candidate stopped early valued over fewer (its value
       leans low); {s.num_values} moves.
     </div>
@@ -110,7 +111,7 @@ function RolloutsNote({ t }: { t: RolloutsInfo }) {
   return (
     <div className="dbp-note">
       Hasty rollouts (tag {t.tag}): the move&apos;s win value over the whole belief when HastyBot
-      plays the game out from it, what a leaf trained on HastyBot&apos;s self-play should value it at;
+      plays the game out from it, what a value network trained on HastyBot&apos;s self-play should value it at;
       {' '}{r.playouts} playouts to the game&apos;s end, each against its own opponent leave drawn from
       rack inference {r.rack_inference.tag} generation {r.rack_inference.generation};{' '}
       {t.num_values} moves{r.candidates > 0 ? `, static equity's best ${r.candidates}` : ''}.
@@ -164,9 +165,9 @@ function ValueTable({
   const top = p.values.length ? p.values[0].value : 1;
   return (
     <div className="dbp-panel">
-      <div className="dbp-panel-title">Leaf · generation {p.generation}</div>
+      <div className="dbp-panel-title">Value network · generation {p.generation}</div>
       <div className="dbp-note">
-        {p.num_values} moves, best first by the leaf&apos;s win value after the move (its mean over
+        {p.num_values} moves, best first by the value network&apos;s win value after the move (its mean over
         the opponent&apos;s leaves from the rack inference model). The matches&apos; DeepBot chooses among
         HastyBot&apos;s top {p.candidates} by static equity.
       </div>
@@ -175,7 +176,7 @@ function ValueTable({
       <table className="dbp-policy">
         <thead>
           <tr>
-            <th className="num">#</th><th>move</th><th className="num">points</th><th className="num">leaf eval</th>
+            <th className="num">#</th><th>move</th><th className="num">points</th><th className="num">value net</th>
             <th />
             {p.rollouts && <><th className="num">hasty rollout win%</th><th className="num">rollout rank</th></>}
             {p.search && <><th className="num">search win%</th><th className="num">search rank</th></>}

@@ -1,6 +1,6 @@
 #pragma once
 
-// The rack inference model's output (docs/plans/subtree_bot.md, "The leave
+// The rack inference model's output (docs/plans/subtree_bot.md, "The rack
 // inference model"): a tilt of the hypergeometric prior over the leaves of a
 // known length drawable from the leave pool,
 //

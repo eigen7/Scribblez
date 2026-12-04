@@ -1,4 +1,4 @@
-# DeepBot phase 2: the belief-input leaf
+# DeepBot phase 2: the belief-input value network
 
 **Status: proposed 2026-11-25, plan-reviewed; PRs 1 to 3 built.** This is phase 2 of
 [deep_bot.md](deep_bot.md#phases) sliced into pull requests. What each
@@ -6,9 +6,9 @@ measures shapes the next; no pass or kill thresholds are fixed in advance.
 
 **Decision.** Four pull requests, in order:
 
-1. **The `.belief` sidecar.** At every turn a leaf row is made from, it holds
-   the mover's belief about the opponent's leave and the summaries version 3
-   reads. value_net's trainer writes it when a generation arrives,
+1. **The `.belief` sidecar.** At every turn a value network row is made from,
+   it holds the mover's belief about the opponent's leave and the summaries
+   version 3 reads. value_net's trainer writes it when a generation arrives,
    under the tag's pinned rack inference model.
 2. **Input format version 3, known mode only.** The new row layout, in both of
    its encoders: the CPU encoder and the copy the GPU kernel uses to serve
@@ -20,25 +20,25 @@ measures shapes the next; no pass or kill thresholds are fixed in advance.
 4. **The run**: a version 3 value network, DeepBot's generation 0.
 
 **Not in this phase:**
-- **Deleting the GPU hasty-rollout path.** It is what keeps a fast leaf fed
-  (see [Serving](#serving-why-the-device-encoder-stays)), so this phase keeps
-  it.
+- **Deleting the GPU hasty-rollout path.** It is what keeps a fast value
+  network fed (see [Serving](#serving-why-the-device-encoder-stays)), so this
+  phase keeps it.
 - **Beliefs for deep_bot_generation's games.** There DeepBot plays, and it
   records the belief it acted on (phase 3).
 
 ## Serving: why the device encoder stays
 
-DeepBot's leaf runs through the GPU hasty-rollout backend
+DeepBot's value network runs through the GPU hasty-rollout backend
 (`engine/include/gpu/rollout_backend.h`). It sends each leaf to the GPU as a
 compact state (`rollout_abi::LeafState`), and a kernel expands it into the
 model's row (`engine/src/gpu/rollout_kernel.cu`, checked against the CPU
 encoder by `gpu_kernel_tests`).
 
 A row encoded on the CPU is (95 × 225 + 94) float32s, about 86 KB:
-- at the width-64 transformer leaf's roughly 62K evaluations a second, that
-  is about 5.3 GB/s to the GPU;
-- at the 32×4 conv leaf's roughly 540K, it is about 46 GB/s, beyond a PCIe 4.0
-  x16 link.
+- at the width-64 transformer value network's roughly 62K evaluations a
+  second, that is about 5.3 GB/s to the GPU;
+- at the 32×4 conv value net's roughly 540K, it is about 46 GB/s, beyond a PCIe
+  4.0 x16 link.
 
 A CPU-encoded path would also make the game thread that leads a batch encode
 every game's leaves itself, in series with the copy and the network call.
@@ -58,11 +58,11 @@ region (the turns that begin with tiles in the bag):
     seven-tile leaves. Expected counts are seven times each tile's share of
     the pool, and the value fields are zero with the cause saying why.
 
-  The leaf's rows (`BlockDecoder::row_turns` for kValueNet) go on past the
-  region, but there the bag is empty and the opponent holds every unseen tile.
-  The belief is certain, so a belief-mode row there reads that rack as known
-  mode does, and the sidecar holds no entry for it. That is why the plan's
-  separate cause with a `determined` value was not needed.
+  The value network's rows (`BlockDecoder::row_turns` for kValueNet) go on past
+  the region, but there the bag is empty and the opponent holds every unseen
+  tile. The belief is certain, so a belief-mode row there reads that rack as
+  known mode does, and the sidecar holds no entry for it. That is why the
+  plan's separate cause with a `determined` value was not needed.
 - the summaries version 3 reads: each tile's expected count, and the leave
   value's mean and standard deviation, from one `LeaveSampler` pass.
   `LeaveMoments` gains the expected counts.
@@ -126,8 +126,8 @@ missing. The generators stay CPU-only and need no rack model.
 - `.belief` left out of the held-out set's content hash, since TensorRT's
   bytes vary across GPUs.
 
-**This departs from [deep_bot.md](deep_bot.md#the-belief-input-leaf) as
-written,** which has the trainer recompute beliefs under its current leave
+**This departs from [deep_bot.md](deep_bot.md#the-belief-input-value-network) as
+written,** which has the trainer recompute beliefs under its current rack
 model; that PR updates it. For value_net the rack model is pinned,
 so the belief at training and at play is the same model's. For DeepBot's own
 games, the decision recorded on 2026-11-25 is that DeepBot records the belief
@@ -180,7 +180,7 @@ blocks as features.
   to the unseen tiles. It computes the pool as the unseen tiles less the
   opponent's leave length instead, and a test pins `refills_empty_bag` on a
   known version 3 row.
-- **`gpu_parity`**: its leaf fixture moves to version 3.
+- **`gpu_parity`**: its value network fixture moves to version 3.
 
 **DeepBot at play**: unchanged in behavior. It plays known mode with drawn
 leaves, now on version 3 rows.
@@ -189,7 +189,7 @@ leaves, now on version 3 rows.
 and its exports are deleted. No deep_bot_generation tag remains (`release1`
 was deleted on 2026-11-25). Its seeds come from a value_net tag, so
 the next one seeds from PR 4's run. `rack_inference` `v1` and the
-value_net_hasty_rollouts tags read no leaf export and are unaffected.
+value_net_hasty_rollouts tags read no value network export and are unaffected.
 
 ## 3. Belief mode
 
@@ -214,8 +214,9 @@ Belief mode against that average is phase 2's main measurement.
 - **Which sidecars a loader reads**: the `.forgone` by task, as before, and
   the `.belief` when the loader is made with `read_beliefs`, which a
   `belief_fraction` needs. It is a loader choice, not a task's, because
-  deep_bot_generation's leaf trains on DeepBot's games, which have no
-  `.belief` until phase 3. That trainer's leaf keeps `belief_fraction` 0.
+  deep_bot_generation's value network trains on DeepBot's games, which have
+  no `.belief` until phase 3. That trainer's value network keeps
+  `belief_fraction` 0.
 - **The per-row draw** comes from the epoch's seed, as the private-history
   hiding of rack inference does, rather than from the game, the turn and the
   epoch. Either way the draw is fixed per epoch and independent of the
@@ -233,5 +234,5 @@ Belief mode against that average is phase 2's main measurement.
 
 One value_net tag on version 3, under the pinned rack inference
 model. It reports PR 3's held-out read and the existing held-out metrics, and
-becomes DeepBot's generation 0 leaf. Phase 0's throughput measurement runs on
-it. David launches it.
+becomes DeepBot's generation 0 value network. Phase 0's throughput measurement
+runs on it. David launches it.

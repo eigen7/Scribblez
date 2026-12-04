@@ -1,4 +1,4 @@
-"""The DeepBot leaf evaluation model.
+"""DeepBot's value network.
 
 SubtreeBot's rollouts, which it was designed for, ended after one player moved
 from a full rack and the other replied, neither drawing. This model values
@@ -41,7 +41,7 @@ end-of-game outcomes with them, and residuals against them are evidence.
 
 In training mode the model also outputs norm_input, the mean square of its
 normalization layers' inputs (norm_inputs.py), which the loss holds down so
-the engine can serve the leaf in FP16.
+the engine can serve the value network in FP16.
 """
 
 from dataclasses import dataclass

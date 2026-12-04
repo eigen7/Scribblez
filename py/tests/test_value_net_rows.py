@@ -301,7 +301,7 @@ def test_the_held_out_reads_bag_split_is_the_rows_empty_bag_bucket(played_games)
 
 
 def test_each_game_drops_only_its_last_turn(played_games):
-    """The leaf rows are every turn from the eligible region's start but the
+    """The value network rows are every turn from the eligible region's start but the
     last, which ended the game."""
     header = ffi.struct_dtype("SlogFileHeader")
     expected = 0

@@ -1,5 +1,5 @@
 """The held-out belief read (docs/plans/deep_bot_belief_value_net.md, "The held-out
-read"): on a fixed subsample of held-out leaf rows, the log loss of the mover's
+read"): on a fixed subsample of held-out value network rows, the log loss of the mover's
 expected score three ways:
 
   belief  the row in belief mode, the opponent's leave as the mover's belief
@@ -36,8 +36,8 @@ CHUNK = 64
 
 
 def _region_rows(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    """The (game, turn) of every leaf row of the .slog at `path` whose turn
-    begins with tiles in the bag."""
+    """The (game, turn) of every value network row of the .slog at `path`
+    whose turn begins with tiles in the bag."""
     header = ffi.struct_dtype("SlogFileHeader")
     num_games = int(np.fromfile(path, header, count=1)[0]["num_games"])
     metas = np.fromfile(
@@ -45,7 +45,7 @@ def _region_rows(path: Path) -> tuple[np.ndarray, np.ndarray]:
     )
     games, turns = [], []
     for g, meta in enumerate(metas):
-        # The leaf rows stop before the game's last turn (BlockDecoder::row_turns).
+        # The value network rows stop before the game's last turn (BlockDecoder::row_turns).
         end = min(int(meta["eligible_end"]), int(meta["num_turns"]) - 1)
         span = np.arange(int(meta["eligible_begin"]), end)
         games.append(np.full(len(span), g))

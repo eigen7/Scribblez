@@ -51,7 +51,7 @@ class GpuHastyRollouts {
   // The last run's end states, in device memory: what a leaf evaluator on
   // the device would read.
   const rollout_abi::LeafState* device_leaves() const;
-  // The value network model's input rows (ValueNetInputEncoder's layout) for the
+  // The value network's input rows (ValueNetInputEncoder's layout) for the
   // leaves of the last run's tasks tasks[0, count), row i for tasks[i],
   // built on the device into the given device buffers, e.g. a
   // NeuralNet<ValueNetSpec>'s inputs.
@@ -59,7 +59,7 @@ class GpuHastyRollouts {
   // encode_leaves, with the rows copied back to the host (for checks).
   void encode_leaves_to_host(const uint32_t* tasks, int count, float* spatial, float* scalar);
   // The same rows for `count` states built on the host (leaf_state()), row i
-  // for leaves[i], in belief mode where `beliefs` give row i one: a leaf
+  // for leaves[i], in belief mode where `beliefs` give row i one: a value
   // network's inputs without a rollout, encoded on the device so that only
   // the compact states cross the bus.
   void encode_host_leaves(const rollout_abi::LeafState* leaves, int count,

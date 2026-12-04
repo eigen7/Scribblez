@@ -179,7 +179,7 @@ subtree asks a sim for its maps.
 - **Whether they help the heads the agent reads is unmeasured,** for either
   network. Step 4 reads it for the policy with an arm at
   `lambda_continuation = 0`. The value network's arm, its four map and
-  end-of-game weights at 0, is run with the leaf's next experiment.
+  end-of-game weights at 0, is run with the value network's next experiment.
 - **The store as an input to Bob's policy** is subtree_bot.md's design as it
   stands: the search network is the policy with a store-attention block.
   Under the `policy` reply it needs no second reply at a rack. The racks
@@ -361,7 +361,7 @@ and HastyBot's move is what cashes a setup, so Alice's ply stays mechanical.
   candidate, since it reads only what her move shows.
 - **The inputs are encoded on the device.** PolicyBot spends about a
   millisecond of CPU a decision on them, which 10,000 decisions a turn
-  cannot afford. The rollout kernel's cross-check code and the leaf
+  cannot afford. The rollout kernel's cross-check code and the value
   network's device encoder are the parts to build from, and the encoding
   stays the one training uses.
 - **The kernel runs in stages:** Bob's top `K` by equity, the policy call,

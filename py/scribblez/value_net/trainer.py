@@ -1,5 +1,5 @@
 """The value_net train role: position_eval's consume-and-train loop
-(position_eval/trainer.py describes it) for the value network model.
+(position_eval/trainer.py describes it) for the value network.
 
 Per generation it waits for self-play to complete the cursor generation,
 trains one epoch over the window (`belief_fraction` of the rows in belief

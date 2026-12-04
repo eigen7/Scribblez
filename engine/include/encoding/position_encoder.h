@@ -47,7 +47,7 @@ struct RowAugment {
   // Rack inference: hide the observer's private history
   // (LeaveHistory::hide_private). Only tasks that record the history read it.
   bool hide_private = false;
-  // Leaf eval: which opponent's leave the row reads, kOppLeaveTrue,
+  // Value network: which opponent's leave the row reads, kOppLeaveTrue,
   // kOppLeaveBelief or a stored draw's index. The decoder resolves it into an
   // OppLeaveOverride.
   int opp_leave = kOppLeaveTrue;

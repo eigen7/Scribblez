@@ -51,7 +51,7 @@ SEED_PARAMS = {
     RACK: RackInferenceParams(trunk_channels=8, num_blocks=1, batch_size=2),
     VALUE: ValueNetParams(trunk="conv", width=8, depth=1, batch_size=2),
 }
-# The leaf in known mode: the chunk has no .belief sidecars, which need a GPU
+# The value network in known mode: the chunk has no .belief sidecars, which need a GPU
 # to serve the rack inference model (test_value_net_rows.py covers the
 # belief-mode rows).
 PARAMS = DeepBotParams(
@@ -184,7 +184,7 @@ def test_a_remote_trainers_release_reaches_the_controller(tag, monkeypatch):
     assert [(home.root / rel).is_file() for rel in LAYOUT.files(0)] == [True] * 3
 
 
-def test_the_leaf_trains_the_tags_share_of_belief_mode_rows():
+def test_the_value_network_trains_the_tags_share_of_belief_mode_rows():
     seed = asdict(SEED_PARAMS[VALUE])
     params = replace(PARAMS, value_belief_fraction=0.25)
     assert units.unit_params(VALUE, seed, params).belief_fraction == 0.25

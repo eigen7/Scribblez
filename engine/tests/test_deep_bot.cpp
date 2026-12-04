@@ -1,6 +1,6 @@
 // DeepBot on the CPU reference with the synthetic leaf (the suites hide the
 // GPU): it plays whole games, deterministically for a seed; plays the
-// candidate the leaf values best, whatever its static equity; values each at
+// candidate the value network values best, whatever its static equity; values each at
 // the position after it, over opponent leaves of the length the opponent
 // kept, empty before the opponent's first move and a whole rack after a
 // pass; asks the rack inference model at each modelled turn; values a
@@ -230,8 +230,8 @@ TEST(DeepBot, PlaysWholeGamesTheSameForASeed) {
   EXPECT_EQ(play(b), first);
 }
 
-// Static equity only chooses the candidates; the leaf chooses among them.
-TEST(DeepBot, PlaysTheCandidateTheLeafFavours) {
+// Static equity only chooses the candidates; the value network chooses among them.
+TEST(DeepBot, PlaysTheCandidateTheValueNetworkFavours) {
   if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
   const Board board;
   const Rack rack = Rack::from_string("AEINRST");
@@ -271,8 +271,9 @@ TEST(DeepBot, ValuesEachCandidateAtThePositionAfterIt) {
   }
 }
 
-// Moving first, the opponent has kept nothing yet, as the leaf's training rows
-// have it; after its first move, the leaves are its rack less what it played.
+// Moving first, the opponent has kept nothing yet, as the value network's
+// training rows have it; after its first move, the leaves are its rack less
+// what it played.
 TEST(DeepBot, DrawsTheOpponentsLeavesAtTheLengthItKept) {
   if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
   auto first = std::make_shared<RecordingValues>();
@@ -354,9 +355,10 @@ TEST(DeepBot, ValuesTheCandidatesThatEmptyTheBag) {
   EXPECT_EQ(d.move, ranked[1]);
 }
 
-// A value is the leaf's weighted mean over the leaves: with a leaf that wins
-// only where the opponent holds the Q, the leave weights are the value.
-TEST(DeepBot, AValueIsTheLeafsMeanOverTheLeavesWeighted) {
+// A value is the value network's weighted mean over the leaves: with a leaf
+// that wins only where the opponent holds the Q, the leave weights are the
+// value.
+TEST(DeepBot, AValueIsTheValueNetworksMeanOverTheLeavesWeighted) {
   if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
   const Board board;
   const Rack rack = Rack::from_string("AEINRST");
@@ -370,9 +372,10 @@ TEST(DeepBot, AValueIsTheLeafsMeanOverTheLeavesWeighted) {
   EXPECT_DOUBLE_EQ(v[0], 0.75);
 }
 
-// The leaf is asked whole candidates at a time, no more than kLeavesPerCall
-// leaves a call, and each candidate's value is as one call would have it.
-TEST(DeepBot, AsksTheLeafAFewCandidatesAtATime) {
+// The value network is asked whole candidates at a time, no more than
+// kLeavesPerCall leaves a call, and each candidate's value is as one call would
+// have it.
+TEST(DeepBot, AsksTheValueNetworkAFewCandidatesAtATime) {
   if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
   const Board board;
   const Rack rack = Rack::from_string("AEINRST");

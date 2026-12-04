@@ -45,8 +45,8 @@ def rows_per_generation(params, kind: str) -> int:
 
 def unit_params(kind: str, seed_config: dict, params):
     """`kind`'s unit params: the seed's, with this tag's window, turns per
-    game, learning rate and rows-clocks, and for the leaf its share of
-    belief-mode rows, which read the .belief sidecars the generators write."""
+    game, learning rate and rows-clocks, and for the value network its share
+    of belief-mode rows, which read the .belief sidecars the generators write."""
     cls = PARAMS_CLASSES[kind]
     seed = cls(**{f.name: seed_config[f.name] for f in fields(cls) if f.name in seed_config})
     rows = rows_per_generation(params, kind)

@@ -22,12 +22,12 @@ Tables:
   control         live operator controls and their current values
   control_event   when each control change took effect, on the rows clock
   train_record    the ingest ledger: which trainer records have been written
-  move_value      value_net's value of each move at each known
+  move_value      the value network's value of each move at each known
                   position, per analyzed generation, for a move's history
   move_value_analysis  the analyses move_value holds, as their files were
-  opp_rack_chart  the leaf Positions tab's opponent-rack chart at each known
-                  position, under each rack inference model it was asked
-                  under (deep_bot: each release)
+  opp_rack_chart  the opponent-rack chart of the value network's Positions
+                  tab at each known position, under each rack inference
+                  model it was asked under (deep_bot: each release)
 
 NumPy arrays are stored as ``np.save`` BLOBs (shape + dtype preserved).
 """
@@ -134,7 +134,7 @@ CREATE TABLE IF NOT EXISTS move_value (
   generation INTEGER,           -- the analyzed generation
   position   TEXT,              -- a known position's id
   move       TEXT,              -- a legal move there, as the pick tool writes it
-  value      REAL,              -- the leaf's value of it under that generation
+  value      REAL,              -- the value network's value of it under that generation
   PRIMARY KEY (generation, position, move)
 ) WITHOUT ROWID;
 -- Superseded by opp_rack_chart, which is keyed by the model too.
@@ -317,8 +317,8 @@ def write_move_values(
 
 
 def read_move_value_history(conn: sqlite3.Connection, position: str, move: str) -> list[dict]:
-    """The leaf's value of `move` at `position` under each held generation,
-    ascending; null under one that did not value it."""
+    """The value network's value of `move` at `position` under each held
+    generation, ascending; null under one that did not value it."""
     return [
         dict(r)
         for r in conn.execute(

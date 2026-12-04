@@ -145,7 +145,7 @@ def _game_metadata(path: Path) -> np.ndarray:
 
 
 def test_win_table_features_match_the_engines_fitting_samples(corpus):
-    """The leaf row at turn s and the engine's fitting sample at turn s + 1
+    """The value network row at turn s and the engine's fitting sample at turn s + 1
     are the same position, seen by the side to move there; their win table
     cells must agree."""
     path = sorted(corpus.glob("*.slog"))[0]

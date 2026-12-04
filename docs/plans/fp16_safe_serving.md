@@ -2,7 +2,7 @@
 
 **Status: landed.** The engine serves the value models in BF16 by default.
 The value network is the exception: it stays in FP16 for speed, with a
-training-side restoring force ([The value network](#the-leaf-network)).
+training-side restoring force ([The value network](#the-value-network)).
 
 **Problem.** The position and move-set value models' activations grow past
 FP16's range as training runs on, and a model served in FP16 then returns NaN.
@@ -114,8 +114,8 @@ reference, which keeps the served path honest.
 SubtreeBot's and DeepBot's value network (`value_net`) is evaluated once
 per rollout, so its throughput is the search's leaf budget, and it is served
 in FP16 (`--value-precision`). BF16 is not an option there: on the transformer
-leaf, DeepBot's analysis of the known positions ran 15 to 18 times slower in
-BF16 than in FP16, about as slow as FP32.
+value network, DeepBot's analysis of the known positions ran 15 to 18 times
+slower in BF16 than in FP16, about as slow as FP32.
 
 **The incident.** `value_net/v7` (transformer trunk, width 64,
 depth 4) returned NaN at generation 1410 for a bag-emptying bingo at one of
@@ -138,8 +138,8 @@ that feeds one: the face-up teacher's `pool_fc` branch fed `bn2`, and v7's
 residual stream feeds the final LayerNorm.
 
 **The fix.**
-- **A restoring force on exactly the scale the loss cannot see.** The leaf
-  model adds `lambda_norm_input` (default 1e-6) times the mean square of every
+- **A restoring force on exactly the scale the loss cannot see.** The value
+  network adds `lambda_norm_input` (default 1e-6) times the mean square of every
   normalization layer's input to its loss (`scribblez/norm_inputs.py`). The
   task losses are indifferent to those scales, so the penalty holds them down
   without trading against the fit while they stay small. It covers both
@@ -158,7 +158,7 @@ residual stream feeds the final LayerNorm.
   `activation_peak`, the largest input or output of any module on the
   held-out rows in FP32 (`scribblez/activation_peak.py`); subtree_bot recorded it
   as `value_activation_peak`. It should plateau far below 65504.
-- **A hard error on a non-finite leaf.** Every read of the leaf's WLD in the
-  GPU leaf service (`GpuRolloutValues`) refuses a non-finite logit, so an
-  overflow fails the first game that meets it rather than leaking into picks
+- **A hard error on a non-finite leaf.** Every read of the value network's WLD
+  in the GPU leaf service (`GpuRolloutValues`) refuses a non-finite logit, so
+  an overflow fails the first game that meets it rather than leaking into picks
   and labels.

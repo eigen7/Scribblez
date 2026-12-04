@@ -25,7 +25,7 @@ DEFAULT_LEXICON = "NWL23"
 
 # The mount files, relative to the mount root: the lexicon, and the Macondo
 # files the engine (lexicon/hasty_equity.cpp, sim/win_pct_table.cpp) and the
-# leaf eval's Macondo baseline (rack_inference/win_table.py) read.
+# value network's Macondo baseline (rack_inference/win_table.py) read.
 MOUNT_FILES = (
     f"lexica/{DEFAULT_LEXICON}.kwg",
     f"macondo/data/strategy/{DEFAULT_LEXICON}/leaves.klv2",

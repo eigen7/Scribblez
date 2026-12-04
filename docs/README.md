@@ -86,15 +86,16 @@ Dashboard and compute:
   closed roadmap item 1. The first corpus with per-candidate placement planes
   and the student trained on them, against the v1 curves and the static-equity
   shortlist. Its code has since been removed.
-- **[value_net_results.md](value_net_results.md)**: the
-  SubtreeBot rollout-leaf model's first runs. Transformer against conv trunk,
-  with and without the join planes, against the win table. The TensorRT
-  throughput sweep behind the model's size, and why the conv trunk is the one
-  to serve.
+- **[value_net_results.md](value_net_results.md)**: the value
+  network's first runs, as SubtreeBot's rollout-leaf model. Transformer
+  against conv trunk, with and without the join planes, against the win
+  table. The TensorRT throughput sweep behind the model's size, and why the
+  conv trunk is the one to serve.
 - **[deep_bot_phase0_results.md](deep_bot_phase0_results.md)**: DeepBot's
   search budget, measured: legal moves per turn (blank racks dominate the
   greedy turns' cost), the cutoff value's spread from one deal to the next at
-  `k` = 0, 2 and 4 plies, and the leaf's throughput against rows a call.
+  `k` = 0, 2 and 4 plies, and the value network's throughput against rows a
+  call.
 - **[sim_obs_experiment_results.md](sim_obs_experiment_results.md)**: the
   sim-evidence kill-test. Its numbers, controls and verdict (pass). The
   sim-observation code it ran on has since been removed.

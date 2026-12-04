@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check that the engine's TensorRT inference matches PyTorch, for every model
-family: position evaluation, rack inference and the leaf eval.
+family: position evaluation, rack inference and the value network.
 
 py/tools/gpu_parity.py
 

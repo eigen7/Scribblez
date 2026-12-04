@@ -4,10 +4,10 @@ over its monte-carlo leaf (engine sim/monte_carlo_leaf_values.h), playing
 each move out to the game's end once against each of many opponent leaves
 drawn from the rack inference model's belief.
 
-They are what a value_net leaf would value the moves at if it
-learned its targets, HastyBot's self-play, perfectly. They are not the moves'
-true values: another continuation would value them otherwise, and a leaf
-trained on other games (deep_bot's, DeepBot's own) targets that
+They are what a value_net tag's value network would value the moves at if
+it learned its targets, HastyBot's self-play, perfectly. They are not the
+moves' true values: another continuation would value them otherwise, and a
+value network trained on other games (deep_bot's, DeepBot's own) targets that
 continuation instead. They value a move over the whole belief, where the
 network's analysis (positions.py) values it over a few draws; their leaves
 are drawn as the analysis draws them (the same model and ANALYSIS_SEED),
@@ -50,7 +50,7 @@ def gcg_hash(position: Position) -> str:
 
 
 def run_settings(leave_tag: str, leave_generation: int, playouts: int, candidates: int) -> dict:
-    """What the rollouts were computed under, beside the GCG: the leave
+    """What the rollouts were computed under, beside the GCG: the rack
     inference model the opponent's leaves are drawn from, the playouts per
     move (one per leave drawn), the seed that jitters the draws, and how many
     of static equity's best moves get them (0: every legal move)."""
