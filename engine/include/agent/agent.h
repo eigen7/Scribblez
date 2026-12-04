@@ -87,7 +87,7 @@ struct MoveDecision {
 };
 
 // Draws from the legal PLAYs and EXCHANGEs together, passing only when neither
-// exists. Game's random-opening mode reaches off-policy positions with it.
+// exists: Agent::exploratory_move's default.
 Move pick_uniform_random_play(const MoveRequest& req, std::mt19937_64& rng);
 
 class Agent {
@@ -103,6 +103,13 @@ class Agent {
   int thread_id() const { return thread_id_; }
 
   virtual MoveDecision make_move(const MoveRequest& req) = 0;
+
+  // Called in place of make_move() at a turn of a game's random opening
+  // (Game::set_random_opening), to reach positions the agent's own play would
+  // not. By default a uniformly random play (pick_uniform_random_play) from
+  // the game's opening `rng`; an agent may instead draw from its own
+  // preferences, keeping the positions plausible.
+  virtual MoveDecision exploratory_move(const MoveRequest& req, std::mt19937_64& rng);
 
   // Called at the start of each game. An Agent instance plays many games in
   // sequence, so this is where a stateful agent resets.

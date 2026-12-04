@@ -184,6 +184,22 @@ next decision. That cost about 4K leaf evaluations a game.
 1. **Cheap self-play:** `candidates=50`, exploration with the first trainable
    row at its end, and labeling removed. Measure games a second, the leaf's
    share of the time, and where the rest goes.
+   - **Built.** Labeling is removed (scz#569). The game's random opening asks
+     each agent for its exploratory move (`Agent::exploratory_move`, uniformly
+     random by default), and DeepBot draws it among its `explore_moves` best
+     values at `explore_temperature`. `deep_bot` self-play opens with
+     `explore_plies_mean` such plies (default 4), and its DeepBot values
+     static equity's top 50 (`candidates=50`).
+   - **Speed**, self-play of release 32 of the `deep_bot` tag v1 on one
+     machine: about 73 games a second at the defaults, against 4.2 for the
+     every-legal-move player in the same conditions. Varying the candidates
+     gives 156 games a second at 10 and 40 at 100. That is about 0.2 ms a
+     game per candidate, the leaf's ~100K evaluations a second, so at 50 the
+     leaf is about three quarters of the time. The CPU is mostly idle: about
+     5 of 28 cores busy.
+   - **Exploration:** in 3,000 games, 31% had no exploratory ply after the
+     first, and 0.4% explored past their whole eligible region and were
+     dropped, as a rounded exponential of mean 4 predicts.
 2. **The prefilter test:** the per-turn test with the two-blank skip and the
    blank rule, the record's new fields, and the missed games as their own
    `.slog`. Check the blank rule against phase 5's 200-game reading.

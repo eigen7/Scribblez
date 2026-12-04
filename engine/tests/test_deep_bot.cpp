@@ -24,10 +24,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <climits>
+#include <cmath>
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <span>
 #include <utility>
 #include <vector>
@@ -428,6 +431,73 @@ TEST(DeepBot, TheBestValueIsTheEarliestOnTies) {
   const Move m = Move::pass();
   EXPECT_EQ(best_value({{m, 0.2}, {m, 0.5}, {m, 0.5}, {m, 0.1}}), 1u);
   EXPECT_EQ(best_value({{m, 0.7}}), 0u);
+}
+
+// An exploratory draw stays among the `moves` best, the best alone at one
+// move or a temperature near 0.
+TEST(DeepBot, AnExploratoryDrawIsAmongTheBestFew) {
+  const Move m = Move::pass();
+  const std::vector<CandidateValue> values = {{m, 0.1}, {m, 0.5}, {m, 0.49}, {m, 0.2}, {m, 0.48}};
+  std::mt19937_64 rng(3);
+  std::array<int, 5> counts{};
+  for (int i = 0; i < 3000; ++i) ++counts[explore_pick(values, 3, 1e6, rng)];
+  EXPECT_EQ(counts[0] + counts[3], 0);
+  for (size_t i : {1u, 2u, 4u}) EXPECT_NEAR(counts[i], 1000, 150) << i;
+  for (int i = 0; i < 20; ++i) {
+    EXPECT_EQ(explore_pick(values, 1, 1e6, rng), 1u);
+    EXPECT_EQ(explore_pick(values, 5, 1e-6, rng), 1u);
+  }
+}
+
+// Each move's probability is proportional to exp(value / temperature): two
+// moves 0.02 apart at temperature 0.02 are drawn e to 1.
+TEST(DeepBot, AnExploratoryDrawWeighsByTemperature) {
+  const Move m = Move::pass();
+  const std::vector<CandidateValue> values = {{m, 0.40}, {m, 0.42}};
+  std::mt19937_64 rng(5);
+  int best = 0;
+  constexpr int kDraws = 20000;
+  for (int i = 0; i < kDraws; ++i) best += explore_pick(values, 2, 0.02, rng) == 1 ? 1 : 0;
+  EXPECT_NEAR(double(best) / kDraws, std::exp(1.0) / (1 + std::exp(1.0)), 0.015);
+}
+
+namespace {
+
+// DeepBot's moves in a game against itself opening with `plies` exploratory
+// plies, and the plies the game recorded as its random opening.
+std::pair<std::vector<Move>, int> self_play(const DeepBot::Params& params, int plies) {
+  DeepBot a(params, backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
+  DeepBot b(params, backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
+  Game g(a, b, nwl23(), /*seed=*/1);
+  g.set_random_opening(plies);
+  g.play();
+  const GameLogStorage log = g.extract_log();
+  std::vector<Move> moves;
+  for (const TurnRecord& t : log.turns) moves.push_back(t.move);
+  return {moves, log.num_random_opening_plies};
+}
+
+}  // namespace
+
+// The game's random opening asks DeepBot for its exploratory moves: drawn
+// among one move, they are its own play; among a few at a high temperature,
+// the opening strays from it.
+TEST(DeepBot, ARandomOpeningPlaysItsExploratoryMoves) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  DeepBot::Params greedy = belief_params(8);
+  greedy.explore_moves = 1;
+  const auto [own, none] = self_play(greedy, 0);
+  const auto [opened, plies] = self_play(greedy, 4);
+  EXPECT_EQ(none, 0);
+  EXPECT_EQ(plies, 4);
+  EXPECT_EQ(opened, own);
+  DeepBot::Params wide = greedy;
+  wide.explore_moves = 8;
+  wide.explore_temperature = 1.0;
+  const auto [explored, explored_plies] = self_play(wide, 4);
+  EXPECT_EQ(explored_plies, 4);
+  EXPECT_NE(std::vector<Move>(explored.begin(), explored.begin() + 4),
+            std::vector<Move>(own.begin(), own.begin() + 4));
 }
 
 // In belief mode a candidate is one leaf, under the turn's belief: before the

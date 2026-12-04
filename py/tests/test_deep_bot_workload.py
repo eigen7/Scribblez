@@ -115,10 +115,11 @@ def _ctx(tmp_path, role: str, max_cycles: int = 1, worker_id: str = "local-0") -
 def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeypatch):
     paths = SPEC.paths("t", tmp_path)
     _publish(paths, 0)
-    played, sidecar_models = [], []
+    played, sidecar_models, openings = [], [], []
 
     def run_games(out_dir, player_spec, **kwargs):
         played.append(player_spec)
+        openings.append(kwargs["random_opening_mean"])
         (out_dir / f"{out_dir.name}.slog").write_bytes(b"x")
         if len(played) == 1:
             # Only the first chunk's games made prefilter records.
@@ -141,10 +142,13 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
         leaf, leave = (release.export_path(paths, number, kind) for kind in (LEAF, LEAVE))
         return (
             f"--type=deepbot-endgame --leaf-model={leaf} --leave-inference={leave} "
-            "--candidates=0 --opp-leaves=16 --belief-mode"
+            "--candidates=50 --opp-leaves=16 --explore-moves=5 --explore-temperature=0.02 "
+            "--belief-mode"
         )
 
     assert played == [spec(0), spec(1)]
+    # Self-play opens each game with DeepBot's exploratory plies.
+    assert openings == [PARAMS.explore_plies_mean] * 2
     assert sidecar_models == [release.export_path(paths, n, LEAVE) for n in (0, 1)]
     staged = sorted(p.suffix for p in (paths.data_dir / "staging").iterdir())
     assert staged == [".belief", ".belief", ".forgone", ".forgone", ".prefilter", ".slog", ".slog"]
@@ -165,11 +169,15 @@ def test_a_generator_without_a_release_fails(tmp_path):
 def test_the_policy_params_name_deepbots_options(tmp_path):
     known = replace(PARAMS, candidates=10, belief_mode=False, opp_leaves=8)
     spec = deep_bot.deepbot_spec(Path("leaf.onnx"), Path("leave.onnx"), known)
-    assert spec.endswith("--candidates=10 --opp-leaves=8")
+    assert spec.endswith(
+        "--candidates=10 --opp-leaves=8 --explore-moves=5 --explore-temperature=0.02"
+    )
     greedy = deep_bot.deepbot_spec(Path("leaf.onnx"), Path("leave.onnx"), PARAMS)
     assert greedy.endswith("--belief-mode")
     with pytest.raises(ParamsError, match="games_per_chunk"):
         replace(PARAMS, games_per_chunk=0)
+    with pytest.raises(ParamsError, match="explore_temperature"):
+        replace(PARAMS, explore_temperature=0.0)
     with pytest.raises(ParamsError, match="search_first_deals"):
         replace(PARAMS, search_first_deals=0)
 
@@ -344,7 +352,10 @@ def test_the_worker_plays_its_match_and_analyzes_with_hastybots(paths, tmp_path,
     inbox = paths.match_inbox_dir("local-0")
     (player0, player1, pairs, seed, slog_dir) = played[0]
     assert f"--leaf-model={inbox / release.export_rel(2, LEAF)}" in player0
-    assert "--candidates=0 --opp-leaves=16 --belief-mode" in player0
+    assert (
+        "--candidates=50 --opp-leaves=16 --explore-moves=5 --explore-temperature=0.02 --belief-mode"
+        in player0
+    )
     assert player1 == matches.HASTYBOT_SPEC
     assert (pairs, seed, slog_dir) == (2, 7, None)  # the games are not kept
     (spec,) = analyzed
@@ -388,7 +399,8 @@ def test_the_match_against_release_0_plays_its_leafbot(paths, tmp_path, monkeypa
     assert played == [
         f"--type=deepbot-endgame --leaf-model={inbox / release.export_rel(0, LEAF)} "
         f"--leave-inference={inbox / release.export_rel(0, LEAVE)} "
-        "--candidates=0 --opp-leaves=16 --belief-mode"
+        "--candidates=50 --opp-leaves=16 --explore-moves=5 --explore-temperature=0.02 "
+        "--belief-mode"
     ]
     assert not (paths.data_dir / leaf_positions.rel(2)).exists()  # analyzed with HastyBot's
 
