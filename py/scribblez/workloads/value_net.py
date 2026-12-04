@@ -40,6 +40,7 @@ from scribblez.params import param
 from scribblez.paths import MATCH_RESULTS_DIR, TagPaths
 from scribblez.trunk_arms import NORMALIZE_SCALAR_HELP, TRUNK_CONV, TRUNK_TRANSFORMER, TRUNKS
 from scribblez.value_net import positions as value_positions
+from scribblez.value_net.wld_loss import CROSS_ENTROPY, EXPECTED_SCORE_MSE, WLD_LOSSES
 from scribblez.workloads import known_position_inputs, positions_backfill
 from scribblez.workloads.base import (
     TRT_WORKSPACE_GB,
@@ -133,6 +134,18 @@ class ValueNetParams:
         "weight of the mean square of the normalization layers' inputs, whose scale the task "
         "losses cannot see and which otherwise grows past FP16's range (scribblez/norm_inputs.py)",
     )
+    # The value head's loss, and the luck correction
+    # (docs/plans/deep_bot_luck_correction.md).
+    wld_loss: str = param(
+        CROSS_ENTROPY,
+        "the value head's loss: 'cross_entropy' against the result, or 'expected_score_mse', "
+        "the squared error of P(W) + P(D)/2, which the luck correction needs",
+    )
+    luck_weight: float = param(
+        0.0,
+        "the share of each row's luck (the .luck sidecars') subtracted from its result; "
+        "needs expected_score_mse; 0 = none",
+    )
     # Model (value_net/model.py).
     trunk: str = param(
         TRUNK_TRANSFORMER,
@@ -181,6 +194,14 @@ class ValueNetParams:
     analysis_opp_leaves: int = param(
         128, "the opponent's leaves the Positions tab's analysis values each move over"
     )
+
+    def __post_init__(self):
+        if self.wld_loss not in WLD_LOSSES:
+            raise params_mod.ParamsError(f"wld_loss must be one of {WLD_LOSSES}")
+        if self.luck_weight < 0:
+            raise params_mod.ParamsError(f"luck_weight must be >= 0, got {self.luck_weight}")
+        if self.luck_weight > 0 and self.wld_loss != EXPECTED_SCORE_MSE:
+            raise params_mod.ParamsError("luck_weight needs wld_loss=expected_score_mse")
 
 
 # The trainer's peak GPU memory in GiB, measured 2026-10-23 on the RTX 5000 Ada

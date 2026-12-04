@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
 _ENGINE_DIR = Path(__file__).resolve().parents[2] / "target" / "engine"
 
@@ -19,6 +20,7 @@ if not (_ENGINE_DIR / "libscribblez_ffi.so").is_file():
 from scribblez import ffi, workloads  # noqa: E402
 from scribblez.dataset import SlogDataset  # noqa: E402
 from scribblez.generational.optim import recalibrate_batchnorm  # noqa: E402
+from scribblez.params import ParamsError  # noqa: E402
 from scribblez.paths import TagPaths  # noqa: E402
 from scribblez.position_eval.train_loop import run_epoch  # noqa: E402
 from scribblez.rack_inference import win_table  # noqa: E402
@@ -45,6 +47,7 @@ from scribblez.value_net.model import (  # noqa: E402
     ValueNetModel,
     ValueNetShape,
 )
+from scribblez.value_net.wld_loss import EXPECTED_SCORE_MSE  # noqa: E402
 from scribblez.workloads import value_net  # noqa: E402
 from scribblez.workloads.base import TRT_WORKSPACE_GB  # noqa: E402
 
@@ -222,6 +225,53 @@ def test_training_forwards_report_the_norm_input_penalty(batches, trunk):
         losses["total"], unpenalized["total"] + cfg.lambda_norm_input * out[NORM_INPUT]
     )
     assert set(model.eval()(*inputs)) == set(model.heads)
+
+
+def test_the_luck_correction_trains_the_expected_score_against_the_corrected_result(batches):
+    """Under expected_score_mse the value loss is the squared error of
+    P(W) + P(D)/2 against the result less luck_weight times the row's luck;
+    cross-entropy, the default, ignores the luck."""
+    torch.manual_seed(0)
+    model = ValueNetModel(_shape("conv"))
+    batch = batches[0]
+    with torch.no_grad():
+        out = model(batch["input_spatial"], batch["input_scalar"])
+    targets = {k: batch[k].clone() for k in model.target_keys()}
+    targets["luck"] = torch.linspace(-0.3, 0.3, len(targets["luck"]))[:, None]
+    probs = torch.softmax(out["wld"].float(), dim=1)
+    expected = probs[:, 0] + 0.5 * probs[:, 1]
+    result = targets["wld"][:, 0] + 0.5 * targets["wld"][:, 1]
+    cfg = unit.loss_config(value_net.ValueNetParams())
+    ce = model.compute_loss(out, targets, cfg)["wld"]
+    torch.testing.assert_close(ce, F.cross_entropy(out["wld"], targets["wld"]))
+    for weight in (0.0, 1.0):
+        mse = dataclasses.replace(cfg, wld_loss=EXPECTED_SCORE_MSE, luck_weight=weight)
+        want = ((expected - (result - weight * targets["luck"][:, 0])) ** 2).mean()
+        torch.testing.assert_close(model.compute_loss(out, targets, mse)["wld"], want)
+
+
+def test_luck_metrics_bound_the_noise_the_correction_removes():
+    """The corrected error is lower by the noise variance removed, and the
+    lower bound divides that by the raw error; rows without luck report none."""
+    outcome = np.array([1.0, 0.0, 1.0, 0.0])
+    luck = np.array([0.2, -0.1, -0.2, 0.1])
+    expected = np.full(4, 0.5)
+    m = evaluation.luck_metrics({"outcome": outcome, "luck": luck, "expected": expected})
+    assert m["eval_target_var_raw"] == pytest.approx(0.25)
+    assert m["eval_target_var_luck"] == pytest.approx(np.var(outcome - luck))
+    assert m["eval_model_mse_raw"] == pytest.approx(0.25)
+    assert m["eval_model_mse_luck"] == pytest.approx(np.mean((0.5 - outcome + luck) ** 2))
+    cut = (m["eval_model_mse_raw"] - m["eval_model_mse_luck"]) / m["eval_model_mse_raw"]
+    assert m["eval_luck_noise_cut_min"] == pytest.approx(cut)
+    assert evaluation.luck_metrics({"outcome": outcome, "luck": np.zeros(4)}) == {}
+
+
+def test_the_luck_weight_needs_the_expected_score_loss():
+    with pytest.raises(ParamsError, match="expected_score_mse"):
+        value_net.ValueNetParams(luck_weight=0.5)
+    with pytest.raises(ParamsError, match="wld_loss"):
+        value_net.ValueNetParams(wld_loss="hinge")
+    value_net.ValueNetParams(wld_loss=EXPECTED_SCORE_MSE, luck_weight=1.0)
 
 
 def test_square_points_loss_reads_only_empty_squares():

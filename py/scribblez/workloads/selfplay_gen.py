@@ -266,13 +266,15 @@ def generate_cycles(
     games_per_chunk: int = GAMES_PER_CHUNK,
     optional_suffixes: tuple[str, ...] = (),
     side_dirs: tuple[str, ...] = (),
+    luck_samples: int = 0,
 ) -> int:
     """`generate` with each cycle's player and sidecar writer asked of
     `next_cycle` as the cycle starts. Every chunk carries `sidecar_suffixes`,
     whichever cycle wrote it, and those of `optional_suffixes` it has. The
     .slog files of a chunk's `side_dirs`, subdirectories play_game or the
     sidecar writer made, go with the same sidecars to the same-named dir under
-    the data dir, outside the generations."""
+    the data dir, outside the generations. `luck_samples` > 0 rates each
+    refill's luck for the .luck sidecars (selfplay.run_games)."""
     if not 0 < games_per_chunk <= GAMES_PER_CHUNK:
         raise ValueError(f"games_per_chunk must be in 1..{GAMES_PER_CHUNK}, got {games_per_chunk}")
     p = ctx.params
@@ -298,6 +300,7 @@ def generate_cycles(
                 player_spec=plan.player_spec,
                 random_opening_mean=random_opening_mean,
                 face_up_leaves=face_up_leaves,
+                luck_samples=luck_samples,
             )
             if rc != 0:
                 _publish(stats, deliverer.drain(), games_per_chunk)
