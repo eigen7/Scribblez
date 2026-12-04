@@ -172,40 +172,12 @@ in its chunks become stray files that nothing reads.
 
 ## Follow-up: correcting for the luck of the draw
 
-A separate plan, after the cheap self-play runs. This is the idea, in the
-style of AIVAT (Burch et al., 2018): subtract from a game's result the part a
-value function attributes to the draws. The mean is unchanged and the
-variance falls.
-
-- **The chance events are the draws.** A draw's luck shows at the drawer's
-  next decision, whose greedy value self-play already computes. The
-  opponent's move in between doesn't depend on the draw: the opponent plays
-  in belief mode, from its own rack and its belief.
-- **A draw's luck term:** the drawer's next decision value with the actual
-  draw, minus its mean over `M` redraws from the true bag, holding the
-  opponent's move fixed. The generator knows the true bag.
-  - Each redraw costs a move generation and up to 50 leaf evaluations.
-  - At `M` = 4 that is about 200 evaluations a turn, or about 4K a game.
-- **A row's corrected target:** the result minus the luck terms of every draw
-  its input doesn't show, signed by player. That includes the opponent's last
-  draw, which a row's opponent leave leaves out.
-  - It stays unbiased for any fixed value function evaluated the same way at
-    the actual draw and the redraws, so the generator's slightly stale leaf is
-    fine.
-  - After exploration play is greedy, so the policy adds no terms of its own.
-- **The loss:** a corrected target is an expected score that can fall
-  outside [0, 1]: a player who won despite poor draws scores above 1. So the
-  win/draw/loss cross-entropy can't take it.
-  - Mean squared error on the expected score, P(W) + ½P(D), has the corrected
-    target's mean as its minimizer for any real target.
-  - Binary cross-entropy shares that minimizer but has no lower bound on a
-    target outside [0, 1], so one extreme row can saturate its prediction.
-  - Draws are rare, so the win/draw/loss head can train through its
-    expected-score projection.
-  - The score-difference head can take the same correction, with its own
-    value as the value function.
-- **For that plan to settle:** the value at a turn the endgame solver plays,
-  and how corrected and raw targets mix while a value function is still weak.
+Planned in [deep_bot_luck_correction.md](deep_bot_luck_correction.md): the
+generator rates each draw against draws sampled from the true bag, with a
+leave-table baseline and then a draw network, and the leaf trains on the
+result minus the luck of the draws its row could not see. It replaces this
+plan's first sketch, which rated a draw by the leaf's value at the drawer's
+next decision. That cost about 4K leaf evaluations a game.
 
 ## Phases
 
@@ -216,7 +188,8 @@ variance falls.
    blank rule, the record's new fields, and the missed games as their own
    `.slog`. Check the blank rule against phase 5's 200-game reading.
 3. **A run** of the cheap self-play, launched by hand from a `deep_bot` tag.
-4. **The luck correction**, planned separately.
+4. **The luck correction**, planned in
+   [deep_bot_luck_correction.md](deep_bot_luck_correction.md).
 
 ## Open questions
 
