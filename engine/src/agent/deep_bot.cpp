@@ -18,6 +18,20 @@
 
 namespace scribblez {
 
+namespace {
+
+// Decorrelates a turn's test draw from the other draws its seed makes.
+constexpr uint64_t kPrefilterDrawSalt = 0x3C6EF372FE94F82BULL;
+
+bool places_blank(const Move& m) {
+  if (m.type() != MoveType::PLAY) return false;
+  for (int i = 0; i < m.num_glyphs(); ++i)
+    if (m.glyph(i).is_blank()) return true;
+  return false;
+}
+
+}  // namespace
+
 std::vector<WeightedLeave> weighted_leaves(const std::vector<Rack>& draws) {
   std::vector<WeightedLeave> out;
   const double share = 1.0 / double(draws.size());
@@ -62,8 +76,19 @@ size_t explore_pick(const std::vector<CandidateValue>& values, int moves, double
   return ranked[pick(rng)].second;
 }
 
+std::vector<size_t> blank_rule_kept(const std::vector<Move>& moves) {
+  int top = 0;
+  for (const Move& m : moves) top = std::max(top, int(m.score()));
+  std::vector<size_t> out;
+  for (size_t i = 0; i < moves.size(); ++i)
+    if (!places_blank(moves[i]) || int(moves[i].score()) > top - kBlankRuleMargin) out.push_back(i);
+  return out;
+}
+
 PrefilterTurn prefilter_turn(const std::vector<CandidateValue>& values) {
-  PrefilterTurn out{.legal = int(values.size()), .best_rank = int(best_value(values)) + 1};
+  PrefilterTurn out{.legal = int(values.size()),
+                    .valued = int(values.size()),
+                    .best_rank = int(best_value(values)) + 1};
   double best = -1;
   size_t next = 0;
   for (size_t i = 0; i < values.size(); ++i) {
@@ -117,18 +142,57 @@ MoveDecision DeepBot::make_move(const MoveRequest& req) {
   const std::vector<Move> moves =
     equity_top_k(req, params_.candidates > 0 ? params_.candidates : INT_MAX);
   MoveDecision decision(moves.front());
-  if (moves.size() == 1) {
-    if (params_.candidates == 0) decision.prefilter = {.legal = 1, .best_rank = 1};
-    return decision;
+  if (moves.size() > 1) {
+    decision.values = valued(req, moves, q);
+    decision.move = decision.values[best_value(decision.values)].move;
   }
-  decision.values = valued(req, moves, q);
-  decision.move = decision.values[best_value(decision.values)].move;
-  if (params_.candidates == 0) decision.prefilter = prefilter_turn(decision.values);
+  decision.prefilter = prefilter_record(req, q, decision);
   return decision;
+}
+
+PrefilterTurn DeepBot::prefilter_record(const MoveRequest& req, const belief::LeaveQuery& q,
+                                        const MoveDecision& decision) const {
+  PrefilterTurn r;
+  if (params_.candidates == 0) {
+    r = decision.values.empty() ? PrefilterTurn{.legal = 1, .valued = 1, .best_rank = 1}
+                                : prefilter_turn(decision.values);
+  } else if (tests_this_turn(req)) {
+    r = prefilter_test(req, q);
+  } else {
+    return {};
+  }
+  r.keep = r.best_rank > params_.prefilter_keep_k;
+  return r;
+}
+
+bool DeepBot::tests_this_turn(const MoveRequest& req) const {
+  if (params_.prefilter_probability <= 0 || req.my_rack.blanks() >= 2) return false;
+  // A uniform draw in [0, 1) from the seed's top 53 bits.
+  const uint64_t draw = util::splitmix64(turn_seed() ^ kPrefilterDrawSalt) >> 11;
+  return double(draw) * 0x1p-53 < params_.prefilter_probability;
+}
+
+PrefilterTurn DeepBot::prefilter_test(const MoveRequest& req, const belief::LeaveQuery& q) const {
+  const std::vector<Move> all = equity_top_k(req, INT_MAX);
+  if (all.size() == 1) return {.legal = 1, .valued = 1, .best_rank = 1};
+  const std::vector<size_t> kept = blank_rule_kept(all);
+  std::vector<Move> moves;
+  moves.reserve(kept.size());
+  for (size_t i : kept) moves.push_back(all[i]);
+  const std::vector<CandidateValue> v = valued(req, moves, q);
+  // Every legal move in static equity's order, those left unvalued at 0.
+  std::vector<CandidateValue> ranked;
+  ranked.reserve(all.size());
+  for (const Move& m : all) ranked.push_back({m, 0.0});
+  for (size_t j = 0; j < kept.size(); ++j) ranked[kept[j]].value = v[j].value;
+  PrefilterTurn r = prefilter_turn(ranked);
+  r.valued = int(kept.size());
+  return r;
 }
 
 MoveDecision DeepBot::exploratory_move(const MoveRequest& req, std::mt19937_64& rng) {
   MoveDecision decision = make_move(req);
+  decision.prefilter.exploring = decision.prefilter.legal > 0;
   if (decision.values.size() > 1) {
     const size_t i =
       explore_pick(decision.values, params_.explore_moves, params_.explore_temperature, rng);

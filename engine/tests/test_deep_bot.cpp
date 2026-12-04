@@ -576,6 +576,7 @@ TEST(DeepBot, APrefilterRecordIsTheBestsRankAndEachCutoffsShortfall) {
   values[29].value = 0.9;
   const PrefilterTurn r = prefilter_turn(values);
   EXPECT_EQ(r.legal, 40);
+  EXPECT_EQ(r.valued, 40);
   EXPECT_EQ(r.best_rank, 30);
   // K = 5, 10, 20, 50, 100: the last two hold every move.
   const std::array<float, 5> want = {0.5f, 0.5f, 0.3f, 0.0f, 0.0f};
@@ -592,10 +593,78 @@ TEST(DeepBot, AGreedyPlayerRecordsEveryTurnsPrefilterAndACappedOneNone) {
     EXPECT_EQ(log.turns[size_t(t.turn)].player, 0);
     EXPECT_GE(t.record.best_rank, 1);
     EXPECT_LE(t.record.best_rank, t.record.legal);
+    EXPECT_EQ(t.record.valued, t.record.legal);
   }
   DeepBot capped(belief_params(4),
                  backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
   EXPECT_TRUE(play_log(capped).prefilter.empty());
+}
+
+namespace {
+
+// A play of `n` tiles at row 7 from column 0 scoring `score`, the first a
+// blank if `blank`.
+Move row_play(int score, bool blank, int n = 2) {
+  std::array<Glyph, 2> glyphs = {
+    blank ? Glyph::of_blank(Tile::from_char('A')) : Glyph::of(Tile::from_char('A')),
+    Glyph::of(Tile::from_char('T'))};
+  return Move::play(true, 7, uint16_t((1u << n) - 1), uint16_t(score), glyphs.data(), n);
+}
+
+}  // namespace
+
+// The blank rule leaves unvalued only the plays of a blank 40 or more points
+// below the turn's top score.
+TEST(DeepBot, TheBlankRuleSkipsOnlyFarWorsePlaysOfABlank) {
+  const std::vector<Move> moves = {row_play(60, false), row_play(25, true), row_play(20, true),
+                                   row_play(10, false), Move::pass()};
+  EXPECT_EQ(blank_rule_kept(moves), (std::vector<size_t>{0, 1, 3, 4}));
+}
+
+// Testing every turn makes a record at each of them, and the player still
+// plays its own top-candidate moves; a record beyond the keep cutoff marks
+// its game.
+TEST(DeepBot, ATestTurnRecordsWithoutChangingTheMove) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  DeepBot plain(belief_params(4),
+                backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
+  DeepBot::Params p = belief_params(4);
+  p.prefilter_probability = 1.0;
+  p.prefilter_keep_k = 2;
+  DeepBot tested(p, backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
+  const GameLogStorage want = play_log(plain);
+  const GameLogStorage log = play_log(tested);
+  ASSERT_EQ(log.turns.size(), want.turns.size());
+  for (size_t t = 0; t < log.turns.size(); ++t) EXPECT_EQ(log.turns[t].move, want.turns[t].move);
+  ASSERT_GT(log.prefilter.size(), 5u);
+  EXPECT_LE(int(log.prefilter.size()), valued_turns(log));
+  bool kept = false;
+  for (const PrefilteredTurn& t : log.prefilter) {
+    EXPECT_EQ(log.turns[size_t(t.turn)].player, 0);
+    EXPECT_GE(t.record.legal, t.record.valued);
+    EXPECT_GE(t.record.valued, 1);
+    EXPECT_LE(t.record.best_rank, t.record.legal);
+    EXPECT_EQ(t.record.keep, t.record.best_rank > 2);
+    EXPECT_FALSE(t.record.exploring);
+    kept |= t.record.keep;
+  }
+  EXPECT_TRUE(kept);
+}
+
+// A test at an exploratory move says so.
+TEST(DeepBot, ATestAtAnExploratoryMoveIsMarked) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  DeepBot::Params p = belief_params(4);
+  p.prefilter_probability = 1.0;
+  DeepBot a(p, backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
+  DeepBot b(p, backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
+  Game g(a, b, nwl23(), /*seed=*/1);
+  g.set_random_opening(3);
+  g.play();
+  const GameLogStorage log = g.extract_log();
+  ASSERT_GT(log.prefilter.size(), 3u);
+  for (const PrefilteredTurn& t : log.prefilter)
+    EXPECT_EQ(t.record.exploring, t.turn < 3) << t.turn;
 }
 
 // The monte-carlo leaf (sim/monte_carlo_leaf_values.h) plays each leaf out

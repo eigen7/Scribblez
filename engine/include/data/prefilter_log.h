@@ -9,7 +9,7 @@
 //
 // File layout (little-endian, packed):
 //   [PrefilterFileHeader                                   44 B]
-//   [PrefilterEntry x num_turns, in game and turn order    40 B each]
+//   [PrefilterEntry x num_turns, in game and turn order    48 B each]
 
 #include "agent/prefilter_turn.h"
 
@@ -23,7 +23,7 @@ namespace scribblez {
 
 // "PFLT" in little-endian.
 inline constexpr uint32_t kPrefilterMagic = 0x544C4650u;
-inline constexpr uint16_t kPrefilterVersion = 1;
+inline constexpr uint16_t kPrefilterVersion = 2;
 inline constexpr const char* kPrefilterExtension = ".prefilter";
 inline constexpr size_t kPrefilterBindingSize = 16;
 
@@ -47,10 +47,12 @@ struct PrefilterEntry {
   uint32_t turn;  // the record index
   uint32_t bag;   // tiles in the bag before the turn
   uint32_t legal;
+  uint32_t valued;
   uint32_t best_rank;
   std::array<float, kPrefilterKs.size()> shortfall;
+  uint32_t exploring;  // 1 for an exploratory move
 };
-static_assert(sizeof(PrefilterEntry) == 40, "PrefilterEntry must be 40 bytes");
+static_assert(sizeof(PrefilterEntry) == 48, "PrefilterEntry must be 48 bytes");
 
 #pragma pack(pop)
 
