@@ -4,6 +4,7 @@
 #include "game/tile_counts.h"
 
 #include <random>
+#include <span>
 #include <vector>
 
 namespace scribblez {
@@ -24,6 +25,9 @@ class TwoEndedBag {
   // bag equally likely and so keeps later draws uniform.
   void put_back(Tile t);
   int size() const { return int(tiles_.size()); }
+  // The tiles left, in no meaningful order for a caller: what a draw comes
+  // from, for a rater of its luck (game/draw_luck.h).
+  std::span<const Tile> tiles() const { return tiles_; }
 
  private:
   std::vector<Tile> tiles_;  // seat 0 draws from the front, seat 1 from the back

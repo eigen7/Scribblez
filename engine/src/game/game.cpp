@@ -3,6 +3,7 @@
 #include "util/assert.h"
 
 #include <utility>
+#include <vector>
 
 namespace scribblez {
 
@@ -40,6 +41,12 @@ void Game::set_face_up_leaves(bool on) {
   face_up_leaves_ = on;
 }
 
+void Game::set_draw_luck(const DrawLuckRater* rater) {
+  RELEASE_ASSERT(log_.turns.empty(), "must be set before play() begins");
+  draw_luck_ = rater;
+  luck_rng_.seed(seed_ ^ 0x2545F4914F6CDD1DULL);
+}
+
 void Game::set_max_plies(int plies) {
   RELEASE_ASSERT(log_.turns.empty(), "must be set before play() begins");
   RELEASE_ASSERT(plies >= 1);
@@ -56,17 +63,30 @@ const Rack& Game::visible_opp_rack(int mover) const {
   return kHidden;
 }
 
-void Game::refill_rack(int p, Rack* drawn_out) {
+void Game::refill_rack(int p, Rack* drawn_out, int turn) {
+  RefillDraw draw{.turn = turn,
+                  .drawer = p,
+                  .leave = racks_[p],
+                  .spread = scores_[p] - scores_[1 - p],
+                  .opp_rack_size = racks_[1 - p].size()};
+  // The bag before the draw, which the rater samples from.
+  std::vector<Tile> bag;
+  if (draw_luck_) bag.assign(bag_.tiles().begin(), bag_.tiles().end());
   while (racks_[p].size() < RACK_SIZE && bag_.size() > 0) {
     const Tile t = bag_.draw(p);
     racks_[p].add(t);
+    draw.drawn.add(t);
     if (drawn_out) drawn_out->add(t);
+  }
+  if (draw_luck_ && !draw.drawn.empty()) {
+    draw.bag = bag;
+    log_.luck.push_back(draw_luck_->rate(draw, luck_rng_));
   }
 }
 
 void Game::play() {
   for (int p = 0; p < 2; ++p) {
-    refill_rack(p, /*drawn_out=*/nullptr);
+    refill_rack(p, /*drawn_out=*/nullptr, /*turn=*/-1);
   }
   log_.initial_racks[0] = racks_[0];
   log_.initial_racks[1] = racks_[1];
@@ -90,8 +110,8 @@ void Game::play_from(const Board& board, std::array<int, 2> scores,
   // see, so they seed the face-up-leaves view.
   leaves_ = known_racks;
   bag_ = TwoEndedBag(seed_, pool);
-  refill_rack(to_move, /*drawn_out=*/nullptr);
-  refill_rack(1 - to_move, /*drawn_out=*/nullptr);
+  refill_rack(to_move, /*drawn_out=*/nullptr, /*turn=*/-1);
+  refill_rack(1 - to_move, /*drawn_out=*/nullptr, /*turn=*/-1);
   for (int i = 0; i < returned_to_bag.size(); ++i) bag_.put_back(returned_to_bag.tiles()[i]);
   log_.initial_racks[0] = racks_[0];
   log_.initial_racks[1] = racks_[1];
@@ -158,14 +178,14 @@ void Game::play_loop(int start_player) {
       scores_[cur] += m.score();
       rec.score_delta = m.score();
       consecutive_zero_turns = 0;
-      refill_rack(cur, &rec.drawn);
+      refill_rack(cur, &rec.drawn, int(log_.turns.size()));
       if (racks_[cur].empty() && bag_.size() == 0) {
         rack_emptied = true;
       }
     } else if (m.type() == MoveType::EXCHANGE) {
       // Draw the replacements before the surrendered tiles rejoin the bag, so
       // this exchange cannot draw back what it just gave up.
-      refill_rack(cur, &rec.drawn);
+      refill_rack(cur, &rec.drawn, int(log_.turns.size()));
       for (int i = 0; i < n_glyphs; ++i) bag_.put_back(m.glyph(i).rack_tile());
       ++consecutive_zero_turns;
     } else {

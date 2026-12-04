@@ -64,6 +64,12 @@ def belief_slogs(tmp_path_factory) -> list[Path]:
 
 
 @pytest.fixture(scope="module")
+def luck_slogs(tmp_path_factory) -> list[Path]:
+    """The same games with .luck sidecars, each refill rated against 8 draws."""
+    return _write_slogs(tmp_path_factory.mktemp("luck_slogs"), "--luck=8")
+
+
+@pytest.fixture(scope="module")
 def batch(slogs) -> tuple[np.ndarray, np.ndarray, dict]:
     """(spatial (B, planes, 15, 15), scalar (B, SCALARS), targets), transposed
     rows included."""
@@ -97,6 +103,7 @@ def test_shapes_cover_the_row():
         ("square_points", (N, N)),
         ("going_out", (1,)),
         ("end_points", (1,)),
+        ("luck", (1,)),
     ]
     total = sum(int(np.prod(s.dims)) for s in inputs + targets)
     assert total == ffi.task_row_floats(_TASK)
@@ -419,3 +426,18 @@ def test_stalled_games_label_nobody_going_out(batch, slogs):
     rows = _rows_by_turn(slogs[0], 0, np.arange(int(meta["num_turns"])))
     assert (rows["end_points"][1:] == -rows["end_points"][:-1]).all()
     assert (rows["going_out"] == NOBODY_GOES_OUT).all()
+
+
+def _luck(slog_dir: Path) -> np.ndarray:
+    ds = SlogDataset(slog_dir, task=_TASK, apply_symmetry=False)
+    return np.concatenate([b["luck"].numpy()[:, 0] for b in ds.iter_batches(batch_size=64, seed=0)])
+
+
+def test_a_row_reads_its_luck_where_the_slog_has_a_luck_sidecar(slogs, luck_slogs):
+    """The engine's tests check each row's luck against its refills; here the
+    target reaches Python: nonzero and of both signs with a .luck, zero
+    without."""
+    luck = _luck(luck_slogs[0].parent)
+    assert (luck > 0).any() and (luck < 0).any()
+    assert np.all(np.abs(luck) < 5)
+    assert not _luck(slogs[0].parent).any()

@@ -1,7 +1,9 @@
 #include "arena/game_engine.h"
 
 #include "game/game.h"
+#include "lexicon/hasty_equity.h"
 #include "lexicon/lexicon.h"
+#include "sim/win_table_draw_luck.h"
 #include "util/assert.h"
 #include "util/exception.h"
 
@@ -51,6 +53,10 @@ GameEngine::GameEngine(const Params& params, const PlayerFactory::Params& player
   for (int i = 1; i < params_.threads; ++i) {
     agents_.push_back(PlayerFactory::make_players(player_params, /*thread_id=*/i));
   }
+  if (params_.luck_samples > 0) {
+    HastyEquity::ensure_initialized(Lexicon::instance().name());
+    draw_luck_ = std::make_unique<WinTableDrawLuck>(params_.luck_samples);
+  }
 }
 
 std::array<std::string, 2> GameEngine::player_names() const {
@@ -69,6 +75,7 @@ std::pair<EndGameAction, EndGameAction> GameEngine::play(int thread_idx,
   game.set_random_opening(pick_random_opening_plies(game_seed, params_.random_opening_mean));
   game.set_respect_projections(params_.respect_projections);
   game.set_face_up_leaves(params_.face_up_leaves);
+  if (draw_luck_) game.set_draw_luck(draw_luck_.get());
   game.play();
 
   // The Game stays valid for end_game, which reads only live game state.

@@ -43,6 +43,11 @@ class Game {
   // stay hidden. Each seat sees the other's leave in MoveRequest::opp_rack.
   void set_face_up_leaves(bool on);
 
+  // Rate each refill's luck with `rater` (game/draw_luck.h), which must
+  // outlive the game, recording it in GameLogStorage::luck. Its samples are
+  // drawn from the game's own stream, seeded from the game's seed.
+  void set_draw_luck(const DrawLuckRater* rater);
+
   // Stop after `plies` moves: the horizon of a value-truncated rollout
   // (docs/roadmap.md), whose final position is scored by the position
   // evaluation model. A game that ends naturally by then is not truncated, and
@@ -102,9 +107,12 @@ class Game {
   int random_opening_plies_ = 0;
   std::mt19937_64 opening_rng_;
   bool respect_projections_ = false;
+  const DrawLuckRater* draw_luck_ = nullptr;
+  std::mt19937_64 luck_rng_;
 
-  // `drawn_out`, when non-null, accumulates the tiles drawn.
-  void refill_rack(int p, Rack* drawn_out);
+  // Refill `p`'s rack after turn `turn` (-1 for the opening racks); `drawn_out`,
+  // when non-null, accumulates the tiles drawn.
+  void refill_rack(int p, Rack* drawn_out, int turn);
 
   // What the mover can know of the opponent's rack: all of it once the bag is
   // empty, else the public leave under face-up leaves, else nothing.

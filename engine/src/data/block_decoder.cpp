@@ -3,6 +3,7 @@
 #include "data/binary_log.h"
 #include "data/data_loader.h"
 #include "data/forgone_play_log.h"
+#include "data/luck_log.h"
 #include "training/rack_inference_task.h"
 #include "training/training_task.h"
 #include "training/value_net_task.h"
@@ -139,6 +140,10 @@ void BlockDecoder::decode_one(const char* buf, const std::string& path, uint32_t
       pos_.encode_row<ValueNetTask>(
         g, int(turn_idx), /*post_move=*/true, augment, out, /*forgone=*/{},
         opp_leave_override(buf, path, game_idx, turn_idx, augment.opp_leave, sidecars.belief));
+      if (sidecars.luck) {
+        out[ValueNetTask::kInputFloats + ValueNetTask::kLuckOffset] =
+          luck_of_row(sidecars.luck->game(game_idx), int(turn_idx), g.records[turn_idx].player);
+      }
       return;
   }
 }

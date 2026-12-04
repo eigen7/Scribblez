@@ -19,6 +19,7 @@
 namespace scribblez {
 
 class ForgoneSidecar;
+class LuckSidecar;
 
 namespace binlog {
 
@@ -26,6 +27,7 @@ namespace binlog {
 struct Sidecars {
   const ForgoneSidecar* forgone = nullptr;
   const BeliefSidecar* belief = nullptr;
+  const LuckSidecar* luck = nullptr;  // a value network row's, where its .slog has one
 };
 
 // Which training task a decoder emits. This fixes the row layout and, in the

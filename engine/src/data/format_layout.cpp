@@ -1,6 +1,7 @@
 #include "data/format_layout.h"
 
 #include "data/binary_log.h"
+#include "data/luck_log.h"
 #include "data/prefilter_log.h"
 #include "encoding/input_encoder.h"
 #include "encoding/value_net_input_encoder.h"
@@ -136,6 +137,8 @@ json::object build_structs() {
   s["SlogTurnBlob"] = struct_json<binlog::TurnBlob>();
   s["PrefilterFileHeader"] = struct_json<PrefilterFileHeader>();
   s["PrefilterEntry"] = struct_json<PrefilterEntry>();
+  s["LuckFileHeader"] = struct_json<LuckFileHeader>();
+  s["LuckEntry"] = struct_json<LuckEntry>();
   return s;
 }
 
@@ -150,6 +153,8 @@ json::object build_constants() {
                     {"version", kPrefilterVersion},
                     {"extension", kPrefilterExtension},
                     {"ks", json::value_from(kPrefilterKs)}};
+  // The .luck sidecar (data/luck_log.h).
+  c["luck"] = {{"magic", kLuckMagic}, {"version", kLuckVersion}, {"extension", kLuckExtension}};
   // The rack inference row (training/rack_inference_task.h): the version
   // models stamp, and the codes of a row's LeaveRowCause target.
   c["rack_inference"] = {{"format_version", kRackInferenceFormatVersion},

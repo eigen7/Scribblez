@@ -154,7 +154,9 @@ int pick_any_turn(const GameLog& log, std::mt19937_64& rng);
 // .slog files of `games_per_file` games each. Serialization and I/O happen
 // outside the lock, so producers are not blocked on disk. A .slog whose games
 // made prefilter records (GameLogStorage::prefilter) gets its .prefilter
-// sidecar (data/prefilter_log.h), written before it. The games with a record
+// sidecar (data/prefilter_log.h), and one whose games rated their refills'
+// luck (GameLogStorage::luck) its .luck sidecar (data/luck_log.h), both
+// written before it. The games with a record
 // marked to keep (PrefilterTurn::keep) are written again, as a .slog of the
 // same name under kPrefilterMissesDir, with their own .prefilter: the
 // prefilter research's misses (docs/plans/deep_bot_cheap_self_play.md).

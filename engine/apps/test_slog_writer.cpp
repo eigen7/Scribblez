@@ -3,14 +3,16 @@
 // real engine output without the lexicon mount.
 //
 //   test_slog_writer <output_dir> <num_games> <games_per_file> [--face-up-leaves]
-//                    [--beliefs=<draws>]
+//                    [--beliefs=<draws>] [--luck=<samples>]
 //
 // Games are played between two max-score agents over a ~70-word built-in
 // dictionary, with fixed per-game seeds. --face-up-leaves plays the variant and
 // stamps the file headers the way GameRunner does. --beliefs also writes each
 // .slog's .forgone and .belief sidecars (data/belief_log.h), the latter under
 // a stub rack inference model with <draws> stored draws per turn; it reads
-// HastyBot's leave values, as the value network rows do.
+// HastyBot's leave values, as the value network rows do. --luck rates each
+// refill's luck against <samples> draws (sim/win_table_draw_luck.h), for the
+// .luck sidecar, by the same leave values.
 
 #include "agent/agent.h"
 #include "belief/leave_params.h"
@@ -21,12 +23,14 @@
 #include "lexicon/dictionary.h"
 #include "lexicon/hasty_equity.h"
 #include "lexicon/leave_value_arrays.h"
+#include "sim/win_table_draw_luck.h"
 #include "util/io.h"
 
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <random>
 #include <string>
 
@@ -94,7 +98,7 @@ static void write_sidecars(const std::string& out_dir, const Dictionary& dict, i
 
 static const char* const kUsage =
   "Usage: test_slog_writer <output_dir> <num_games> <games_per_file> [--face-up-leaves] "
-  "[--beliefs=<draws>]\n";
+  "[--beliefs=<draws>] [--luck=<samples>]\n";
 
 int main(int argc, char* argv[]) {
   if (argc < 4) {
@@ -103,12 +107,15 @@ int main(int argc, char* argv[]) {
   }
   bool face_up = false;
   int belief_draws = -1;  // no sidecars
+  int luck_samples = 0;   // no .luck
   for (int i = 4; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--face-up-leaves") {
       face_up = true;
     } else if (arg.starts_with("--beliefs=")) {
       belief_draws = std::atoi(arg.c_str() + std::strlen("--beliefs="));
+    } else if (arg.starts_with("--luck=")) {
+      luck_samples = std::atoi(arg.c_str() + std::strlen("--luck="));
     } else {
       std::cerr << kUsage;
       return 1;
@@ -124,6 +131,11 @@ int main(int argc, char* argv[]) {
   }
 
   Dictionary dict = medium_dict();
+  std::unique_ptr<WinTableDrawLuck> luck;
+  if (luck_samples > 0) {
+    HastyEquity::init(HastyEquity::default_leaves_path("NWL23"), HastyEquity::default_peg_path());
+    luck = std::make_unique<WinTableDrawLuck>(luck_samples);
+  }
   binlog::BinaryLogWriter writer(out_dir, games_per_file,
                                  face_up ? binlog::kFlagFaceUpLeaves : uint16_t{0});
 
@@ -133,6 +145,7 @@ int main(int argc, char* argv[]) {
     HastyAgent a1(1, "A1", seed ^ 0x2222222222222222ULL);
     Game g(a0, a1, dict, seed);
     g.set_face_up_leaves(face_up);
+    if (luck) g.set_draw_luck(luck.get());
     g.play();
     writer.append(g.extract_log());
   }
