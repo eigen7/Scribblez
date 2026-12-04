@@ -12,6 +12,7 @@ import pytest
 import torch
 from scribblez import ffi
 from scribblez.dataset import SlogDataset
+from scribblez.draw_net.baseline import Baseline
 from scribblez.draw_net.model import TILE_KINDS, DrawValueModel
 from scribblez.trunk_arms import TRUNKS
 from scribblez.value_net.model import ValueNetModel, ValueNetShape
@@ -38,7 +39,13 @@ def test_the_rows_carry_the_context_the_draw_and_its_bag(batch):
     assert [name for name, _ in inputs] == ["input_spatial", "input_scalar", "input_draw"]
     assert inputs[:2] == [(s.name, s.dims) for s in ffi.task_input_shapes("value_net")]
     targets = [(s.name, s.dims) for s in ffi.task_target_shapes(_TASK)]
-    assert targets == [("wld", (3,)), ("bag", (TILE_KINDS,)), ("drew", (1,)), ("event", (2,))]
+    assert targets == [
+        ("wld", (3,)),
+        ("bag", (TILE_KINDS,)),
+        ("drew", (1,)),
+        ("spread", (1,)),
+        ("event", (2,)),
+    ]
     drew = batch["drew"].numpy()[:, 0] > 0
     draw, bag = batch["input_draw"].numpy(), batch["bag"].numpy()
     assert drew.any()
@@ -52,9 +59,10 @@ def _shape(trunk: str) -> ValueNetShape:
 
 
 @pytest.mark.parametrize("trunk", TRUNKS)
-def test_rating_many_draws_at_once_matches_rating_each(batch, trunk):
+@pytest.mark.parametrize("tile_tokens", [False, True])
+def test_rating_many_draws_at_once_matches_rating_each(batch, trunk, tile_tokens):
     torch.manual_seed(0)
-    model = DrawValueModel(_shape(trunk)).eval()
+    model = DrawValueModel(_shape(trunk), tile_tokens=tile_tokens).eval()
     spatial, scalar = batch["input_spatial"][:8], batch["input_scalar"][:8]
     draws = torch.stack([batch["input_draw"][:8], batch["bag"][:8].clamp(max=1)], dim=1)
     with torch.no_grad():
@@ -71,3 +79,32 @@ def test_a_new_draw_network_starts_from_a_value_networks_trunk():
         value.trunk.state_dict().items(), model.trunk.state_dict().values(), strict=True
     ):
         assert torch.equal(a, b), name
+
+
+def test_a_new_residual_model_rates_as_the_baseline(batch):
+    """Its correction starts at zero, so its logits are the baseline's."""
+    torch.manual_seed(2)
+    model = DrawValueModel(_shape("transformer"), residual=True, tile_tokens=True).eval()
+    base = torch.linspace(-2.0, 2.0, 8)
+    with torch.no_grad():
+        logits = model(
+            batch["input_spatial"][:8], batch["input_scalar"][:8], batch["input_draw"][:8], base
+        )
+    torch.testing.assert_close(logits, base)
+
+
+def _counts(letters: str) -> np.ndarray:
+    c = np.zeros(TILE_KINDS, dtype=np.int64)
+    for ch in letters:
+        c[TILE_KINDS - 1 if ch == "?" else ord(ch) - ord("A")] += 1
+    return c
+
+
+def test_a_seven_tile_rack_is_worth_its_sub_leaves_mean():
+    """And a lone blank is worth something, an empty rack nothing."""
+    baseline = Baseline()
+    seven = baseline.rack_value(_counts("AEINRST")[None])[0]
+    subs = baseline.rack_value(np.stack([_counts("AEINRST".replace(t, "", 1)) for t in "AEINRST"]))
+    assert seven == pytest.approx(subs.mean())
+    assert baseline.rack_value(np.stack([_counts("?"), _counts("")])).tolist()[1] == 0
+    assert baseline.rack_value(_counts("?")[None])[0] > 0

@@ -195,7 +195,8 @@ const ScribblezShape kDrawValueTargetShapes[] = {
   {scribblez::WldTarget::kName, scribblez::WldTarget::kDims, 1, 0},
   {scribblez::BagTarget::kName, scribblez::BagTarget::kDims, 1, 1},
   {scribblez::DrewTarget::kName, scribblez::DrewTarget::kDims, 1, 2},
-  {scribblez::EventTarget::kName, scribblez::EventTarget::kDims, 1, 3},
+  {scribblez::SpreadTarget::kName, scribblez::SpreadTarget::kDims, 1, 3},
+  {scribblez::EventTarget::kName, scribblez::EventTarget::kDims, 1, 4},
   {nullptr, nullptr, 0, 0},
 };
 

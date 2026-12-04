@@ -189,6 +189,8 @@ void BlockDecoder::decode_draw_row(const GameLog& g, uint32_t game_idx, uint32_t
   for (int k = 0; k < TILE_KINDS; ++k)
     labels[DrawValueTask::kBagOffset + k] = float(bag.count(Tile::of(k)));
   labels[DrawValueTask::kDrewOffset] = 1.0f;
+  labels[DrawValueTask::kSpreadOffset] =
+    float(rec.cumulative_scores[rec.player] - rec.cumulative_scores[1 - rec.player]);
 }
 
 template <typename Task>

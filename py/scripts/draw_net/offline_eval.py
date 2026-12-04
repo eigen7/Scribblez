@@ -27,12 +27,16 @@ from scribblez import workloads
 from scribblez.dataset import SlogDataset
 from scribblez.deep_bot import KINDS, VALUE, unit_set, units
 from scribblez.deep_bot.trainer import DeepBotState
-from scribblez.draw_net.model import DrawValueModel
+from scribblez.draw_net.baseline import Baseline
+from scribblez.draw_net.model import TILE_KINDS, DrawValueModel
 from scribblez.ffi import struct_dtype
 from scribblez.paths import TagPaths, add_mount_root_argument
 
 TASK = "draw_value"
 BATCH = 512
+# The value network row's per-tile blocks (engine encoding/value_net_input_encoder.h).
+MY_LEAVE0, UNSEEN0 = 0, 2 * TILE_KINDS
+EPS = 1e-4
 
 
 class Cpu:
@@ -44,7 +48,26 @@ def expected_result(batch: dict) -> torch.Tensor:
     return wld[:, 0] + 0.5 * wld[:, 1]
 
 
-def train(model: DrawValueModel, dirs: list[Path], epochs: int, device) -> None:
+def base_probs(baseline: Baseline, batch: dict, draws: np.ndarray) -> np.ndarray:
+    """(B, M) the baseline's win probability of `draws` (B, M, TILE_KINDS)
+    in each of `batch`'s contexts: the leave plus the draw, at the drawer's
+    lead, with the draw's tiles no longer unseen."""
+    scalar = batch["input_scalar"].numpy()
+    leave = scalar[:, MY_LEAVE0 : MY_LEAVE0 + TILE_KINDS]
+    unseen = scalar[:, UNSEEN0 : UNSEEN0 + TILE_KINDS].sum(axis=1)
+    b, m = draws.shape[:2]
+    racks = (leave[:, None, :] + draws).reshape(b * m, TILE_KINDS)
+    spread = np.repeat(batch["spread"].numpy()[:, 0], m)
+    after = np.repeat(unseen, m) - draws.sum(axis=2).reshape(-1)
+    return baseline.win_prob(spread, racks, after).reshape(b, m)
+
+
+def logit(p: np.ndarray) -> torch.Tensor:
+    p = np.clip(p, EPS, 1 - EPS)
+    return torch.from_numpy(np.log(p / (1 - p))).float()
+
+
+def train(model: DrawValueModel, dirs: list[Path], epochs: int, device, baseline) -> None:
     """Train on the draw rows of `dirs`: binary cross-entropy of the drawer's
     expected result, rows that drew nothing masked out."""
     trunk = list(model.trunk.parameters())
@@ -56,28 +79,33 @@ def train(model: DrawValueModel, dirs: list[Path], epochs: int, device) -> None:
         t0, total, rows = time.time(), 0.0, 0
         for b in ds.iter_batches(BATCH, seed=epoch):
             drew = b["drew"][:, 0].to(device) > 0
+            base = None
+            if model.residual:
+                draw = b["input_draw"].numpy()[:, None, :]
+                base = logit(base_probs(baseline, b, draw)[:, 0]).to(device)
             logits = model(
                 b["input_spatial"].to(device),
                 b["input_scalar"].to(device),
                 b["input_draw"].to(device),
+                base,
             )
             target = expected_result(b).to(device)
             loss = F.binary_cross_entropy_with_logits(logits[drew], target[drew])
             opt.zero_grad()
             loss.backward()
             opt.step()
-            total += float(loss) * int(drew.sum())
+            total += loss.item() * int(drew.sum())
             rows += int(drew.sum())
         print(f"epoch {epoch}: loss {total / rows:.4f} over {rows} rows, {time.time() - t0:.0f} s")
 
 
 @torch.no_grad()
-def rate(model: DrawValueModel, slog: Path, samples: int, device, rng) -> dict:
+def rate(model: DrawValueModel, slog: Path, samples: int, device, rng, baseline) -> tuple:
     """(game, turn) -> the network's luck of each refill after a turn of
     `slog`'s games: its rating of the actual draw less its mean over
-    `samples` draws from the bag."""
+    `samples` draws from the bag; and the same for this module's baseline."""
     model.eval()
-    out = {}
+    out, base_out = {}, {}
     ds = SlogDataset(slog, task=TASK, apply_symmetry=False, num_workers=Cpu.dataloader_workers)
     for b in ds.iter_batches(BATCH, seed=0):
         drew = b["drew"][:, 0].numpy() > 0
@@ -90,11 +118,16 @@ def rate(model: DrawValueModel, slog: Path, samples: int, device, rng) -> dict:
         context = model.context_features(
             b["input_spatial"].to(device), b["input_scalar"].to(device)
         )
-        v = torch.sigmoid(model.rate(context, torch.from_numpy(draws).to(device))).cpu().numpy()
+        p_base = base_probs(baseline, b, draws)
+        base = logit(p_base).to(device) if model.residual else None
+        v = model.rate(context, torch.from_numpy(draws).to(device), base)
+        v = torch.sigmoid(v).cpu().numpy()
         luck = v[:, 0] - v[:, 1:].mean(axis=1)
+        base_luck = p_base[:, 0] - p_base[:, 1:].mean(axis=1)
         for i in np.flatnonzero(drew):
-            out[(int(event[i, 0]), int(event[i, 1]))] = float(luck[i])
-    return out
+            key = (int(event[i, 0]), int(event[i, 1]))
+            out[key], base_out[key] = float(luck[i]), float(base_luck[i])
+    return out, base_out
 
 
 def write_network_luck(slog: Path, luck: dict, out_dir: Path) -> int:
@@ -124,6 +157,8 @@ def main():
     ap.add_argument("--epochs", type=int, default=2)
     ap.add_argument("--samples", type=int, default=64, help="draws each refill is rated against")
     ap.add_argument("--out", type=Path, required=True, help="where the copies go")
+    ap.add_argument("--residual", action="store_true", help="learn a correction to the baseline")
+    ap.add_argument("--tile-tokens", action="store_true", help="draws read the tiles' tokens")
     args = ap.parse_args()
     device = torch.device("cuda")
     paths = TagPaths(args.tag, "deep_bot", Path(args.mount_root))
@@ -133,22 +168,33 @@ def main():
     unit_set.resume(by_kind, paths, device, DeepBotState)
     value = by_kind[VALUE]
 
-    model = DrawValueModel.from_value_net(value.model).to(device)
+    options = {"residual": args.residual, "tile_tokens": args.tile_tokens}
+    model = DrawValueModel.from_value_net(value.model, **options).to(device)
+    baseline = Baseline()
     train_dirs = sorted(paths.data_dir.glob("generations/gen_*"))
-    print(f"training on {len(train_dirs)} generations")
-    train(model, train_dirs, args.epochs, device)
+    print(f"training {options} on {len(train_dirs)} generations")
+    train(model, train_dirs, args.epochs, device, baseline)
 
     shutil.rmtree(args.out, ignore_errors=True)
     for arm in ("baseline", "network"):
         (args.out / arm).mkdir(parents=True)
     rng = np.random.default_rng(0)
-    replaced = 0
+    replaced, ours, engines = 0, [], []
+    entry_t, header_t = struct_dtype("LuckEntry"), struct_dtype("LuckFileHeader")
     for slog in sorted(args.heldout.glob("*.slog")):
-        luck = rate(model, slog, args.samples, device, rng)
+        luck, base_luck = rate(model, slog, args.samples, device, rng, baseline)
         replaced += write_network_luck(slog, luck, args.out / "network")
         (args.out / "baseline" / slog.name).symlink_to(slog.resolve())
         shutil.copy(slog.with_suffix(".luck"), args.out / "baseline")
+        raw = slog.with_suffix(".luck").read_bytes()
+        for e in np.frombuffer(raw, entry_t, offset=header_t.itemsize):
+            key = (int(e["game"]), int(e["turn"]))
+            if key in base_luck:
+                ours.append(base_luck[key])
+                engines.append(float(e["baseline"]))
     print(f"network luck for {replaced} refills")
+    # The two baselines sample different draws, so they agree up to that.
+    print(f"this module's baseline vs the engine's: corr {np.corrcoef(ours, engines)[0, 1]:.3f}")
     for arm in ("baseline", "network"):
         m = value.evaluate([args.out / arm], Cpu())
         keys = ("eval_target_var_raw", "eval_target_var_luck", "eval_model_mse_raw")

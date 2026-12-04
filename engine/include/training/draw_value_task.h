@@ -8,7 +8,7 @@
 // drawn tiles' counts. Its labels are the game's outcome from the drawer's
 // side, the bag the draw came from (so other draws can be sampled from it),
 // whether the turn drew at all (a pass, or the game's last record, does
-// not), and the row's game and turn.
+// not), the drawer's lead, and the row's game and turn.
 //
 // The opponent's whole rack is what they held before their next turn: their
 // leave and the refill after their last move. The bag is every tile not on the
@@ -36,6 +36,13 @@ struct DrewTarget {
   static constexpr int kDims[] = {1};
 };
 
+// The drawer's score less the opponent's after its move, for the luck
+// correction's baseline rating of each draw (sim/win_table_draw_luck.h).
+struct SpreadTarget {
+  static constexpr const char* kName = "spread";
+  static constexpr int kDims[] = {1};
+};
+
 // The row's game index within its .slog and the turn the refill followed.
 struct EventTarget {
   static constexpr const char* kName = "event";
@@ -45,11 +52,12 @@ struct EventTarget {
 struct DrawValueTask {
   static constexpr int kContextFloats = ValueNetTask::kInputFloats;
   static constexpr int kInputFloats = kContextFloats + DrawInput::kDims[0];
-  // WldTarget, BagTarget, DrewTarget, then EventTarget.
+  // WldTarget, BagTarget, DrewTarget, SpreadTarget, then EventTarget.
   static constexpr int kWldOffset = 0;
   static constexpr int kBagOffset = kWldOffset + WldTarget::kDims[0];
   static constexpr int kDrewOffset = kBagOffset + BagTarget::kDims[0];
-  static constexpr int kEventOffset = kDrewOffset + DrewTarget::kDims[0];
+  static constexpr int kSpreadOffset = kDrewOffset + DrewTarget::kDims[0];
+  static constexpr int kEventOffset = kSpreadOffset + SpreadTarget::kDims[0];
   static constexpr int kLabelFloats = kEventOffset + EventTarget::kDims[0];
   static constexpr int kRowFloats = kInputFloats + kLabelFloats;
 };

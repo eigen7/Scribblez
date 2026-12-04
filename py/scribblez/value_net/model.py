@@ -165,13 +165,18 @@ class TransformerTrunk(nn.Module):
         global_token = self.global_embed + self.global_proj(features[:, TILE_FEATURES:])
         return torch.cat([cells, self._registers(features), global_token[:, None]], dim=1)
 
-    def forward(
-        self, spatial: torch.Tensor, features: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    def tokens(self, spatial: torch.Tensor, features: torch.Tensor) -> torch.Tensor:
+        """(B, BOARD_CELLS + N_TILES + 1, C): the final tokens, the cells', then
+        each tile kind's register by Tile code, then the global token."""
         x = self._tokens(spatial, features)
         for layer in self.layers:
             x = layer(x)
-        x = self.final_norm(x)
+        return self.final_norm(x)
+
+    def forward(
+        self, spatial: torch.Tensor, features: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        x = self.tokens(spatial, features)
         cells = x[:, :BOARD_CELLS]
         # max(dim).values, not amax: see spatial_trunk.mean_max_pool.
         pooled = torch.cat([cells.mean(dim=1), cells.max(dim=1).values, x[:, -1]], dim=1)
