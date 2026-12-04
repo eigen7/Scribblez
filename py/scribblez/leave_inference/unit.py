@@ -57,7 +57,7 @@ class FaceUpGuard:
 
 
 def eval_batches(root, params, cpu, hide_private: bool = False):
-    """The rows of the games under `root`, a directory or several, in a fixed
+    """The rows of the games under `root`, directories or .slog files, in a fixed
     order, every observer's private history hidden or none."""
     ds = SlogDataset(
         root,
@@ -166,8 +166,8 @@ class LeaveInferenceUnit:
         self.optim_arm.train_mode()
 
     def evaluate(self, root, cpu) -> dict[str, float]:
-        """The model's metrics on the games under `root`, from each
-        observer's own view and with every private history hidden."""
+        """The model's metrics on the games under `root`, directories or .slog
+        files, from each observer's own view and with every private history hidden."""
         own = evaluate(self.model, self.table, eval_batches(root, self.params, cpu), self.device)
         hidden = evaluate(
             self.model, self.table, eval_batches(root, self.params, cpu, True), self.device

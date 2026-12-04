@@ -174,6 +174,13 @@ class DeepBotParams:
     )
     leave_lr: float = param(0.0, "leave inference learning rate; 0 = its optimizer arm's default")
     leaf_lr: float = param(0.0, "leaf network learning rate; 0 = its optimizer arm's default")
+    # The trainer's held-out scores of each generation, before it trains on it.
+    score_games: int = param(
+        1000, "games of each generation the trainer scores the newest release on; 0 = all"
+    )
+    baseline_every_generations: int = param(
+        10, "the trainer also scores release 0 on every Nth generation, beside the newest"
+    )
     # The measure role's matches and analyses.
     match_every_generations: int = param(
         10, "measure every Nth release: matches against HastyBot and release 0; 0 = none"
@@ -202,6 +209,8 @@ class DeepBotParams:
                 raise ParamsError(f"{name} must be >= 1, got {getattr(self, name)}")
         if self.match_games < 2 or self.match_games % 2:
             raise ParamsError(f"match_games must be even and >= 2, got {self.match_games}")
+        if self.score_games < 0 or self.baseline_every_generations < 1:
+            raise ParamsError("need score_games >= 0 and baseline_every_generations >= 1")
         if self.match_seed == 0:
             raise ParamsError("match_seed must not be 0, which play_game reads as a random seed")
         if self.candidates < 0:

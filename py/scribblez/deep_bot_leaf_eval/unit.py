@@ -156,7 +156,7 @@ class LeafEvalUnit:
         self.optim_arm.train_mode()
 
     def evaluate(self, root, cpu, fitted_table: Path | None = None) -> dict[str, float]:
-        """The metrics on the games under `root`, a directory or several: the
+        """The metrics on the games under `root`, directories or .slog files: the
         model's, `fitted_table`'s (a win table) when there is one, and
         Macondo's table's; and activation_peak, the largest activation the
         model reaches on them, against FP16's 65504 (activation_peak.py)."""

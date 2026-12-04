@@ -188,3 +188,16 @@ def test_the_leaf_trains_the_tags_share_of_belief_mode_rows():
     seed = asdict(SEED_PARAMS[LEAF])
     params = replace(PARAMS, leaf_belief_fraction=0.25)
     assert units.unit_params(LEAF, seed, params).belief_fraction == 0.25
+
+
+def test_a_generation_is_scored_on_a_seeded_sample_of_whole_chunks(chunk, tmp_path):
+    slog = next(chunk.glob("*.slog"))
+    for i in range(6):
+        shutil.copy(slog, tmp_path / f"c{i}.slog")
+    sample = trainer.scoring_sample(tmp_path, games=2, generation=3)
+    assert len(sample) == 2  # one game each
+    assert sample == trainer.scoring_sample(tmp_path, games=2, generation=3)
+    assert {tuple(trainer.scoring_sample(tmp_path, 2, g)) for g in range(8)} != {tuple(sample)}
+    assert trainer.scoring_sample(tmp_path, games=0, generation=3) == sorted(
+        tmp_path.glob("*.slog")
+    )

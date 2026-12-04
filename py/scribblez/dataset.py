@@ -70,8 +70,9 @@ class SlogDataset:
         num_workers: int = 4,
         num_prefetch: int = 2,
     ):
-        # A multi-directory dataset is the union of every directory's .slog files.
-        # A lone str/Path is one directory, not an iterable of characters.
+        # A multi-source dataset is the union of every directory's .slog files
+        # and every .slog file named directly. A lone str/Path is one source,
+        # not an iterable of characters.
         if isinstance(data_dir, (str, Path)):
             self.data_dirs = [Path(data_dir)]
         else:
@@ -86,7 +87,9 @@ class SlogDataset:
         # .slog's .belief sidecar (the engine's DataLoader::EpochConfig).
         self.belief_fraction = belief_fraction
 
-        slog_files = sorted(f for d in self.data_dirs for f in d.glob("*.slog"))
+        slog_files = sorted(
+            f for d in self.data_dirs for f in (d.glob("*.slog") if d.is_dir() else [d])
+        )
         if not slog_files:
             dirs = ", ".join(str(d) for d in self.data_dirs)
             raise FileNotFoundError(f"No .slog files in {dirs}")
