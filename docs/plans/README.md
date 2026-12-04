@@ -114,8 +114,9 @@ moved on. New plans go here, not in `docs/` proper.
   inside the network. The contingent-draw potential map was built and
   deleted; the post-move cross-check delta has an encoder and a diagnostic
   but is not yet a model input.
-- **[deep_bot.md](deep_bot.md)**: *phases 0-6 built.* DeepBot trained AlphaZero-style. The leaf takes the opponent's leave
-  as a belief or a concrete leave, with half its rows hiding the leave.
+- **[deep_bot.md](deep_bot.md)**: *phases 0-6 built.* DeepBot trained
+  AlphaZero-style. The leaf takes the opponent's leave as a belief or a
+  concrete leave, with half its rows hiding the leave.
   Self-play plays the leaf's greedy move at most turns and searches a random
   fraction of them. Each search plays every candidate a few greedy plies over
   paired opponent racks, stops at the leaf's value, races, and labels every
