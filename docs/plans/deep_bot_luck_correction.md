@@ -288,6 +288,21 @@ equal games, is what answers that.
        from the transformer trunk's final layer, so a draw's
        representation depends on the board. On top of the residual: 24.3%
        again, nothing added.
+   - **2b, serving built:** the export and `nn::DrawValueSpec` with a TensorRT
+     parity test for both trunks (#578); `ServedDrawNet`, batching game
+     threads' refills into one engine call per pack, behind
+     `WinTableDrawLuck`, which rates the same 64 samples by both raters and
+     files both lucks (`.luck` version 2's `network` column, NaN where it
+     did not rate; version 1 still reads); `play_game --luck-model`; and the
+     loader's `luck_network` target, the network's luck where it rated a
+     refill and the baseline's elsewhere, which `value_luck_source` picks.
+     A test checks that the context served from the live game is the
+     training row's, bit for bit.
+   - **End to end:** the residual model trained as above, exported, and
+     served in 3,000 fresh self-play games of release 27: at least **27.3%**
+     of the noise removed against the baseline's 19.3% on the same games,
+     the openings now rated by the network too. Self-play ran at 82 games a
+     second with both raters.
 3. **Training on it:** a run with `value_luck=network`, compared against one
    without the correction at equal games.
 
