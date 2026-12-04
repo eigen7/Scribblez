@@ -157,7 +157,7 @@ mistaken for the role's terminal condition.
 ### Out-of-tag inputs
 
 `RoleSpec.inputs`. A role that reads a file outside its own tag (the
-pinned leave inference export deep_bot_leaf_eval's match role reads) names it
+pinned rack inference export value_net's match role reads) names it
 under a tag-relative key. A local worker reads the source in place. For a remote
 slot, the controller pushes a copy into the container over the control link
 right after creating it, and the runner waits for it there

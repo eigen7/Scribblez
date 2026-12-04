@@ -36,7 +36,7 @@ moved on. New plans go here, not in `docs/` proper.
   simulation agent for standard Scrabble. For each candidate and each sampled
   opponent rack, the opponent's reply is chosen in a subtree run on the
   opponent's own beliefs. Sims are two mechanical moves ending at a leaf
-  network, with racks from a generational leave inference model. Each sim's
+  network, with racks from a generational rack inference model. Each sim's
   residuals against a search network (value, per-square ownership and
   points, end-of-game outcomes, and the opponent's searched reply) are
   stored for the turn and read back by the same network, which steers which
@@ -50,7 +50,7 @@ moved on. New plans go here, not in `docs/` proper.
   tilt on absolute leave value) over the exact pool prior, trained by a
   streaming pass over a leave table the engine builds in memory. Then the
   policy-set model in both forms, on exhaustively simmed pools whose rollouts stop at a
-  win table, with opponent leaves drawn from the leave inference model. Each
+  win table, with opponent leaves drawn from the rack inference model. Each
   is one dashboard workload that generates, trains, slides its window and
   publishes eval metrics. The win table is a standalone fit that the leave
   inference workload also refits each generation, and every artifact carries
@@ -66,7 +66,7 @@ moved on. New plans go here, not in `docs/` proper.
   built.* One workload whose tag is a line of SubtreeBot generations. GPU
   generators play SubtreeBot against itself on the tag's newest models, and
   self-play's own root screen supplies the policy's pools. One trainer
-  trains the leave inference model, the leaf network and the policy on each
+  trains the rack inference model, the value network and the policy on each
   generation, scoring them on it first, and publishes the three as a release
   that running generators pick up. A measure role plays each release against
   fixed opponents and at the known positions.
@@ -142,9 +142,9 @@ moved on. New plans go here, not in `docs/` proper.
 
 ## Cloud compute
 
-- **[deep_bot_belief_leaf.md](deep_bot_belief_leaf.md)**: *proposed,
+- **[deep_bot_belief_value_net.md](deep_bot_belief_value_net.md)**: *proposed,
   plan-reviewed, not built.* DeepBot's phase 2 in four PRs: a `.belief`
-  sidecar written by the trainer under the pinned leave model, input format
+  sidecar written by the trainer under the pinned rack model, input format
   version 3 in both encoders (the GPU path that serves the leaf stays, the join
   planes go), belief mode with a held-out read against DeepBot's 16-draw
   average, and the generation-0 run.

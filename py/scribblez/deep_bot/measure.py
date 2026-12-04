@@ -2,7 +2,7 @@
 time, a release as DeepBot against HastyBot or against release 0, over the
 same seeds and mirrored pairs for every release, and delivers each game's
 result row. With its match against HastyBot it also delivers the release's
-analysis of the known positions (deep_bot_leaf_eval/positions.py), with the
+analysis of the known positions (value_net/positions.py), with the
 labeled-turn search at each (deep_bot/position_search.py), which the
 Positions tab shows.
 
@@ -24,9 +24,9 @@ the same seeds at the next start.
 import time
 from pathlib import Path
 
-from scribblez.deep_bot import LEAF, LEAVE, matches, position_search, release
-from scribblez.deep_bot_leaf_eval import positions as leaf_positions
+from scribblez.deep_bot import RACK, VALUE, matches, position_search, release
 from scribblez.paths import DONE_SUFFIX
+from scribblez.value_net import positions as value_positions
 from scribblez.workloads import known_position_inputs
 from scribblez.workloads.base import WorkerContext
 from scribblez.workloads.deep_bot import release_spec
@@ -72,14 +72,14 @@ def opponent_spec(ctx: WorkerContext, opponent: str) -> str:
 def analyze_positions(ctx: WorkerContext, number: int, work: Path) -> Path:
     """Release `number`'s analysis of the known positions, written under
     `work`: DeepBot over every legal move, its opponent leaves drawn from the
-    release's own leave inference model, and the labeled-turn search at each
+    release's own rack inference model, and the labeled-turn search at each
     (deep_bot/position_search.py) unless analysis_search_deals is 0."""
     p = ctx.params
     inbox = ctx.tag_paths().match_inbox_dir(ctx.worker_id)
     positions = known_position_inputs.load(ctx)
-    leaf = inbox / release.export_rel(number, LEAF)
-    leave = inbox / release.export_rel(number, LEAVE)
-    doc = leaf_positions.analyze(
+    leaf = inbox / release.export_rel(number, VALUE)
+    leave = inbox / release.export_rel(number, RACK)
+    doc = value_positions.analyze(
         positions, leaf, leave, p.analysis_opp_leaves, p.candidates, work / "positions", ctx.threads
     )
     if p.analysis_search_deals > 0:
@@ -88,7 +88,7 @@ def analyze_positions(ctx: WorkerContext, number: int, work: Path) -> Path:
             doc, positions, leaf, leave, settings, work / "search", ctx.threads
         )
     path = work / f"positions_{number:06d}.json"
-    leaf_positions.write({"generation": number, **doc}, path)
+    value_positions.write({"generation": number, **doc}, path)
     return path
 
 
@@ -107,7 +107,7 @@ def play_assignment(ctx: WorkerContext, number: int, opponent: str, stats_rec: W
     nbytes = 0
     if opponent == matches.HASTYBOT:
         analysis = analyze_positions(ctx, number, work)
-        nbytes += ctx.sink.deliver(analysis, leaf_positions.rel(number))
+        nbytes += ctx.sink.deliver(analysis, value_positions.rel(number))
     positions_s = time.monotonic() - t0
     nbytes += matches.deliver(ctx.sink, record, None, work)
     stats_rec.cycle_done(

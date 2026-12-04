@@ -54,11 +54,11 @@ export interface SurveyMove {
 }
 
 // What the mover believes about the opponent's rack: per tile, the chance the
-// rack holds at least one, under the leave inference model and under no
+// rack holds at least one, under the rack inference model and under no
 // information. `modelled` is false where the model says nothing (turn 0, after
 // a pass or an empty leave, an empty bag): the rack is then a uniform draw, and
 // `inferred` equals `uniform` and is drawn as such. Precomputed with sample
-// racks (py/scribblez/leave_inference/beliefs.py, LeaveBeliefs.chart) under
+// racks (py/scribblez/rack_inference/beliefs.py, LeaveBeliefs.chart) under
 // `model`. The kept leave's value in points (the leave table's), its mean and standard
 // deviation under the model and under a uniform draw of the leave.
 export interface LeaveValueMoments {
@@ -74,7 +74,7 @@ export interface RackBeliefChart {
   // Null where the opponent kept no tiles; absent from charts made before it.
   leave_value?: LeaveValueMoments | null;
   racks: { leave: string; refill: string }[];
-  model: string; // "<leave_inference tag> gen <N>"
+  model: string; // "<rack_inference tag> gen <N>"
 }
 
 export interface SurveyPosition {

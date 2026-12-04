@@ -71,7 +71,7 @@ struct SearchRoot {
   bool opp_has_moved = true;
 };
 
-// What the search values with: the leaf, and the leave inference model's
+// What the search values with: the leaf, and the rack inference model's
 // forward pass with the leave table its beliefs are over (an empty `predict`
 // takes the unseen tiles' prior; tests).
 struct SearchBackend {

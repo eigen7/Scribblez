@@ -6,7 +6,7 @@
 // length up to a full rack. Skips without the NWL23 lexicon and HastyBot's
 // leave values.
 
-#include "encoding/leaf_eval_input_encoder.h"
+#include "encoding/value_net_input_encoder.h"
 #include "gpu/hasty_rollouts_gpu.h"
 #include "gpu/rollout_check.h"
 #include "lexicon/dictionary.h"
@@ -65,10 +65,10 @@ std::vector<DecisionPoint> positions_to_the_end(uint64_t seed, int first) {
   }
 }
 
-// The leaf eval row's bag bucket (LeafEvalInputEncoder::kBagAfterRefills0)
+// The value network row's bag bucket (ValueNetInputEncoder::kBagAfterRefills0)
 // of row `row` of `rows`, or -1 if it has none.
 int bag_bucket_of(const std::vector<float>& rows, size_t row) {
-  using Encoder = LeafEvalInputEncoder;
+  using Encoder = ValueNetInputEncoder;
   const float* one_hot =
     &rows[row * Encoder::kInputFloats + Encoder::kSpatialFloats + Encoder::kBagAfterRefills0];
   for (int b = 0; b < Encoder::kBagBuckets; ++b)
@@ -131,7 +131,7 @@ TEST_P(GpuRolloutKernelTest, RolloutsMatchTheCpuReference) {
 namespace {
 
 // Stand-in continuation heads for `rows` leaves, each output's rows
-// contiguous as the leaf network writes them, every value varying by row and
+// contiguous as the value network writes them, every value varying by row and
 // square so that a misplaced row, square or plane shows.
 struct ChunkHeads {
   std::vector<float> ownership, square_points, going_out, end_points;
@@ -180,7 +180,7 @@ constexpr float kCompletionTolerance = 1e-5f;
 }  // namespace
 
 // The maps completed on the device from leaf heads, in two chunks as the
-// leaf network's row limit splits a batch, against the CPU reference's
+// value network's row limit splits a batch, against the CPU reference's
 // completion from the same heads; and every rollout counted once.
 TEST_P(GpuRolloutKernelTest, CompletedMapsMatchTheCpuReference) {
   if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
@@ -336,13 +336,13 @@ TEST(GpuRolloutKernel, LateLeafRowsCoverEveryBagBucket) {
     }
   }
   const std::vector<float> cpu = cpu_leaf_rows(leaves, nwl23());
-  std::vector<int> rows_per_bucket(LeafEvalInputEncoder::kBagBuckets, 0);
+  std::vector<int> rows_per_bucket(ValueNetInputEncoder::kBagBuckets, 0);
   for (size_t i = 0; i < leaves.size(); ++i) {
     const int bucket = bag_bucket_of(cpu, i);
     ASSERT_GE(bucket, 0) << "row " << i << " has no bag bucket";
     ++rows_per_bucket[size_t(bucket)];
   }
-  for (int b = 0; b < LeafEvalInputEncoder::kBagBuckets; ++b)
+  for (int b = 0; b < ValueNetInputEncoder::kBagBuckets; ++b)
     EXPECT_GT(rows_per_bucket[size_t(b)], 0) << "no row in bag bucket " << b;
   const RowCheck check =
     compare_leaf_rows(cpu, host_leaf_rows(gpu(), leaves, nwl23(), /*batch=*/64));

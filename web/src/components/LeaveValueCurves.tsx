@@ -3,9 +3,9 @@ import type { MouseEvent } from 'react';
 import { LeaveValueMoments } from '../lib/surveyTypes';
 
 // The value of the leave the opponent kept (the leave table's points), as a
-// normal curve of its mean and standard deviation under the leave inference
+// normal curve of its mean and standard deviation under the rack inference
 // model beside the same under a uniform draw of the leave
-// (py/scribblez/leave_inference/beliefs.py, LeaveBeliefs.leave_value). Part
+// (py/scribblez/rack_inference/beliefs.py, LeaveBeliefs.leave_value). Part
 // of OppRackBelief, on its surface and in its series colors; uniform is
 // dashed too, so the pair does not rest on color alone. Hovering reads out
 // each curve's chance that the leave is worth at most the pointer's value.

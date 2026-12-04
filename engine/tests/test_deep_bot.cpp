@@ -3,7 +3,7 @@
 // candidate the leaf values best, whatever its static equity; values each at
 // the position after it, over opponent leaves of the length the opponent
 // kept, empty before the opponent's first move and a whole rack after a
-// pass; asks the leave inference model at each modelled turn; values a
+// pass; asks the rack inference model at each modelled turn; values a
 // candidate that empties the bag like any other; and in belief mode values
 // each candidate once under the turn's belief, every legal move with no cap.
 // Skips without the NWL23 lexicon and HastyBot's leave values.
@@ -58,7 +58,7 @@ std::shared_ptr<const LeaveValueArrays> leave_table() {
 DeepBot::Params small_params(uint64_t seed) {
   return {.thread_id = 0,
           .name = "DeepBot",
-          .leaf_model = "synthetic",
+          .value_model = "synthetic",
           .candidates = 4,
           .opp_leaves = 3,
           .seed = seed};

@@ -57,9 +57,9 @@ END_PARAMS = {
     "position_eval": {"max_rows"},
     "blind_spots": {"target_positions"},
     "match_arms": set(),
-    "leave_inference": {"max_rows"},
-    "deep_bot_leaf_eval": {"max_rows"},
-    "leaf_eval_hasty_rollouts": set(),
+    "rack_inference": {"max_rows"},
+    "value_net": {"max_rows"},
+    "value_net_hasty_rollouts": set(),
     "deep_bot": {"max_generations"},
 }
 

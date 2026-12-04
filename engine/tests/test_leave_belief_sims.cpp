@@ -16,8 +16,8 @@
 #include "data/block_decoder.h"
 #include "data/forgone_play_log.h"
 #include "encoding/input_encoder.h"
-#include "encoding/leave_inference_input_encoder.h"
 #include "encoding/position_encoder.h"
+#include "encoding/rack_inference_input_encoder.h"
 #include "game/board.h"
 #include "game/game.h"
 #include "game/rack.h"
@@ -29,7 +29,7 @@
 #include "sim/sim_runner.h"
 #include "sim/slog_position_simmer.h"
 #include "temp_dir.h"
-#include "training/leave_inference_task.h"
+#include "training/rack_inference_task.h"
 #include "util/exception.h"
 #include "util/io.h"
 #include "util/progress.h"
@@ -217,7 +217,7 @@ TEST_F(LeaveBeliefSimsTest, BeliefsComeFromTheTrainingRows) {
   std::vector<float> seen;
   belief::LeaveParamsFn stub = [&](const float* rows, int count, LeaveParams* out) {
     ASSERT_EQ(count, 1);
-    seen.assign(rows, rows + LeaveInferenceTask::kInputFloats);
+    seen.assign(rows, rows + RackInferenceTask::kInputFloats);
     out[0] = LeaveParams{};
   };
   const belief::SlogLeaveBeliefs beliefs(slog, path, dict_, *table_, stub);
@@ -260,13 +260,13 @@ TEST(LeaveQuery, NotModelledWithTheBagEmpty) {
 
 namespace {
 
-// Turn `turn`'s leave inference training row of game 0, input then target,
+// Turn `turn`'s rack inference training row of game 0, input then target,
 // with the observer's private history hidden.
 std::vector<float> hidden_training_row(const std::vector<char>& slog, const std::string& path,
                                        const ForgoneSidecar& forgone, const Dictionary& dict,
                                        int turn) {
   const InputEncodingSpec spec{&dict};
-  const auto task = binlog::DecodeTask::kLeaveInference;
+  const auto task = binlog::DecodeTask::kRackInference;
   binlog::BlockDecoder decoder(spec, task);
   std::vector<float> row(binlog::BlockDecoder::row_floats_for(task, spec));
   decoder.decode_one(slog.data(), path, 0, turn, {.hide_private = true}, /*post_move=*/false,
@@ -286,7 +286,7 @@ TEST_F(LeaveBeliefSimsTest, ReplyQueryIsTheOpponentsRowWithItsPrivateHistoryHidd
   GameLog g = binlog::make_game_view(slog.data(), 0, scratch, nullptr);
   binlog::complete_turn_records(g, g.num_records, scratch);
   binlog::PositionEncoder encoder(InputEncodingSpec{&dict_});
-  constexpr int kInput = LeaveInferenceInputEncoder::kInputFloats;
+  constexpr int kInput = RackInferenceInputEncoder::kInputFloats;
   int checked = 0;
   for (int t = 1; t + 1 < g.num_records; ++t) {
     const int mover = encoder.replay_to_sampled(g, t, /*post_move=*/false);
@@ -378,10 +378,10 @@ TEST_F(LeaveBeliefSimsTest, RecordedQueriesAreTheTrainingRows) {
   ASSERT_EQ(g.records[2].move.type(), MoveType::EXCHANGE);
   ASSERT_EQ(g.records[5].move.type(), MoveType::EXCHANGE);
   const InputEncodingSpec spec{&dict_};
-  const auto task = binlog::DecodeTask::kLeaveInference;
+  const auto task = binlog::DecodeTask::kRackInference;
   binlog::BlockDecoder decoder(spec, task);
   std::vector<float> row(binlog::BlockDecoder::row_floats_for(task, spec));
-  constexpr int kInput = LeaveInferenceInputEncoder::kInputFloats;
+  constexpr int kInput = RackInferenceInputEncoder::kInputFloats;
   int checked = 0;
   for (const RecordingAgent* a : {&a0, &a1}) {
     for (const auto& [turn, q] : a->queries) {

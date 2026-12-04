@@ -1,7 +1,7 @@
 #pragma once
 
 // The .forgone sidecar: the forgone plays (belief/forgone_plays.h) of every
-// move a leave inference row of the companion .slog reads. One .forgone file
+// move a rack inference row of the companion .slog reads. One .forgone file
 // accompanies one .slog, with the same stem. Computing the margins means a
 // move generation per move, too slow to redo at every replay, so they are
 // computed once, where the games are generated, and read back
@@ -56,7 +56,7 @@ static_assert(sizeof(ForgoneFileHeader) == 44, "ForgoneFileHeader must be 44 byt
 
 #pragma pack(pop)
 
-// The turns of a game that have an entry. A leave inference row at turn
+// The turns of a game that have an entry. A rack inference row at turn
 // t < eligible_end reads the moves at t - 1, t - 3 and t - 5.
 inline int forgone_turns(const binlog::GameMetadata& gm) {
   return std::max(0, gm.eligible_end - 1);

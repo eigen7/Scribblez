@@ -77,8 +77,8 @@ std::unique_ptr<EvalService<Spec>> make_loaded_service(const NeuralNetParams<Spe
 // generators all stand up their leaf model through here, so they cannot drift
 // on how it is served. The service comes from PositionEvalService::create(), so
 // every game thread of a run that names the same leaf model shares one engine.
-std::shared_ptr<PositionEvalService> load_leaf_position_service(const std::string& onnx_path,
-                                                                int cuda_device_id = 0);
+std::shared_ptr<PositionEvalService> load_value_position_service(const std::string& onnx_path,
+                                                                 int cuda_device_id = 0);
 
 extern template class TrtEvalService<PositionEvaluationSpec>;
 

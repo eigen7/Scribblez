@@ -73,7 +73,7 @@ struct MonteCarloResult {
 // Play `n` rollouts from `pos` to the end of the game, with EndgameHastyBot on
 // both sides at its self-play defaults. The opponent's leave is seated per
 // `condition`, and face-up rollouts play face-up-leaves rules, the rules their
-// training games use. `infer` configures leave inference under kHidden.
+// training games use. `infer` configures rack inference under kHidden.
 //
 // Rollout g is seeded by g, so the result is deterministic and independent of
 // how the rollouts spread over threads.

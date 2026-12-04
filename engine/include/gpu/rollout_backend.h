@@ -1,7 +1,7 @@
 #pragma once
 
-// The rollout backend DeepBot's leaf network runs on: the CUDA kernel with a
-// leaf network (gpu/gpu_rollout_values.h), or the CPU reference with the
+// The rollout backend DeepBot's value network runs on: the CUDA kernel with a
+// value network (gpu/gpu_rollout_values.h), or the CPU reference with the
 // synthetic leaf, for the test suites, which hide the GPU.
 
 #include "nn/model_specs.h"
@@ -18,9 +18,9 @@ struct RolloutBackend {
   static constexpr const char* kSyntheticLeaf = "synthetic";
 
   std::string backend = "gpu";
-  std::string leaf_model;  // an ONNX path, or kSyntheticLeaf with the cpu backend
-  std::string leaf_precision = "fp16";
-  int leaf_rows = nn::LeafEvalSpec::kDefaultMaxRows;
+  std::string value_model;  // an ONNX path, or kSyntheticLeaf with the cpu backend
+  std::string value_precision = "fp16";
+  int value_rows = nn::ValueNetSpec::kDefaultMaxRows;
 
   bool operator==(const RolloutBackend&) const = default;
 

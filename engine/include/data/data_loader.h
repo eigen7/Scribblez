@@ -101,7 +101,7 @@ class DataLoader {
     // ordering wraps.
     int turns_per_game = 0;
     int epoch_index = 0;
-    // Leave inference: hide the observer's private history
+    // Rack inference: hide the observer's private history
     // (LeaveHistory::hide_private) in each row with this probability, so the
     // model also learns to read a row whose observer's past is unknown.
     double hide_private_fraction = 0.0;

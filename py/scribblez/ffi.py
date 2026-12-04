@@ -398,9 +398,9 @@ def _read_shapes(ptr) -> list[ShapeInfo]:
 # codes (scribblez_ffi.h, scribblez_task_input_shapes).
 TASK_CODES = {
     "position_eval": 0,
-    "leave_inference": 1,
-    "public_leave_inference": 2,
-    "deep_bot_leaf_eval": 3,
+    "rack_inference": 1,
+    "public_rack_inference": 2,
+    "value_net": 3,
 }
 
 
@@ -453,10 +453,10 @@ def decode_rows(
     Rows are encoded exactly as the DataLoader encodes them, without symmetry
     augmentation: (n, task_row_floats(task)) float32. For consumers that pair
     rows with per-position data, such as a held-out set's cached results. The
-    leave inference tasks are always pre-move.
-    `hide_private` hides a leave inference row's observer's private history
+    rack inference tasks are always pre-move.
+    `hide_private` hides a rack inference row's observer's private history
     (the engine's LeaveHistory::hide_private). `opp_leave` picks the
-    opponent's leave a leaf eval row reads; any but OPP_LEAVE_TRUE reads the
+    opponent's leave a value network row reads; any but OPP_LEAVE_TRUE reads the
     .slog's .belief sidecar.
     """
     games = np.ascontiguousarray(game_idx, dtype=np.int64)
@@ -869,7 +869,7 @@ class NativeDataLoader:
 
     `task` fixes which training row it decodes (TASK_CODES), over each game's
     training-eligible turns. `read_beliefs` registers each file's .belief
-    sidecar, which a leaf eval epoch's belief_fraction needs.
+    sidecar, which a value network epoch's belief_fraction needs.
     """
 
     def __init__(

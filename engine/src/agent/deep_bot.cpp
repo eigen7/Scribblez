@@ -107,7 +107,7 @@ DeepBot::DeepBot(const Params& params, Backend backend)
   if (!backend_.values || !backend_.table)
     throw util::Exception("deepbot: the backend needs a leaf and a leave table");
   if (params_.belief_mode && backend_.values->noisy())
-    throw util::Exception("deepbot: belief mode needs a leaf network, not playouts of leaves");
+    throw util::Exception("deepbot: belief mode needs a value network, not playouts of leaves");
 }
 
 void DeepBot::begin_game(const BeginGameRequest&) {

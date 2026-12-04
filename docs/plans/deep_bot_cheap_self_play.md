@@ -54,7 +54,7 @@ turns. The mean shortfall was 0.000055 of win probability.
 leaf in belief mode and plays the best. That is at most 50 evaluations, about
 1K a game, against about 24K at every legal move.
 - The leaf stops being the whole cost. CPU move generation, row encoding
-  (about 71K rows a second per thread) and the leave inference call each turn
+  (about 71K rows a second per thread) and the rack inference call each turn
   take a larger share.
 - Phase 1 below measures the speed rather than predicting it.
 
@@ -70,7 +70,7 @@ random opening's length is today (`pick_random_opening_plies`,
   learned that from players who play near their best. A uniformly random move,
   often a two-tile play or an odd exchange, would leave the opponent's belief
   wrong for turns afterwards. The belief is an input to the rows that follow,
-  and the leave model also trains on these games. A temperature over the
+  and the rack model also trains on these games. A temperature over the
   leaf's few best keeps the moves plausible.
 - **Board realism matters less than in Go.** A Scrabble position after a
   middling move is still a position real games reach.
@@ -84,13 +84,13 @@ agent play follows.
   from there.
 - Every later row has a fully greedy future.
 - Rows before it are dropped: their futures contain exploratory moves.
-- The leave model's rows, and the `.belief` sidecar's entries (indexed from
+- The rack model's rows, and the `.belief` sidecar's entries (indexed from
   `eligible_begin`), follow the same region.
 
 The game asks the agent for its exploratory move instead of playing a uniform
 one. `eligible_begin` is recorded as it is now.
 
-**Row sampling is unchanged:** `leaf_turns_per_game` turns per game per
+**Row sampling is unchanged:** `value_turns_per_game` turns per game per
 generation from the eligible region (default 5 over a 4-generation window).
 The region starts after the exploration, so early turns are slightly
 underweighted: a turn is in a game's region only if exploration ended by then.

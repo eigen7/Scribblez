@@ -2,7 +2,7 @@
 
 #include "agent/hasty_bot.h"
 #include "encoding/board_planes.h"
-#include "encoding/leaf_eval_input_encoder.h"
+#include "encoding/value_net_input_encoder.h"
 #include "game/game.h"
 #include "game/game_log.h"
 #include "gpu/hasty_rollouts_gpu.h"
@@ -22,7 +22,7 @@ namespace scribblez {
 
 namespace {
 
-using LeafEncoder = LeafEvalInputEncoder;
+using LeafEncoder = ValueNetInputEncoder;
 
 bool is_exchange(const Move& m) { return m.type() == MoveType::EXCHANGE; }
 
@@ -124,7 +124,7 @@ std::vector<float> cpu_leaf_rows(const std::vector<CpuLeaf>& leaves, const Dicti
   const LeaveValues& lv = HastyEquity::instance().leave_values();
   for (size_t i = 0; i < leaves.size(); ++i) {
     const CpuLeaf& leaf = leaves[i];
-    const LeafEvalInput in{&leaf.board, leaf.leaves[0], leaf.leaves[1],
+    const ValueNetInput in{&leaf.board, leaf.leaves[0], leaf.leaves[1],
                            leaf.scores[0] - leaf.scores[1], leaf.opp_belief};
     LeafEncoder::encode(in, dict, lv, &rows[i * LeafEncoder::kInputFloats]);
   }

@@ -2,7 +2,7 @@
 // pool's hypergeometric prior; tilted, its quantiles follow its own
 // probabilities; it never yields a leave the pool cannot supply; its moments
 // are its rows'. The tilt's exact numbers are checked against the trainer's
-// PyTorch pass in py/tests/test_leave_inference_export.py. Reads HastyBot's
+// PyTorch pass in py/tests/test_rack_inference_export.py. Reads HastyBot's
 // NWL23 leave values and skips without the Macondo checkout.
 
 #include "belief/leave_params.h"

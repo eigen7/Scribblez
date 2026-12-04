@@ -1,7 +1,7 @@
 {
  "tag": "v3",
  "run": {
-  "leave_inference": {
+  "rack_inference": {
    "tag": "v1",
    "generation": 292
   },

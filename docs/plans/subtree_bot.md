@@ -114,7 +114,7 @@ at `? z`: Bob holds `z` and does not know Alice's tiles.*
 *In that subtree, the proposer proposes Bob's set, `b₁`, `b₂`, `b₃`
 and others. Bob samples racks for Alice from his own belief, which reads what
 `a` reveals (`x̂₁`, `x̂₂`, …). For each of his candidates, he sims: Alice
-plays hasty, Bob plays hasty, and the leaf network values the leaf. Each
+plays hasty, Bob plays hasty, and the value network values the leaf. Each
 candidate scores the mean over Alice's sampled racks, and Bob's move is the
 argmax, here `b₁`.*
 
@@ -223,7 +223,7 @@ on its own player's information.
 
 **The leaf: a network.** After a sim's fixed moves, a small network turns
 the leaf position into a win probability: the
-[leaf eval model](../deep_bot_leaf_eval_results.md), a conv trunk over the
+[value network model](../value_net_results.md), a conv trunk over the
 board, the cross-checks, both players' leaves, the pool, the spread, the
 pool size and the bag after both refills.
 
@@ -237,7 +237,7 @@ pool size and the bag after both refills.
 - **If the game ends** inside the sim, the outcome is exact.
 - **If the bag is empty** after the two mechanical moves, both players keep
   moving by the mechanical rule to the game's end, and the outcome is exact.
-  The leaf network trains only on turns that began with tiles in the bag,
+  The value network trains only on turns that began with tiles in the bag,
   and with both racks known and nothing to draw, the playout is the exact
   value a network would only approximate.
 
@@ -246,15 +246,15 @@ reports, for every square empty after its fixed moves, the
 [search network's continuation targets](#the-search-network): who places a
 tile there, whether that move is a bingo, and the signed points of that
 move. Squares filled during the sim's mechanical moves are known exactly.
-Squares still empty at the leaf take the leaf network's predictions, which
+Squares still empty at the leaf take the value network's predictions, which
 it makes with the same ownership and points heads. The sim also reports
 who goes out and the net end-of-game rack adjustment: exact if the game
-ended inside it, otherwise the leaf network's going-out and end-of-game
+ended inside it, otherwise the value network's going-out and end-of-game
 points heads predict them. That is how the sim's value is completed too:
-what the sim played is exact, and the leaf network estimates the rest.
+what the sim played is exact, and the value network estimates the rest.
 
-**The leaf network is versioned.** It is trained on `.slog` outcomes of the
-current policy by the `deep_bot_leaf_eval` workload, which exports each
+**The value network is versioned.** It is trained on `.slog` outcomes of the
+current policy by the `value_net` workload, which exports each
 generation as an ONNX file stamped with its format version and the leave
 values it read. The win probability of a leaf shifts as play gets stronger,
 so each policy generation gets a new network, and everything it values
@@ -263,14 +263,14 @@ records the network's tag, generation and format version.
 **A win table stays as a reference.** `P(win | spread + leave value, tiles
 unseen)`, fitted from the same outcomes in the CSV format the engine reads
 ([sim/win_pct_table.h](../../engine/include/sim/win_pct_table.h)), is the
-baseline the leaf network is measured against, and the leaf of the CPU sims
+baseline the value network is measured against, and the leaf of the CPU sims
 that predate the GPU path. It sees neither the board nor the opponent's leave.
 
 **Sims run on the GPU.** A batch of sims is one kernel launch over thousands
 of rollouts, one thread block each, with the lexicon tables resident on the
 device ([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md)). The kernel plays
 every mechanical move, leaves each rollout's end state in device memory, and
-a second kernel writes the leaf network's input rows straight into the
+a second kernel writes the value network's input rows straight into the
 TensorRT engine's input buffers. Only three floats per rollout come back,
 plus the maps above summed on the device over each candidate's rollouts, since
 a full map per rollout would dwarf the rest of the transfer. A CPU reference
@@ -347,7 +347,7 @@ one move generation per set, on the CPU. Bob needs a set per `(a, r)`, about
 
 **`N` depends on the stage of the game.** Measured 2026-10-25 on 2,000 pools
 labeled on the GPU ([Labels](#labels): every legal move, Bob's reply hasty,
-the leaf network at the end). A pool's best move is its largest `q`. Regret
+the value network at the end). A pool's best move is its largest `q`. Regret
 is the best move's win probability minus that of the set's own best-`q`
 move, in points of win probability:
 
@@ -393,8 +393,8 @@ hold up.
 Measured 2026-11-13 on the 980 of those positions whose best move is not a
 pass (`py/scripts/deep_bot/blind_spot_picks.py`), SubtreeBot's pick read
 against each position's confirming sim, whose best move outside the
-static-equity top 10 is the position's "outside move". Leaf network `v1`
-generation 1049, leave inference model `v1` generation 292:
+static-equity top 10 is the position's "outside move". Value network `v1`
+generation 1049, rack inference model `v1` generation 292:
 
 | Candidates | Reply model | Picks the outside move | Another of the report's outside moves | A top-10 move | A move the report never simmed | Pick's win % over the best top-10 move's, of the outside move's |
 |---|---|---|---|---|---|---|
@@ -424,15 +424,15 @@ bag](#when-alices-move-empties-the-bag)).
 
 - **`subtree`:** Bob's subtree, as designed.
 - **`hasty`:** Bob plays the static-equity argmax for `r`, which is Macondo
-  BestBot's model of the opponent, here with the leave inference beliefs and
-  the leaf network. The subtree is skipped, which makes a turn about 40 times
+  BestBot's model of the opponent, here with the rack inference beliefs and
+  the value network. The subtree is skipped, which makes a turn about 40 times
   cheaper ([Cost and allocation](#cost-and-allocation)).
 
 - **`alice-subtree`:** Bob plays HastyBot's move, and the search moves to
   Alice's second turn. At each `(a, r)` she holds the rack her refill drew,
   samples Bob's leave from her belief after his reply, and sims her own
   static-equity top moves. The move she picks then gets two hasty plies and
-  the leaf network, which value `a`. Against a HastyBot opponent the reply
+  the value network, which value `a`. Against a HastyBot opponent the reply
   model is exact, so what this setting measures is Alice modeling her own
   later play as a searcher rather than as HastyBot. `--second-candidates 1`
   keeps the depth (four hasty plies to the leaf) without her search: the
@@ -455,7 +455,7 @@ per arm against HastyBot, every arm's confidence half-width about 0.024:
 | Bob's candidates halved / doubled | 0.594 / 0.588 | 4,291 / 11,472 |
 | Candidates reaching the subtree 4 / 16 | 0.580 / 0.590 | 3,468 / 11,299 |
 | Sims per rack 2 | 0.585 | 6,706 |
-| Uniform racks for Bob, no leave inference | 0.588 | 6,027 |
+| Uniform racks for Bob, no rack inference | 0.588 | 6,027 |
 | No endgame solver | 0.589 | 6,794 |
 
 Every arm lies within one interval of the defaults, and the subtree costs
@@ -592,7 +592,7 @@ Why the targets have this shape:
 probability that `m` is the mover's best move by a **one-level search**.
 That search sims each of the mover's moves with the opponent's rack drawn
 from the mover's belief, the opponent and then the mover replying hastily,
-and the leaf network at the end; the best move has the largest mean. Only
+and the value network at the end; the best move has the largest mean. Only
 the mover's own move is searched, so it is the mover's best against a hasty
 opponent. The pools label exactly that ([Labels](#labels)), so the head is
 the [policy form](#the-policy) of the policy-set model, trained on pools
@@ -603,7 +603,7 @@ subtree is that search, with Alice replying hastily, so `π` predicts the
 move his subtree would choose with unlimited sims. There is no model of Bob
 as such. Alice poses the question from his side: his rack `r`, and his
 belief about her given `a`, read through the reply view that hides his
-private past ([Beliefs](#beliefs)), as the leave inference model trains to.
+private past ([Beliefs](#beliefs)), as the rack inference model trains to.
 At each `(a, r)`, the policy:
 
 - orders his moves for sims ([Steering](#steering));
@@ -664,10 +664,10 @@ predicted map of the post-move board, which is a spatial decode per
 candidate. Moves that get sims need it to form their residuals; moves that
 don't need only the network's scalar outputs.
 
-**v0: the leaf network predicts.** The leaf network already values a
+**v0: the value network predicts.** The value network already values a
 position right after a fixed move under the hasty continuation, and gets
 the other continuation heads too ([Sims](#sims)). Until the search network
-is built, a simmed move's prediction is the leaf network's on the post-move
+is built, a simmed move's prediction is the value network's on the post-move
 position, averaged over the racks the sims sampled. The residual is then
 the difference between the network's value after two mechanical moves and
 its value before them, as in temporal-difference learning: what those two
@@ -704,7 +704,7 @@ Every sim yields, against the search network's prior for its fixed moves:
 - **end-of-game residuals:** who went out minus the predicted classes, and
   the net rack adjustment minus its predicted mean (and the squared
   deviation minus the predicted variance). A sim that stops at the leaf
-  completes them with the leaf network's predictions, as it completes the
+  completes them with the value network's predictions, as it completes the
   maps.
 
 At Bob's level, each rack also yields a **reply residual**: his subtree's
@@ -885,7 +885,7 @@ moves and a size `N`, return a set `S` of `N` moves.
 
 **The chooser's belief is an input.** The model also reads the chooser's
 belief about the opponent's rack, from the
-[leave inference model](#the-leave-inference-model), summarized per letter.
+[rack inference model](#the-rack-inference-model), summarized per letter.
 The labels are simmed with opponent racks drawn from that belief, so without
 it the model would have to re-infer it from the board alone, with no move
 history and no forgone plays. With it, a setup the opponent's last move left
@@ -942,7 +942,7 @@ pools, so the lever is the model, not more data.
 
 A labeled position is a pool of candidate moves with values from sims, run
 from the chooser's information set: the opponent's leave is drawn from the
-chooser's [leave inference](#the-leave-inference-model) belief, with a
+chooser's [rack inference](#the-rack-inference-model) belief, with a
 uniform refill, and the sims are paired across moves.
 
 - **Candidates: every legal play and every distinct exchange, plus the pass,
@@ -969,9 +969,9 @@ uniform refill, and the sims are paired across moves.
   out on top. The greedy form's targets, assembled from subsets of the pool,
   are in the [appendix](#appendix-the-shelved-set-forms).
 
-**Label rollouts stop at the leaf network.** Played to the end of the game,
+**Label rollouts stop at the value network.** Played to the end of the game,
 a rollout is slow and its outcome noisy. A label rollout instead plays the
-two mechanical replies on the GPU and ends at the [leaf network](#sims),
+two mechanical replies on the GPU and ends at the [value network](#sims),
 whose identity the pool records.
 
 **Generations.** Once SubtreeBot runs, its own evaluations label positions, and
@@ -984,9 +984,9 @@ Two beliefs feed the design: Alice's over Bob's rack (step 2 of the turn), and
 Bob's over Alice's rack given `a` (step 1 of his subtree). Both come from one
 model.
 
-### The leave inference model
+### The rack inference model
 
-The **leave inference model** predicts the opponent's **leave**, the
+The **rack inference model** predicts the opponent's **leave**, the
 tiles they kept from their last move, from the observer's view of the game.
 The opponent's rack is that leave plus a refill drawn uniformly from the rest
 of the observer's unseen pool, which is exact: the refill is a uniform draw.
@@ -996,7 +996,7 @@ opponent's rack predates that exchange, though the refill may hold its tiles.
 The leave's length is public: the opponent's rack size minus the tiles their
 last move played or exchanged (a pass keeps the whole rack).
 
-**Inputs.** The leave inference model is a standalone model, with its own
+**Inputs.** The rack inference model is a standalone model, with its own
 encoder and network, sharing no trunk or weights with another model. From the observer's view, it
 reads:
 
@@ -1094,7 +1094,7 @@ spread of the opponent's leave value.
 | The agent, Bob's beliefs | ~2,000 queries per turn, ~20 samples each | 1, batched on the GPU |
 | Many unbatched CPU queries | — | 2, falling back to 1 |
 
-**Conditioning on Alice's candidate.** Bob's belief about Alice is the leave inference
+**Conditioning on Alice's candidate.** Bob's belief about Alice is the rack inference
 model run from Bob's view, with Alice's candidate `a` as the most recent move of
 its history. That is one forward pass per `(a, r)`, batched on the GPU
 (`belief::ReplyView`).
@@ -1121,7 +1121,7 @@ exchanged, zeroing the exchange alone improved the NLL by 0.048 ± 0.014 nats.
 ### Generations
 
 A frozen policy `P_k` generates games, and those games train `I_k`, the
-`k`-th leave inference model.
+`k`-th rack inference model.
 
 - **The labels are free.** A `.slog` stores the initial racks and every move
   with the tiles drawn after it, so replay reconstructs every player's true
@@ -1144,7 +1144,7 @@ A frozen policy `P_k` generates games, and those games train `I_k`, the
   play, and his belief about her leave is `I_0`'s reading of them. A setup
   that keeps the S for a hook reads as a rack without the S: HastyBot,
   holding it, would have used it. Measured 2026-11-13 over 156 turns of
-  SubtreeBot's play (`--subtree-dump`, agent/belief_truth.h; leave inference
+  SubtreeBot's play (`--subtree-dump`, agent/belief_truth.h; rack inference
   model `v1` generation 292): the log probability Bob's belief gives the
   leave Alice in fact keeps after a candidate, over that of a uniform draw
   from the tiles he cannot see, by the candidate's static-equity rank:
@@ -1184,14 +1184,14 @@ Modeling Bob dominates, at about 13 to 1, and scales with `N_B`, which the
 equity proposer needs larger late in the game ([Candidates](#candidates)).
 With 20 candidates, a turn is
 about 340,000 short sims, each two mechanical moves after a fixed one, and a
-leaf network evaluation. On the dev laptop's GPU (RTX 5000 Ada), the rollout
+value network evaluation. On the dev laptop's GPU (RTX 5000 Ada), the rollout
 kernel runs 140,000 to 540,000 two-ply rollouts a second, depending on how
-many racks hold a blank, and the leaf network about 270,000 evaluations a
+many racks hold a blank, and the value network about 270,000 evaluations a
 second in FP16; together, 90,000 to 170,000 sims a second
 ([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md#the-leaf-network-on-the-device)).
 That is roughly 2 to 4 seconds a turn. The same sims on the 28-thread CPU,
 with the win table as the leaf, ran 20,000 to 164,000 rollouts a second in the
-same measurement, so 2 to 17 seconds a turn; with the leaf network fed from
+same measurement, so 2 to 17 seconds a turn; with the value network fed from
 the host, the input upload bounds them at about 48,000 evaluations a second.
 
 **The search network's passes are not in the table.** Each of Bob's
@@ -1335,12 +1335,12 @@ the order from here: step 11's generations under the `hasty` reply, then a
 policy as Bob's reply in the sims, which this list does not have; the
 subtree's part of step 11 and steps 12 and 13 wait.
 
-1. **The leave inference model, `I_0`,** from HastyBot games, and the v0
+1. **The rack inference model, `I_0`,** from HastyBot games, and the v0
    win table. *Measure:* held-out log-likelihood of the true leave against
    uniform draws.
 2. **Policy-set labels.** Pools over positions from the whole game except the
-   endgame, with opponent leaves from the leave inference model and rollouts
-   run on the GPU, stopped at the leaf network.
+   endgame, with opponent leaves from the rack inference model and rollouts
+   run on the GPU, stopped at the value network.
 3. **Policy-set v0.** Built: the set forms tied the equity proposer and
    are shelved ([Appendix](#appendix-the-shelved-set-forms)); the policy
    form goes on as the search network's policy head (step 10), and
@@ -1355,7 +1355,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
    in `R_B`. SubtreeBot's `--subtree-dump` records these per turn in play
    (agent/subtree_dump.h), in place of a separate tool.
 5. **The agent.**
-   - The GPU sims with groups and racing rounds, the leaf network, pairing,
+   - The GPU sims with groups and racing rounds, the value network, pairing,
      two-level evaluation with inferred-leave beliefs batched on the GPU, and
      the cache.
    - The proposer's `N` by stage of the game, and the reply-model knob.
@@ -1376,7 +1376,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
    and its ceiling is modest beside the learned budget's, so it moves to
    step 13, whose decisions need Bob's subtree to pause mid-turn in any
    case.
-7. **Continuation heads on the leaf network,** trained from game records:
+7. **Continuation heads on the value network,** trained from game records:
    ownership and points, then going out and end-of-game points.
    *Measure:* held-out loss per head by bag size, the maps at the known
    positions (whether a hook the mover alone can fill, or a setup beside an
@@ -1388,7 +1388,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
    network's prediction on the post-move position (v0, [The search
    network](#the-search-network)). *Measure:* the noise of a square's
    residual against the rollout count. Done; measured on SubtreeBot's
-   after-reply sims under the `v1` leaf network, 3 games each at 4, 12 and
+   after-reply sims under the `v1` value network, 3 games each at 4, 12 and
    48 sims per rack (`py/scripts/deep_bot/residual_noise.py`), per start
    summed over its ~180 empty squares: the points residual's squared signal
    is about 1,300 points² (2.7 points rms per square) at every rollout
@@ -1406,7 +1406,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
    pools. *Measure:* bytes and GPU time per group. The generator is
    `policy_set_pool_tool --group-positions-per-game`, writing a `.group`
    beside each `.pool` (data/group_log.h); measured 2026-11-11 on 10
-   HastyBot games, one group each, under the `v1` leaf network and leave
+   HastyBot games, one group each, under the `v1` value network and leave
    inference model at the defaults (the played move and the static-equity
    top 3, two draws from ranks 4 to 31, one from the tail and one exchange,
    8 racks, 100 rollouts per reply raced, maps over 4, 8 and 12 rollouts): a
@@ -1443,7 +1443,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
       candidate from its vector added to the board tokens; the leaf
       network's classes, scale and moment losses, so the two networks' maps
       read alike. The heads are trained, not yet exported: the agent reads
-      maps from the leaf network until the store needs the search network's
+      maps from the value network until the store needs the search network's
       (step 12);
     - the measurement at the agent's positions (built): SubtreeBot's
       `--policy-model` serves a policy-set export beside the subtrees, and
@@ -1461,7 +1461,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
 11. **Generations,** as one dashboard workload
     ([subtree_bot_generations.md](subtree_bot_generations.md)). SubtreeBot plays
     itself under the `hasty` reply model, and its games train the next leave
-    inference model (warm-started, on a short window), leaf network and
+    inference model (warm-started, on a short window), value network and
     policy, the pools kept from self-play's own screen and the grouped pools
     labeled from its positions under the new models
     ([Generations](#generations)). They come before the store because the
@@ -1517,7 +1517,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
   end of the game; earlier, the value residual carries it.
 - **Depth.** After the two searched decisions, every move is mechanical.
   Setups that pay off later than the sim's horizon are valued only by the
-  leaf network. In Bob's sims, Alice's reply is hasty, so Bob's model of
+  value network. In Bob's sims, Alice's reply is hasty, so Bob's model of
   Alice does not look for blocks.
 - **Bob's choice under noise.** An argmax over paired means of about 20
   samples is biased toward moves that drew lucky samples. Bob's choice is
@@ -1527,7 +1527,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
   simmed-rack audit measures whether it has collapsed to the prior's alone.
   Where his contenders are still within noise and Alice cares which he
   plays, the [budget](#budget) weights them by their chance of being best.
-- **The leaf network values the policy of its training games.** v0's
+- **The value network values the policy of its training games.** v0's
   targets are outcomes of games HastyBot finished, so it values a leaf as
   HastyBot would play it out: a position that only stronger play would
   exploit reads as HastyBot leaves it. Each generation retrains it on the
@@ -1566,7 +1566,7 @@ subtree's part of step 11 and steps 12 and 13 wait.
   opponent racks, sims. Its opponent plays the static-equity argmax, so he
   never tries a setup that equity ranks low, and his rack is drawn
   uniformly. SubtreeBot with the `hasty` reply model is that loop with inferred
-  racks and the leaf network. With `subtree`, it replaces that opponent with
+  racks and the value network. With `subtree`, it replaces that opponent with
   a decision made on the opponent's own information.
 - **Many-tree information-set search** (Cowling, Powley & Whitehouse, 2015)
   is the source of the rule that each player decides over their own beliefs,

@@ -56,11 +56,11 @@ void scribblez_set_worker_count(int n);
 // scribblez_decode_rows decodes.
 //   0  position evaluation: the session's input arm (spatial + scalar), then
 //      the targets of AllTargets in training/training_targets.h
-//   1  leave inference: training/leave_inference_task.h's input; targets
+//   1  rack inference: training/rack_inference_task.h's input; targets
 //      "opp_leave_tiles" (7,), "opp_leave_length", "opp_leave_valid",
 //      "opp_leave_cause" (1,) each, "leave_pool" (27,), "bag_size" (1,)
-//   2  public leave inference: task 1's tensors, the input in its public view
-//   3  DeepBot leaf evaluation: training/leaf_eval_task.h's input; targets
+//   2  public rack inference: task 1's tensors, the input in its public view
+//   3  DeepBot leaf evaluation: training/value_net_task.h's input; targets
 //      "wld" (3,), "score_diff" (1,). Loads HastyBot's leave values.
 // The shape lists are in row order and owned by the library. Each query
 // returns NULL or -1 for an unknown task code.
@@ -78,7 +78,7 @@ int scribblez_task_row_floats(ScribblezSession* s, int task);
 // For consumers that pair rows with per-position data (such as a held-out
 // set's cached results) and so must address positions directly. `hide_private` hides a leave
 // inference row's observer's private history (LeaveHistory::hide_private); other tasks ignore it.
-// `opp_leave` picks the opponent's leave a leaf eval row reads (RowAugment::opp_leave): -1 the
+// `opp_leave` picks the opponent's leave a value network row reads (RowAugment::opp_leave): -1 the
 // true one, -2 the .belief sidecar's belief (belief mode), i >= 0 its i-th stored draw. A value
 // other than -1 needs the .belief sidecar, and fails (-1) for any other task.
 int scribblez_decode_rows(ScribblezSession* s, int task, const char* path, const int64_t* game_idx,
@@ -217,7 +217,7 @@ typedef struct DataLoaderHandle DataLoaderHandle;
 // become rows.
 // Returns NULL for an unknown task, or one whose data (e.g. leave values)
 // fails to load. `read_beliefs` registers each file's .belief sidecar, for a
-// leaf eval loader whose epochs have a belief_fraction; NULL for another task.
+// value network loader whose epochs have a belief_fraction; NULL for another task.
 DataLoaderHandle* scribblez_dl_new(ScribblezSession* s, int64_t memory_budget,
                                    int num_worker_threads, int num_prefetch_threads, int task,
                                    int read_beliefs);
@@ -239,9 +239,9 @@ int64_t scribblez_dl_num_positions(const DataLoaderHandle* h);
 //
 // `turns_per_game` subsamples turns: 0 uses every eligible turn, and k > 0
 // draws k per game, with `epoch_index` choosing which so that successive
-// epochs cover different turns (DataLoader::EpochConfig). A leave inference
+// epochs cover different turns (DataLoader::EpochConfig). A rack inference
 // loader hides the observer's private history in each row with probability
-// `hide_private_fraction`, and a leaf eval loader made with read_beliefs puts
+// `hide_private_fraction`, and a value network loader made with read_beliefs puts
 // each row in belief mode with probability `belief_fraction`. Returns -1 for
 // a belief_fraction without read_beliefs.
 int scribblez_dl_epoch_start(DataLoaderHandle* h, int batch_size, int post_move, int apply_symmetry,

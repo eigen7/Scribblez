@@ -33,14 +33,14 @@ struct Sidecars {
 //   kPositionEval   -- PositionEvalTask rows; one per eligible turn (see
 //                      binlog::GameMetadata), pre- or post-move per the
 //                      caller's post_move flag.
-//   kLeaveInference -- LeaveInferenceTask rows; one per eligible turn, always
+//   kRackInference -- RackInferenceTask rows; one per eligible turn, always
 //                      pre-move. Its labels are the opponent's leave.
-//   kPublicLeaveInference -- PublicLeaveInferenceTask rows: kLeaveInference's
+//   kPublicRackInference -- PublicRackInferenceTask rows: kRackInference's
 //                      rows and labels, the input in its public view.
-//   kLeafEval       -- LeafEvalTask rows; one per turn from the eligible
+//   kValueNet       -- ValueNetTask rows; one per turn from the eligible
 //                      region's start that the game did not end at, always
 //                      post-move. Its labels are the game's outcome.
-enum class DecodeTask { kPositionEval, kLeaveInference, kPublicLeaveInference, kLeafEval };
+enum class DecodeTask { kPositionEval, kRackInference, kPublicRackInference, kValueNet };
 
 class BlockDecoder {
  public:
@@ -61,7 +61,7 @@ class BlockDecoder {
   void decode(const char* buf, const std::string& path, int64_t local_start, int64_t n_rows,
               const uint8_t* transposes, bool post_move, int64_t output_row_start, float* output);
 
-  // The turns of a game that become `task` rows, [begin, end): for kLeafEval,
+  // The turns of a game that become `task` rows, [begin, end): for kValueNet,
   // every turn from the eligible region's start but the last, since a rollout
   // stops at a leaf whatever its bag holds, and only the game's end is exact;
   // the eligible region (GameMetadata) otherwise.
@@ -76,7 +76,7 @@ class BlockDecoder {
   // Encodes one row for an explicit turn; the DataLoader's entry point.
   // `sidecars.forgone` is required iff reads_forgone(task), and
   // `sidecars.belief` by a row that reads a belief or a stored draw. Throws
-  // util::Exception for a leave inference turn outside the game's eligible
+  // util::Exception for a rack inference turn outside the game's eligible
   // region, whose history the sidecar does not cover, and for a stored draw
   // the sidecar does not hold.
   void decode_one(const char* buf, const std::string& path, uint32_t game_idx, uint32_t turn_idx,
@@ -107,13 +107,13 @@ class BlockDecoder {
  private:
   GameLog game_view(const char* buf, uint32_t game_idx, uint32_t* sampled_turn);
 
-  // decode_one for a leave inference `Task`.
+  // decode_one for a rack inference `Task`.
   template <typename Task>
   void decode_leave_row(const char* buf, const std::string& path, const GameLog& g,
                         uint32_t game_idx, uint32_t turn_idx, RowAugment augment, float* out,
                         const ForgoneSidecar& forgone);
 
-  // What a leaf eval row reads in place of the opponent's true leave, per
+  // What a value network row reads in place of the opponent's true leave, per
   // `opp_leave` (RowAugment's), from `belief`. Past the game's eligible region
   // the bag is empty and the opponent holds every unseen tile, so the belief
   // is certain and the sidecar has no entry: the row reads the true leave.

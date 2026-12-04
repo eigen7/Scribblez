@@ -1435,10 +1435,10 @@ __global__ void __launch_bounds__(kThreads)
 }
 
 // ---- The leaf encoder ----
-// LeafEvalInputEncoder on the device: one block per leaf, writing its row
+// ValueNetInputEncoder on the device: one block per leaf, writing its row
 // of kLeafSpatialPlanes x 225 floats and kLeafScalars floats, from player
 // 0's side (the player who moved last). It follows
-// encoding/leaf_eval_input_encoder.cpp and board_planes.cpp plane for plane.
+// encoding/value_net_input_encoder.cpp and board_planes.cpp plane for plane.
 
 constexpr int kEncodeThreads = 256;
 
@@ -1527,7 +1527,7 @@ __device__ float plane_value(const LeafState& leaf, const LeafSmem& s, int plane
   return float((cross_mask_at(leaf, axis, cell) >> l) & 1u);
 }
 
-// LeafEvalInputEncoder::bag_bucket of the leaf's board.
+// ValueNetInputEncoder::bag_bucket of the leaf's board.
 __device__ int bag_bucket(const LeafSmem& s) {
   int off_board = 0;
   for (int t = 0; t < kTileKinds; ++t) off_board += c_tile_distribution[t] - s.board_counts[t];

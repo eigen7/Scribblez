@@ -2,8 +2,8 @@
 
 // The opponent's leave beliefs at positions of one .slog, from the leave
 // inference model (docs/plans/subtree_bot_v0.md, "Workload 2"): what the survey
-// tool's --leave-inference sims under. Each position's model input is the
-// training row itself, decoded by BlockDecoder's kLeaveInference task from the
+// tool's --rack-inference sims under. Each position's model input is the
+// training row itself, decoded by BlockDecoder's kRackInference task from the
 // .slog and its .forgone sidecar, so the model sees exactly the rows it was
 // trained on. Of the row's target, only what the observer can see is read
 // (the leave's length and pool, the cause, the bag); the true leave never is.
@@ -16,7 +16,7 @@
 #include "data/slog_sampling.h"
 #include "game/tile_counts.h"
 #include "lexicon/leave_value_arrays.h"
-#include "training/leave_inference_task.h"
+#include "training/rack_inference_task.h"
 
 #include <functional>
 #include <memory>

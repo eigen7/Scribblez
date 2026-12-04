@@ -1068,7 +1068,7 @@ core has been shown to work.
   times the position count the noise-floor estimate asks for. If that is
   unaffordable, M3a cannot be funded, and the plan must know before M0.
 - **M0: the record.** Per-step probe logging, with the fields in
-  [Tokens](#tokens), tick ids, the prior and leaf-model versions, and the
+  [Tokens](#tokens), tick ids, the prior and value-model versions, and the
   lexicon and move-generator versions. Draws are deferred
   ([Face-up leaves: deferred draws](#face-up-leaves-deferred-draws)). This
   builds rack_conditional_evidence.md's layer 1, which was never built,

@@ -1,6 +1,6 @@
 #pragma once
 
-// The leave inference model's output (docs/plans/subtree_bot.md, "The leave
+// The rack inference model's output (docs/plans/subtree_bot.md, "The leave
 // inference model"): a tilt of the hypergeometric prior over the leaves of a
 // known length drawable from the leave pool,
 //
@@ -8,8 +8,8 @@
 //
 // where base is the pool's log prior and v(l) the leave's value in points.
 // The exported graph's `leave_params` row is this struct's 29 floats in order
-// (py/scribblez/leave_inference/onnx_export.py), a layout
-// kLeaveInferenceFormatVersion covers.
+// (py/scribblez/rack_inference/onnx_export.py), a layout
+// kRackInferenceFormatVersion covers.
 
 #include "game/tile.h"
 
@@ -30,8 +30,8 @@ struct LeaveParams {
 static_assert(sizeof(LeaveParams) == sizeof(float) * LeaveParams::kFloats);
 
 // The model's LeaveParams for `count` input rows of
-// LeaveInferenceInputEncoder::kInputFloats each: the served model
-// (LeaveInferenceNet), or a stub in tests. Called from several threads at
+// RackInferenceInputEncoder::kInputFloats each: the served model
+// (RackInferenceNet), or a stub in tests. Called from several threads at
 // once, so it must be thread-safe.
 using LeaveParamsFn = std::function<void(const float* rows, int count, LeaveParams* out)>;
 

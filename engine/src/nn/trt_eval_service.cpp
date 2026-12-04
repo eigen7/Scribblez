@@ -153,8 +153,8 @@ std::shared_ptr<PositionEvalService> EvalService<PositionEvaluationSpec>::create
   });
 }
 
-std::shared_ptr<PositionEvalService> load_leaf_position_service(const std::string& onnx_path,
-                                                                int cuda_device_id) {
+std::shared_ptr<PositionEvalService> load_value_position_service(const std::string& onnx_path,
+                                                                 int cuda_device_id) {
   if (onnx_path.empty()) return nullptr;
   NeuralNetParams<PositionEvaluationSpec> params;
   params.onnx_path = onnx_path;

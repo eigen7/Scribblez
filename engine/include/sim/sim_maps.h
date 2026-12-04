@@ -1,7 +1,7 @@
 #pragma once
 
 // A start's rollouts summed into its maps (rollout_abi::SimMaps) on the CPU,
-// then completed by the leaf network's predictions for what the rollouts that
+// then completed by the value network's predictions for what the rollouts that
 // stopped at a leaf left open: the reference for the device reduction. The
 // exact sums add the same rollouts in the same order as the device, so they
 // are bit-identical; both bin a batch's tasks by start here, so the order is

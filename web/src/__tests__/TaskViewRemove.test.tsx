@@ -17,7 +17,7 @@ vi.mock('../workloads', () => ({ WORKLOAD_TABS: {} }));
 vi.mock('../components/master/StatsTab', () => ({ default: () => null }));
 
 const workload: Workload = {
-  name: 'deep_bot_leaf_eval', title: 'Leaf eval',
+  name: 'value_net', title: 'Leaf eval',
   roles: [], primary_params: [], params: [], profiles: {}, default_profile: '',
 };
 

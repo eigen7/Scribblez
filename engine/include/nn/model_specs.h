@@ -2,9 +2,9 @@
 
 #include "belief/leave_params.h"
 #include "encoding/input_encoder.h"
-#include "encoding/leaf_eval_input_encoder.h"
-#include "encoding/leave_inference_input_encoder.h"
+#include "encoding/rack_inference_input_encoder.h"
 #include "encoding/square_fates.h"
+#include "encoding/value_net_input_encoder.h"
 #include "nn/onnx_metadata.h"
 #include "training/game_end_targets.h"
 #include "training/square_fate_targets.h"
@@ -87,7 +87,7 @@ struct ScoreDiffOutput {
   static constexpr RowDecode kDecode = RowDecode::kIdentity;
 };
 
-// The leaf eval model's continuation heads (docs/plans/subtree_bot.md, "The
+// The value network model's continuation heads (docs/plans/subtree_bot.md, "The
 // search network"): what follows the leaf, from the side of the player who
 // just moved. A per-square output is plane-major, kBoardCells floats per
 // plane, in the row's board frame. Points are in units of kScoreDiffInputScale.
@@ -242,16 +242,16 @@ class PositionEvaluationSpec {
   };
 };
 
-// ---------- the leave inference family -----------------------------------
+// ---------- the rack inference family -----------------------------------
 //
-// The leave inference model (docs/plans/subtree_bot_v0.md, "Serving"): N
-// positions' rows (encoding/leave_inference_input_encoder.h), each to its 29
-// tilt floats. belief/leave_inference_net.h drives it through NeuralNet
+// The rack inference model (docs/plans/subtree_bot_v0.md, "Serving"): N
+// positions' rows (encoding/rack_inference_input_encoder.h), each to its 29
+// tilt floats. belief/rack_inference_net.h drives it through NeuralNet
 // directly: its one output is consumed raw, so TrtEvalService's per-row decode
 // would add nothing.
-class LeaveInferenceSpec {
+class RackInferenceSpec {
  public:
-  static constexpr const char* kGraph = kGraphLeaveInference;
+  static constexpr const char* kGraph = kGraphRackInference;
   static constexpr bool kAcceptUntaggedGraph = false;
   static constexpr const char* kAxisTag = "batch";
   static constexpr const char* kChannelsTensor = nullptr;
@@ -263,20 +263,20 @@ class LeaveInferenceSpec {
 
   // No absent allowance: every export stamps it.
   static constexpr VersionRequirement kVersions[] = {
-    {"leave_inference_format_version", kLeaveInferenceFormatVersion, -1}};
+    {"rack_inference_format_version", kRackInferenceFormatVersion, -1}};
 
   using Inputs = TensorList<SpatialInput, ScalarInput>;
   using Outputs = TensorList<LeaveParamsOutput>;
   using AuxOutputs = TensorList<>;
 };
 
-// The DeepBot leaf evaluation model (py/scribblez/deep_bot_leaf_eval): a
-// LeafEvalInputEncoder row to win/draw/loss and score difference, from the
+// The DeepBot leaf evaluation model (py/scribblez/value_net): a
+// ValueNetInputEncoder row to win/draw/loss and score difference, from the
 // side of the player who moved last. Batches are large: a rollout kernel
 // hands it every leaf of a batch at once.
-class LeafEvalSpec {
+class ValueNetSpec {
  public:
-  static constexpr const char* kGraph = kGraphDeepBotLeafEval;
+  static constexpr const char* kGraph = kGraphValueNet;
   static constexpr bool kAcceptUntaggedGraph = false;
   static constexpr const char* kAxisTag = "batch";
   static constexpr const char* kChannelsTensor = nullptr;
@@ -285,10 +285,10 @@ class LeafEvalSpec {
   // A transformer leaf's fused attention needs more than the default 1 GiB at
   // kDefaultMaxRows: at 1 GiB TensorRT finds no tactic for it at all, and at
   // 2 GiB it builds a plan that plays ~1.7x slower than this cap's.
-  // py/scribblez/workloads/deep_bot_leaf_eval.py's LEAF_TRT_WORKSPACE_GB mirrors it.
+  // py/scribblez/workloads/value_net.py's VALUE_TRT_WORKSPACE_GB mirrors it.
   static constexpr uint64_t kWorkspaceBytes = uint64_t{8} << 30;
   static constexpr VersionRequirement kVersions[] = {
-    {"leaf_eval_format_version", kLeafEvalFormatVersion, -1}};
+    {"value_net_format_version", kValueNetFormatVersion, -1}};
   using Inputs = TensorList<SpatialInput, ScalarInput>;
   using Outputs = TensorList<WldOutput, ScoreDiffOutput, OwnershipOutput, SquarePointsOutput,
                              GoingOutOutput, EndPointsOutput>;

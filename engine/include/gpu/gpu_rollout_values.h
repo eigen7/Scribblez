@@ -2,7 +2,7 @@
 
 // Rollout batches valued on the GPU (sim/rollout_values.h): the hasty-rollout
 // kernel plays every task, a second kernel writes each end state's leaf eval
-// row straight into the leaf network's TensorRT input buffers, and the
+// row straight into the value network's TensorRT input buffers, and the
 // network's win/draw/loss logits come back to the host. For a batch that sums
 // its maps, a third kernel completes them from the network's continuation
 // heads where it wrote them, in its device output buffers, and the maps come
@@ -28,17 +28,17 @@ class LeaveValues;
 class GpuRolloutValues : public RolloutValues {
  public:
   struct Params {
-    std::string leaf_onnx;  // a deep_bot_leaf_eval export
+    std::string value_onnx;  // a value_net export
     nn::Precision precision = nn::Precision::kFP16;
-    int leaf_rows = nn::LeafEvalSpec::kDefaultMaxRows;  // rows per leaf network call
+    int value_rows = nn::ValueNetSpec::kDefaultMaxRows;  // rows per value network call
   };
 
-  // Uploads the tables and loads the leaf network, refusing one trained
+  // Uploads the tables and loads the value network, refusing one trained
   // against other leave values than `eq`'s.
   GpuRolloutValues(const Dictionary& dict, const HastyEquity& eq, const Params& params);
 
   BatchValues run(const RolloutBatch& batch) override;
-  // The leaves encoded on the host (encoding/leaf_eval_input_encoder.h) and
+  // The leaves encoded on the host (encoding/value_net_input_encoder.h) and
   // staged from there, the network's rows at a time.
   std::vector<LeafPrediction> predict_leaves(std::span<const CpuLeaf* const> leaves) override;
   std::vector<Wld> predict_wld(std::span<const CpuLeaf* const> leaves) override;
@@ -57,10 +57,10 @@ class GpuRolloutValues : public RolloutValues {
   const Timings& total_timings() const { return totals_; }
   // The parts, for checks against the CPU reference (gpu/rollout_check.h).
   GpuHastyRollouts& rollouts() { return rollouts_; }
-  nn::NeuralNet<nn::LeafEvalSpec>& net() { return net_; }
+  nn::NeuralNet<nn::ValueNetSpec>& net() { return net_; }
 
  private:
-  // The leaf network's continuation heads, in its device output buffers.
+  // The value network's continuation heads, in its device output buffers.
   rollout_abi::LeafHeadRows device_heads() const;
   // The network's prediction in row `row` of its host output buffers.
   LeafPrediction host_prediction(int row);
@@ -70,13 +70,13 @@ class GpuRolloutValues : public RolloutValues {
   template <typename Read>
   void predict_in_chunks(std::span<const CpuLeaf* const> leaves, const char* only_output,
                          Read&& read);
-  // Fills the outcomes of tasks[0, count) from the leaf network.
+  // Fills the outcomes of tasks[0, count) from the value network.
   void evaluate_leaves(const uint32_t* tasks, int count, std::vector<RolloutOutcome>* outcomes);
 
   const Dictionary& dict_;
   const LeaveValues& leave_values_;  // the encoder's, the network's own
   GpuHastyRollouts rollouts_;
-  nn::NeuralNet<nn::LeafEvalSpec> net_;
+  nn::NeuralNet<nn::ValueNetSpec> net_;
   Timings timings_;
   Timings totals_;
 };

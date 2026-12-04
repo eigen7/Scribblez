@@ -1,5 +1,5 @@
 """The generate role shared by the generational-training workloads
-(position_eval, leave_inference, deep_bot_leaf_eval).
+(position_eval, rack_inference, value_net).
 
 Generators know nothing about generations. Each cycle plays one .slog chunk of
 self-play games into its own subdirectory of the worker's private work dir and
@@ -17,7 +17,7 @@ std::random_device. Any deterministic seed partition across a fleet would risk
 two workers playing the same games, so the corpus is deliberately not
 reproducible.
 
-A workload whose rows read per-.slog sidecars (leave_inference's .forgone)
+A workload whose rows read per-.slog sidecars (rack_inference's .forgone)
 passes a ChunkSidecar: each chunk gets its
 sidecars written before delivery, and each sidecar is delivered just before
 its .slog, so the scheduler never sees a .slog whose sidecars are not already

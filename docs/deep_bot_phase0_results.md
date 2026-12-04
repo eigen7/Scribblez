@@ -7,21 +7,21 @@ values of `k`, `R`, `K` and `p`.
 
 ## Setup
 
-- **Positions:** deep_bot_leaf_eval `v1`'s 2,000 held-out games, HastyBot
+- **Positions:** value_net `v1`'s 2,000 held-out games, HastyBot
   self-play (`holdout/seed1-games2000`). Only turns with tiles in the bag are
   measured: the turns DeepBot plays with its leaf.
 - **Models:** the `v1` leaf at generation 362 (the width-64 transformer, format
-  version 3), and the leave inference model `v1` at generation 292, as `v1`
+  version 3), and the rack inference model `v1` at generation 292, as `v1`
   pins it.
 - **Tool:** `engine/apps/search_budget_tool.cpp`, summarized by
   `py/scripts/deep_bot/search_budget_report.py`:
 
   ```
   search_budget_tool --measure moves --slog-dir $H --out moves.jsonl
-  search_budget_tool --measure spread --slog-dir $H --leaf-model $LEAF \
-    --leave-inference $LEAVE --out spread.jsonl
+  search_budget_tool --measure spread --slog-dir $H --value-model $LEAF \
+    --rack-inference $LEAVE --out spread.jsonl
   search_budget_tool --measure throughput --slog-dir $H --games 50 \
-    --batch-sizes 128 256 512 1024 2048 4096 8192 --leaf-model $LEAF \
+    --batch-sizes 128 256 512 1024 2048 4096 8192 --value-model $LEAF \
     --out throughput.jsonl
   python -m scripts.deep_bot.search_budget_report --moves moves.jsonl \
     --spread spread.jsonl --throughput throughput.jsonl
@@ -125,11 +125,11 @@ about 30% throughout; two runs agreed to within 10%:
 
 - **Small calls are twice as fast per evaluation.** A greedy turn's own
   legal moves (median 552) are a call of that size. Above 1,024 rows the plan
-  is tuned at 1,024 (`LeafEvalSpec::kOptRows`), and the rate stays flat. Why
+  is tuned at 1,024 (`ValueNetSpec::kOptRows`), and the rate stays flat. Why
   small calls win was not profiled; activations that stay in the GPU's L2
   cache are the likely reason, since this model is bound by memory traffic
-  ([deep_bot_leaf_eval_results.md](deep_bot_leaf_eval_results.md#throughput-why-the-model-is-this-small)).
-- **DeepBot calls the leaf with up to 4,096 rows** (`DeepBot::Params::leaf_rows`),
+  ([value_net_results.md](value_net_results.md#throughput-why-the-model-is-this-small)).
+- **DeepBot calls the leaf with up to 4,096 rows** (`DeepBot::Params::value_rows`),
   which this measurement puts at about half the rate of 256.
 - **Building the host leaves** (`make_rollout_start` for each move) runs at
   about 130K a second on one thread, so a few threads keep the network fed.
@@ -150,7 +150,7 @@ quarter of a second of the GPU.
   measure; the prefilter research's counts say what it misses.
 - **Calls of about 256 rows,** not 4,096: the greedy player's natural batch
   is one turn's legal moves, and that is also the fast size. DeepBot's
-  `leaf_rows` default could move now; a match's games a second would show
+  `value_rows` default could move now; a match's games a second would show
   what it buys end to end.
 - **`k` = 2 is the starting point.** `k` = 4 doubles the plies' cost and
   nearly doubles the variance; what it buys is less of the leaf's bias, which

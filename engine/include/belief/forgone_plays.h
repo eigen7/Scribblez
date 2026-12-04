@@ -1,6 +1,6 @@
 #pragma once
 
-// Forgone plays: a lexical input for the leave inference model
+// Forgone plays: a lexical input for the rack inference model
 // (docs/plans/subtree_bot_v0.md, "Forgone plays"). For a play and each tile kind
 // tau, how much more the best play needing tau would have scored, had the
 // player also held tau. A large margin is evidence that the leave lacks tau.

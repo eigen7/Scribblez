@@ -1,10 +1,10 @@
 // DeepBot's command-line construction and backend: the only part that reaches
-// CUDA and TensorRT (the leaf network and the leave inference model), so
+// CUDA and TensorRT (the value network and the rack inference model), so
 // deep_bot.cpp's unit tests can inject the CPU reference instead.
 
 #include "agent/agent_options.h"
 #include "agent/deep_bot.h"
-#include "belief/served_leave_model.h"
+#include "belief/served_rack_model.h"
 #include "gpu/rollout_backend.h"
 #include "lexicon/hasty_equity.h"
 #include "lexicon/lexicon.h"
@@ -27,20 +27,21 @@ namespace po = boost::program_options;
 po::options_description deepbot_options(DeepBot::Params& p) {
   po::options_description desc("deepbot options");
   desc.add_options()  //
-    ("leaf-model", po::value<std::string>(&p.leaf_model),
-     "the leaf network (a deep_bot_leaf_eval ONNX export); 'synthetic' for the CPU reference's "
+    ("value-model", po::value<std::string>(&p.value_model),
+     "the value network (a value_net ONNX export); 'synthetic' for the CPU reference's "
      "logistic leaf (tests); 'monte-carlo' for the network's target computed by playouts, what "
      "a perfect network would predict, one playout per opponent leave drawn")  //
-    ("leaf-precision", po::value<std::string>(&p.leaf_precision)->default_value(p.leaf_precision),
-     "TensorRT precision for the leaf network: fp32, fp16 or bf16")  //
-    ("leaf-rows", po::value<int>(&p.leaf_rows)->default_value(p.leaf_rows),
-     "rows per leaf network call; the games' leaves are gathered into calls this large")  //
-    ("leave-inference", po::value<std::string>(&p.leave_inference),
-     "the leave inference model (ONNX) the opponent's leaves are drawn from")  //
+    ("value-precision",
+     po::value<std::string>(&p.value_precision)->default_value(p.value_precision),
+     "TensorRT precision for the value network: fp32, fp16 or bf16")  //
+    ("value-rows", po::value<int>(&p.value_rows)->default_value(p.value_rows),
+     "rows per value network call; the games' leaves are gathered into calls this large")  //
+    ("rack-inference", po::value<std::string>(&p.rack_inference),
+     "the rack inference model (ONNX) the opponent's leaves are drawn from")  //
     ("candidates", po::value<int>(&p.candidates)->default_value(p.candidates),
      "HastyBot's best moves by static equity that the leaf values; 0 for every legal move")  //
     ("belief-mode", po::bool_switch(&p.belief_mode),
-     "value each candidate once, the leaf reading the leave inference model's belief about "
+     "value each candidate once, the leaf reading the rack inference model's belief about "
      "the opponent's leave, rather than over --opp-leaves drawn leaves")  //
     ("opp-leaves", po::value<int>(&p.opp_leaves)->default_value(p.opp_leaves),
      "the opponent's leaves each candidate is valued over, outside belief mode")  //
@@ -61,9 +62,8 @@ po::options_description deepbot_options(DeepBot::Params& p) {
 }
 
 void validate(const DeepBot::Params& p) {
-  if (p.leaf_model.empty()) throw util::CleanException("deepbot: --leaf-model is required");
-  if (p.leave_inference.empty())
-    throw util::CleanException("deepbot: --leave-inference is required");
+  if (p.value_model.empty()) throw util::CleanException("deepbot: --value-model is required");
+  if (p.rack_inference.empty()) throw util::CleanException("deepbot: --rack-inference is required");
   if (p.candidates < 0) throw util::CleanException("deepbot: --candidates must be 0 or more");
   if (p.opp_leaves < 1) throw util::CleanException("deepbot: --opp-leaves must be positive");
   if (p.explore_moves < 1) throw util::CleanException("deepbot: --explore-moves must be positive");
@@ -75,22 +75,22 @@ void validate(const DeepBot::Params& p) {
     throw util::CleanException("deepbot: --prefilter-keep-k must be positive");
 }
 
-// The leaf network the factory serves, or the playouts that stand in for it.
+// The value network the factory serves, or the playouts that stand in for it.
 std::shared_ptr<LeafValues> leaf_values(const DeepBot::Params& p) {
-  if (p.leaf_model == DeepBot::kMonteCarloLeaf)
+  if (p.value_model == DeepBot::kMonteCarloLeaf)
     return std::make_shared<MonteCarloLeafValues>(load_dictionary_or_throw());
   RolloutBackend rollouts;
-  rollouts.backend = p.leaf_model == RolloutBackend::kSyntheticLeaf ? "cpu" : "gpu";
-  rollouts.leaf_model = p.leaf_model;
-  rollouts.leaf_precision = p.leaf_precision;
-  rollouts.leaf_rows = p.leaf_rows;
+  rollouts.backend = p.value_model == RolloutBackend::kSyntheticLeaf ? "cpu" : "gpu";
+  rollouts.value_model = p.value_model;
+  rollouts.value_precision = p.value_precision;
+  rollouts.value_rows = p.value_rows;
   rollouts.validate();
   return rollouts.shared(load_dictionary_or_throw());
 }
 
 DeepBot::Backend make_backend(const DeepBot::Params& p) {
-  belief::AgentLeaveModel leave =
-    belief::agent_leave_model(p.leave_inference, HastyEquity::instance().leave_values());
+  belief::AgentRackModel leave =
+    belief::agent_rack_model(p.rack_inference, HastyEquity::instance().leave_values());
   return {
     .values = leaf_values(p), .predict = std::move(leave.predict), .table = std::move(leave.table)};
 }
@@ -131,9 +131,9 @@ std::unique_ptr<DeepBot> DeepBot::from_spec(const std::vector<std::string>& toke
 std::string DeepBot::options_help() {
   Params defaults;  // binding targets; only the defaults are read
   return agent_options_help(
-    "  DeepBot: the leaf network as a player. Values HastyBot's best moves by\n"
+    "  DeepBot: the value network as a player. Values HastyBot's best moves by\n"
     "  static equity (or every legal move) at the position after each, over the opponent's\n"
-    "  leaves drawn from the leave inference model's belief or under that belief itself\n"
+    "  leaves drawn from the rack inference model's belief or under that belief itself\n"
     "  (--belief-mode), and plays the best. Hidden leaves only; deepbot-endgame solves the\n"
     "  endgame.\n",
     deepbot_options(defaults));

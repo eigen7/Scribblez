@@ -1,5 +1,5 @@
-"""Shared machinery for the ONNX exporters (position_eval, leave_inference,
-deep_bot_leaf_eval).
+"""Shared machinery for the ONNX exporters (position_eval, rack_inference,
+value_net).
 
 Every exporter traces through export_graph, which owns the steps every export
 needs: the module in eval mode and each submodule's mode restored afterwards,

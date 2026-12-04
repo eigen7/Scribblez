@@ -1,14 +1,14 @@
 #pragma once
 
-// DeepBot (--type=deepbot): the leaf network (py/scribblez/deep_bot_leaf_eval)
+// DeepBot (--type=deepbot): the value network (py/scribblez/value_net)
 // as a player (docs/plans/deep_bot.md); the harness that measures how good an
 // evaluator the leaf is, and the self-play player whose games it trains on.
 // Each turn it values each of HastyBot's top `candidates` moves by static equity, or every
 // legal move, at the position right after it, from its own side with the
-// opponent to move (encoding/leaf_eval_input_encoder.h), which is the row the
+// opponent to move (encoding/value_net_input_encoder.h), which is the row the
 // leaf trained on at every post-move turn of its games. The opponent's leave,
 // which the game hides, enters the row in one of the leaf's two modes:
-//   - known mode: `opp_leaves` values drawn from the leave inference model's
+//   - known mode: `opp_leaves` values drawn from the rack inference model's
 //     belief at stratified quantiles (every draw empty where the leave is
 //     known to be empty, and a random rack of the unseen tiles after a pass,
 //     which kept the whole rack), and a candidate's value is its leaf win
@@ -80,7 +80,7 @@ std::vector<WeightedLeave> equal_weights(const std::vector<Rack>& draws);
 class DeepBot : public Agent {
  public:
   static constexpr const char* kType = "deepbot";
-  // The --leaf-model that values leaves by playouts instead of a network:
+  // The --value-model that values leaves by playouts instead of a network:
   // what a perfect network would predict (sim/monte_carlo_leaf_values.h).
   static constexpr const char* kMonteCarloLeaf = "monte-carlo";
   static constexpr bool kPreEndgameByDefault = false;
@@ -88,22 +88,22 @@ class DeepBot : public Agent {
   struct Params {
     int thread_id = 0;
     std::string name;
-    // The leaf network (a deep_bot_leaf_eval ONNX export), "synthetic" for
+    // The value network (a value_net ONNX export), "synthetic" for
     // the CPU reference's logistic leaf (tests), or kMonteCarloLeaf for the
     // leaf's target computed by playouts, one per opponent leave drawn. Read
     // by the factory.
-    std::string leaf_model{};
-    std::string leaf_precision = "fp16";
-    // Rows per leaf network call, as games' leaves are gathered: calls of a
+    std::string value_model{};
+    std::string value_precision = "fp16";
+    // Rows per value network call, as games' leaves are gathered: calls of a
     // few hundred rows are the fastest per row
     // (docs/deep_bot_phase0_results.md#leaf-throughput).
-    int leaf_rows = 256;
-    // The leave inference model (ONNX) the opponent's leaves are drawn from.
+    int value_rows = 256;
+    // The rack inference model (ONNX) the opponent's leaves are drawn from.
     // Read by the factory, which requires it.
-    std::string leave_inference{};
+    std::string rack_inference{};
     int candidates = 10;  // HastyBot's best by static equity; 0 for every legal move
     // Value each candidate once in belief mode, rather than over opp_leaves
-    // draws in known mode. Needs a leaf network, not a noisy leaf.
+    // draws in known mode. Needs a value network, not a noisy leaf.
     bool belief_mode = false;
     int opp_leaves = 16;  // the opponent's leaves each candidate is valued over
     // An exploratory move's draw: among the best `explore_moves` values, at
@@ -117,9 +117,9 @@ class DeepBot : public Agent {
     uint64_t seed = 0;
   };
 
-  // What DeepBot values candidates with: the leaf network (shared by every
+  // What DeepBot values candidates with: the value network (shared by every
   // game of the process, which gathers concurrent games' leaves into one
-  // call), and the leave inference model's forward pass with the leave table
+  // call), and the rack inference model's forward pass with the leave table
   // its beliefs are over. An empty `predict` draws the opponent's leaves from
   // the unseen tiles uniformly (tests).
   struct Backend {

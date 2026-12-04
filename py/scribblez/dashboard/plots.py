@@ -212,14 +212,14 @@ POST_MOVE_QUALITY = [
         ],
     ),
 ]
-# The leave inference model's read (the record scribblez/leave_inference/
+# The rack inference model's read (the record scribblez/rack_inference/
 # trainer.py assembles, its eval metrics from train_loop.py):
 # held-out NLL of the opponent's true leave against the uniform prior (negative
 # is better), broken down by leave length and bag size, the calibration of its
 # implied letter presence and leave value, the same rows with every observer's
 # private history hidden (as served for an opponent's view), and the win table
 # it refits each generation against Macondo's.
-LEAVE_INFERENCE_QUALITY = [
+RACK_INFERENCE_QUALITY = [
     ("NLL vs the uniform prior (nats per leave)", ["eval_nll_vs_uniform", "train_nll_vs_uniform"]),
     ("Held-out NLL (nats per leave)", ["eval_nll", "eval_hidden_nll", "eval_nll_uniform"]),
     ("Private history hidden: NLL gap to the own view (nats per leave)", ["eval_hidden_gap"]),
@@ -240,34 +240,34 @@ LEAVE_INFERENCE_QUALITY = [
         ["eval_invalid_no_opponent_move", "eval_invalid_empty_leave", "eval_invalid_pass"],
     ),
 ]
-# The leaf eval read (deep_bot_leaf_eval/evaluation.py): on the held-out games'
+# The leaf eval read (value_net/evaluation.py): on the held-out games'
 # rows, the model's log loss of the mover's expected score beside the win
 # tables' (the one fitted from the window, and Macondo's), overall, by pool
 # size and by whether both refills empty the bag, the model's own WLD and
 # score-differential errors, and its per-square and end-of-game heads' errors.
-# deep_bot_leaf_eval/evaluation.py's POOL_BANDS and BAG_SPLITS, copied:
+# value_net/evaluation.py's POOL_BANDS and BAG_SPLITS, copied:
 # importing it would load the engine library.
-LEAF_EVAL_POOL_BANDS = ("0_20", "21_40", "41_60", "61_100")
-LEAF_EVAL_BAG_SPLITS = (("bag_empty", "refills empty the bag"), ("bag_left", "bag left"))
-LEAF_EVAL_SOURCES = ("model", "wintable", "wintable_macondo")
-LEAF_EVAL_QUALITY = [
+VALUE_NET_POOL_BANDS = ("0_20", "21_40", "41_60", "61_100")
+VALUE_NET_BAG_SPLITS = (("bag_empty", "refills empty the bag"), ("bag_left", "bag left"))
+VALUE_NET_SOURCES = ("model", "wintable", "wintable_macondo")
+VALUE_NET_QUALITY = [
     (
         "Held-out log loss of the expected score: model vs win tables",
-        [f"eval_{source}_logloss" for source in LEAF_EVAL_SOURCES],
+        [f"eval_{source}_logloss" for source in VALUE_NET_SOURCES],
     ),
     *(
         (
             f"Held-out log loss, pool of {band.replace('_', '-')} tiles",
-            [f"eval_{source}_logloss_pool_{band}" for source in LEAF_EVAL_SOURCES],
+            [f"eval_{source}_logloss_pool_{band}" for source in VALUE_NET_SOURCES],
         )
-        for band in LEAF_EVAL_POOL_BANDS
+        for band in VALUE_NET_POOL_BANDS
     ),
     *(
         (
             f"Held-out log loss, {label}",
-            [f"eval_{source}_logloss_{split}" for source in LEAF_EVAL_SOURCES],
+            [f"eval_{source}_logloss_{split}" for source in VALUE_NET_SOURCES],
         )
-        for split, label in LEAF_EVAL_BAG_SPLITS
+        for split, label in VALUE_NET_BAG_SPLITS
     ),
     ("Held-out WLD cross-entropy", ["eval_wld_nll"]),
     ("Held-out score-differential MAE (points)", ["eval_sd_mean_mae"]),
@@ -278,8 +278,8 @@ LEAF_EVAL_QUALITY = [
         "Held-out going-out cross-entropy, overall, by pool and by bag",
         [
             "eval_going_out_nll",
-            *(f"eval_going_out_nll_pool_{b}" for b in LEAF_EVAL_POOL_BANDS),
-            *(f"eval_going_out_nll_{split}" for split, _ in LEAF_EVAL_BAG_SPLITS),
+            *(f"eval_going_out_nll_pool_{b}" for b in VALUE_NET_POOL_BANDS),
+            *(f"eval_going_out_nll_{split}" for split, _ in VALUE_NET_BAG_SPLITS),
         ],
     ),
     ("Held-out end-of-game points RMSE (points)", ["eval_end_points_rmse"]),
@@ -298,24 +298,24 @@ def _beside_release_0(title: str, key: str, *others: str):
 # newest release's models and by release 0's (the "r0_" prefix). The gap
 # between the two curves is the tag's gain over its seeds on that
 # generation's games.
-LEAVE_INFERENCE_SCORES = [
+RACK_INFERENCE_SCORES = [
     _beside_release_0(
-        "Leave inference: NLL vs the uniform prior (nats per leave)", "leave_eval_nll_vs_uniform"
+        "Rack inference: NLL vs the uniform prior (nats per leave)", "rack_eval_nll_vs_uniform"
     ),
     _beside_release_0(
-        "Leave inference, private history hidden: NLL vs uniform",
-        "leave_eval_hidden_nll_vs_uniform",
+        "Rack inference, private history hidden: NLL vs uniform",
+        "rack_eval_hidden_nll_vs_uniform",
     ),
 ]
-LEAF_NETWORK_SCORES = [
+VALUE_NET_SCORES = [
     _beside_release_0(
-        "Leaf network: log loss of the expected score",
-        "leaf_eval_model_logloss",
-        "leaf_eval_wintable_macondo_logloss",
+        "Value network: log loss of the expected score",
+        "value_eval_model_logloss",
+        "value_eval_wintable_macondo_logloss",
     ),
-    _beside_release_0("Leaf network: WLD cross-entropy", "leaf_eval_wld_nll"),
+    _beside_release_0("Value network: WLD cross-entropy", "value_eval_wld_nll"),
     _beside_release_0(
-        "Leaf network: ownership cross-entropy per empty square", "leaf_eval_ownership_nll"
+        "Value network: ownership cross-entropy per empty square", "value_eval_ownership_nll"
     ),
 ]
 
@@ -331,12 +331,12 @@ def training_by_model(kinds: tuple[str, ...]) -> list[tuple]:
 
 
 DEEP_BOT_QUALITY = [
-    *LEAVE_INFERENCE_SCORES,
-    *LEAF_NETWORK_SCORES,
-    # FP16 serves the leaf network: an activation past 65504 overflows
+    *RACK_INFERENCE_SCORES,
+    *VALUE_NET_SCORES,
+    # FP16 serves the value network: an activation past 65504 overflows
     # (scribblez/norm_inputs.py).
-    _beside_release_0("Leaf network: largest activation", "leaf_activation_peak"),
-    *training_by_model(("leave", "leaf")),
+    _beside_release_0("Value network: largest activation", "value_activation_peak"),
+    *training_by_model(("rack", "value")),
 ]
 # Figures per row of every learning-curve grid.
 SERIES_NCOLS = 2

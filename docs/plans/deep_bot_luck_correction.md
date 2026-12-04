@@ -171,7 +171,7 @@ ONNX export and a case in `py/tools/gpu_parity.py`. It has a shared batching
 service like the leaf's, so concurrent games' refills batch together.
 
 **Training:** a third unit in the `deep_bot` trainer, beside the leaf and the
-leave model.
+rack model.
 - Rows: one per refill event in the window, the actual draw only.
 - Target: the drawer's game result.
 - It is released with the others, so generation `g`'s network trained only on
@@ -194,8 +194,8 @@ cross-entropy can't take that.
   stay, to shape the draw probability, is an open question.
 
 **The params:**
-- `leaf_luck`: none, baseline or network;
-- `leaf_luck_weight`: `w`.
+- `value_luck`: none, baseline or network;
+- `value_luck_weight`: `w`.
 
 If the network is asked for but a chunk only has baseline terms, the loader
 falls back to the baseline. A chunk with no `.luck` trains uncorrected.
@@ -234,7 +234,7 @@ what answers that.
 2. **The draw network:** the model family, its export and parity, the
    batched service in the generators, and its trainer unit. Generators write
    both functions' terms, and the variance metrics compare them.
-3. **Training on it:** a run with `leaf_luck=network`, compared against one
+3. **Training on it:** a run with `value_luck=network`, compared against one
    without the correction at equal games.
 
 ## Open questions

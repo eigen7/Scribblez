@@ -8,7 +8,7 @@ the models that have to be trained to feed it. Read it to know where a piece
 of work fits and why the pieces are ordered as they are.
 
 **Direction, as of 2026-11-24: DeepBot.** DeepBot plays standard Scrabble with
-a learned leaf network and a learned belief about the opponent's rack, and
+a learned value network and a learned belief about the opponent's rack, and
 improves itself by continuous training in the style of AlphaZero. The design
 and its build order are [plans/deep_bot.md](plans/deep_bot.md); this document
 summarizes them and places them among what exists. Earlier directions are in
@@ -16,16 +16,16 @@ summarizes them and places them among what exists. Earlier directions are in
 
 ## DeepBot
 
-DeepBot values a move by the leaf network's estimate of the position right
+DeepBot values a move by the value network's estimate of the position right
 after it. The network is a convolutional or transformer trunk over the board
-and both players' tiles (the [leaf network](#the-leaf-network)). The opponent's
-rack is unknown, so DeepBot reasons over the leave inference model's belief
-about it (the [leave inference model](#the-leave-inference-model)).
+and both players' tiles (the [value network](#the-leaf-network)). The opponent's
+rack is unknown, so DeepBot reasons over the rack inference model's belief
+about it (the [rack inference model](#the-rack-inference-model)).
 
 The plan takes it in four steps:
 
-- **The belief-input leaf.** The leaf network takes the opponent's leave either
-  as a concrete leave or as the leave inference model's belief, and half its
+- **The belief-input leaf.** The value network takes the opponent's leave either
+  as a concrete leave or as the rack inference model's belief, and half its
   training rows hide the concrete leave, so one network serves both uses. A
   turn then costs one leaf evaluation per candidate instead of one per
   candidate and drawn leave.
@@ -53,7 +53,7 @@ The phases are [plans/deep_bot.md](plans/deep_bot.md#phases)'s.
 |------|--------|
 | 0. Measurements: the cutoff value's spread, legal-move counts, leaf throughput at small batches | Not started; the spread waits for phase 4's search |
 | 1. Small changes: THAN out of the known positions; the opponent's rack panel; the retired workloads removed | Done (2026-11-25) |
-| 2. The belief-input leaf: input format version 3 (join planes removed), the belief sidecar, the trainer's two modes ([deep_bot_belief_leaf.md](plans/deep_bot_belief_leaf.md)) | Next |
+| 2. The belief-input leaf: input format version 3 (join planes removed), the belief sidecar, the trainer's two modes ([deep_bot_belief_value_net.md](plans/deep_bot_belief_value_net.md)) | Next |
 | 3. The greedy player: DeepBot in belief mode, one evaluation per candidate | Not started |
 | 4. The labeled-turn search in the engine | Not started |
 | 5. The continuous workload, `deep_bot` | Not started |
@@ -71,8 +71,8 @@ tags and results remain valid for that variant.
 
 - **DeepBot**, the agent ([agent/deep_bot.h](../engine/include/agent/deep_bot.h)),
   with `deepbot-endgame` solving the turns with the bag empty.
-- **The leaf network and the leave inference model**, each trained by its own
-  workload on HastyBot self-play (`deep_bot_leaf_eval`, `leave_inference`).
+- **The value network and the rack inference model**, each trained by its own
+  workload on HastyBot self-play (`value_net`, `rack_inference`).
   Together they are DeepBot's generation 0.
 - **`deep_bot`**, DeepBot's generations: it plays DeepBot against itself on
   the newest release of its two models, by default the greedy player, and
@@ -85,7 +85,7 @@ tags and results remain valid for that variant.
   mover's belief about the opponent's rack.
 - **The position evaluation model** and its workload (`position_eval`), with
   its placement heads and Monte Carlo ground truth. DeepBot does not use it;
-  its architecture findings carry over to the leaf network.
+  its architecture findings carry over to the value network.
 - **Search and baselines**: the sim runner
   ([sim/sim_runner.h](../engine/include/sim/sim_runner.h)), the endgame and
   pre-endgame solvers, HastyBot, and the port of Macondo's BestBot as the
@@ -95,22 +95,22 @@ tags and results remain valid for that variant.
 
 ## Models and how they are trained
 
-### The leaf network
+### The value network
 
-- **Is**: [deep_bot_leaf_eval/model.py](../py/scribblez/deep_bot_leaf_eval/model.py),
+- **Is**: [value_net/model.py](../py/scribblez/value_net/model.py),
   a value model of the position after a move, from the mover's side.
 - **Predicts**: win/draw/loss, the score difference, and continuation heads
   (each square's fate, going out, end-of-game points).
 - **Trained on**: the outcomes of the games it is read in, first HastyBot
-  self-play (`deep_bot_leaf_eval`), then DeepBot's own (`deep_bot`). It
+  self-play (`value_net`), then DeepBot's own (`deep_bot`). It
   reads the opponent's leave as a belief in half its rows; phase 5 trains it
   on searched values instead of game results alone.
 - **Served**: through TensorRT on the GPU, by the hasty-rollout backend, which
   encodes its rows on the device, belief-mode rows included.
 
-### The leave inference model
+### The rack inference model
 
-- **Is**: [leave_inference/model.py](../py/scribblez/leave_inference/model.py),
+- **Is**: [rack_inference/model.py](../py/scribblez/rack_inference/model.py),
   a tilt of the hypergeometric prior over the leave the opponent kept at their
   last move, as 29 parameters (a weight per tile and a tilt on the leave's
   value).
@@ -121,7 +121,7 @@ tags and results remain valid for that variant.
 
 ## Rack inference
 
-DeepBot's rack inference is the leave inference model. A port of the
+DeepBot's rack inference is the rack inference model. A port of the
 algorithm behind Macondo's `SIMMING_INFER_BOT`
 ([belief/macondo_rack_inference.h](../engine/include/belief/macondo_rack_inference.h)) also
 exists: a hypergeometric prior over draws from the unseen pool with a
@@ -142,9 +142,9 @@ roadmap as it stood before this rewrite is in `git log -p -- docs/roadmap.md`.
   was a test of whether the reader learns transfer between probes.
 - **SubtreeBot** (2026-10 and 2026-11): two-level simulation in which the opponent's reply to each
   candidate is searched as a subtree on the opponent's own beliefs, with sims
-  ending at the leaf network ([plans/subtree_bot.md](plans/subtree_bot.md)).
+  ending at the value network ([plans/subtree_bot.md](plans/subtree_bot.md)).
   Its built form used HastyBot's move as the reply and played about level with
-  BestBot. Its leaf network and leave inference model are DeepBot's.
+  BestBot. Its value network and rack inference model are DeepBot's.
 - **The evidence-loop agent (UltimateBot)** (to 2026-09-29): candidates simmed
   one at a time, each chosen by a learned expected-gain head reading the
   evidence of the sims so far, over a move-set student distilled from the

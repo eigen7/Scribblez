@@ -1,5 +1,5 @@
-"""The deep_bot train role: one process over the leave inference
-model and the leaf network, hosting the tag's data home.
+"""The deep_bot train role: one process over the rack inference
+model and the value network, hosting the tag's data home.
 
 It starts both units from the tag's seeds (deep_bot/units.py) and publishes
 them as release 0, which every generator plays. Per generation `g`, once
@@ -32,7 +32,7 @@ from pathlib import Path
 import torch
 
 from scribblez import params as params_mod
-from scribblez.deep_bot import KINDS, LAYOUT, LEAF, LEAVE, prefilter, release, unit_set, units
+from scribblez.deep_bot import KINDS, LAYOUT, RACK, VALUE, prefilter, release, unit_set, units
 from scribblez.deep_bot.seeds import seed_path
 from scribblez.ffi import read_file_header
 from scribblez.generational import data_home, lifecycle, state_pair
@@ -57,15 +57,15 @@ class DeepBotState(GenerationalState):
     dashboard's clock; each model keeps its own rows-clock for its
     optimizer's schedule."""
 
-    leave_rows: int = 0
-    leaf_rows: int = 0
+    rack_rows: int = 0
+    value_rows: int = 0
 
 
 def evaluate_generation(by_kind: dict, slogs: list[Path], cpu) -> dict:
     """Each model's metrics on the games of `slogs`, under its name."""
     return {
-        **unit_set.prefixed(f"{LEAVE}_", by_kind[LEAVE].evaluate(slogs, cpu)),
-        **unit_set.prefixed(f"{LEAF}_", by_kind[LEAF].evaluate(slogs, cpu)),
+        **unit_set.prefixed(f"{RACK}_", by_kind[RACK].evaluate(slogs, cpu)),
+        **unit_set.prefixed(f"{VALUE}_", by_kind[VALUE].evaluate(slogs, cpu)),
     }
 
 

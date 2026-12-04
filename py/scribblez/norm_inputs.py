@@ -5,7 +5,7 @@ scale, so the training loss never opposes the growth of a tensor that feeds
 one: a pre-norm transformer's residual stream into its final norm, a conv
 block's activations into the next BatchNorm. Under the optimizer that scale
 drifts upward without bound, and an FP16-served model eventually overflows
-(docs/plans/fp16_safe_serving.md, "The leaf network"). A small penalty on the
+(docs/plans/fp16_safe_serving.md, "The value network"). A small penalty on the
 mean square of every normalization input holds the scale down. The loss is
 indifferent to the scale, so the penalty need not trade against the fit while
 the scale stays small; shrinking one that has already run away is not free.

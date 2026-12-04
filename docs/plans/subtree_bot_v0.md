@@ -1,4 +1,4 @@
-# SubtreeBot v0: the leave inference model and the policy-set model
+# SubtreeBot v0: the rack inference model and the policy-set model
 
 **Status: proposed 2026-10-14, build plan added 2026-10-15; steps 1-11
 built, the last three (GPU label generation) on 2026-10-23.** The
@@ -6,7 +6,7 @@ implementation plan for the first two models of [subtree_bot.md](subtree_bot.md)
 each trained from HastyBot-vs-HastyBot games in standard Scrabble (hidden
 leaves):
 
-1. **[The leave inference model](subtree_bot.md#the-leave-inference-model),**
+1. **[The rack inference model](subtree_bot.md#the-rack-inference-model),**
    `I_0`.
 2. **[The policy-set model](subtree_bot.md#the-policy-set-model),** in
    both of its forms. Training both on the same data lets the measurements
@@ -24,7 +24,7 @@ covers what is specific to v0:
 
 Measurements inform the next step; no thresholds are fixed in advance.
 
-The leave inference model comes first. Its labels are free (true leaves from
+The rack inference model comes first. Its labels are free (true leaves from
 replay, no sims), so it is the quick way to prove the workload machinery, and
 the policy-set model's label generation then draws opponent leaves from it.
 
@@ -67,7 +67,7 @@ scheduler and data home read `games_per_generation`, `open_ahead` and
 5. stage the record, delivering its outputs with the record last;
 6. evict generations beyond the window.
 
-**Held-out data** differs between the two workloads. Leave-inference games are
+**Held-out data** differs between the two workloads. Rack-inference games are
 cheap, so the trainer regenerates its held-out set
 ([below](#held-out-data-regenerated)). Policy-set pools are expensive, so they
 are held out as they are generated ([below](#held-out-pools)).
@@ -87,12 +87,12 @@ recorded beside the format version but never checked as a format.
 
 | Artifact | Format version | Provenance |
 |---|---|---|
-| Leave table (`LeaveValueArrays`) | none of its own: it is built in memory from the leave values and never stored. Its rows are fixed by the leave values (the KLV's content hash, which models record) and by its layout and order, which `leave_inference_format_version` covers | — |
+| Leave table (`LeaveValueArrays`) | none of its own: it is built in memory from the leave values and never stored. Its rows are fixed by the leave values (the KLV's content hash, which models record) and by its layout and order, which `rack_inference_format_version` covers | — |
 | Win table | `kWinTableFormatVersion` in a `#`-prefixed header ahead of the CSV grid. It covers the grid's shape and the feature definition, so a change to `win_table_feature` bumps it | header lines: `tag` and `generation` (or the CLI's corpus), `policy`, `games`, `positions` |
-| Leave inference ONNX | metadata `leave_inference_format_version`, covering the encoder's inputs and the 29-float output layout. `LeaveInferenceSpec::kVersions` gates it and rejects a missing entry. Also stamped: `leave_values`, the content hash of the KLV whose values it was trained against, checked at load; `leave_inference_public`, stamped by public-task exports (absent reads as 0) and refused at load when 1 | metadata `tag`, `generation`, `policy` (the `hasty_spec` string), `head` |
-| Leave inference checkpoint | `leave_inference_format_version` and the `leave_values` hash in the checkpoint config. Resuming with a different value is refused, as the evidence trainer refuses a mismatched `move_encoding_version` | `GenerationalState` |
-| Leaf eval ONNX | metadata `leaf_eval_format_version`, covering `LeafEvalInputEncoder`'s row (which the GPU encoder kernel matches) and the win/draw/loss output. `LeafEvalSpec` gates it. Also stamped: `leave_values`, checked at load | metadata `tag`, `generation` |
-| Pool sidecar | `kPoolFormatVersion` in its header, after the magic | header: the leaf network's and the leave inference model's identities (ONNX hash, tag, generation, format version), or uniform beliefs; `rollouts` |
+| Rack inference ONNX | metadata `rack_inference_format_version`, covering the encoder's inputs and the 29-float output layout. `RackInferenceSpec::kVersions` gates it and rejects a missing entry. Also stamped: `leave_values`, the content hash of the KLV whose values it was trained against, checked at load; `rack_inference_public`, stamped by public-task exports (absent reads as 0) and refused at load when 1 | metadata `tag`, `generation`, `policy` (the `hasty_spec` string), `head` |
+| Rack inference checkpoint | `rack_inference_format_version` and the `leave_values` hash in the checkpoint config. Resuming with a different value is refused, as the evidence trainer refuses a mismatched `move_encoding_version` | `GenerationalState` |
+| Leaf eval ONNX | metadata `value_net_format_version`, covering `ValueNetInputEncoder`'s row (which the GPU encoder kernel matches) and the win/draw/loss output. `ValueNetSpec` gates it. Also stamped: `leave_values`, checked at load | metadata `tag`, `generation` |
+| Pool sidecar | `kPoolFormatVersion` in its header, after the magic | header: the value network's and the rack inference model's identities (ONNX hash, tag, generation, format version), or uniform beliefs; `rollouts` |
 | Policy-set ONNX and checkpoints | the existing `input_encoding_version` and `move_encoding_version`, plus `policy_set_format_version` (`kPolicySetFormatVersion`) for the opponent-rack and equity inputs and each form's set-conditioning stage and outputs | `tag`, `generation`, `form` |
 
 Every format constant is a C++ constant, exported to Python through
@@ -105,10 +105,10 @@ Python stamps and checks the engine's value and never keeps its own copy.
 The policy-set model's label rollouts stop at a
 [versioned win table](subtree_bot.md#sims).
 
-**It is a side product of the `leave_inference` workload.** That workload
+**It is a side product of the `rack_inference` workload.** That workload
 already plays the games the table is fitted from, under the policy the leave
 inference model learns. subtree_bot.md's generations pair them for that reason:
-"its games train the next leave inference model and fit the next win
+"its games train the next rack inference model and fit the next win
 table". The trainer refits the table from its window every generation and
 delivers it beside that generation's ONNX. A consumer that pins one
 generation gets a table and a model fitted on the same games. The fit scans
@@ -116,7 +116,7 @@ the window's outcomes, which takes seconds of CPU against an epoch of
 training.
 
 **The fit is also a standalone tool:** `win_table.py` in
-`py/scribblez/leave_inference/`, with a CLI over any set of `.slog` files.
+`py/scribblez/rack_inference/`, with a CLI over any set of `.slog` files.
 The workload calls the same function, so the table does not wait on the
 model:
 
@@ -136,7 +136,7 @@ model:
 - **"Own leave"** is the tiles the side to move kept at their last move.
   `binlog::opp_leave_from_replay` generalizes to
   `leave_from_replay(g, t, player, rack_now)`, which both this feature and the
-  leave inference target use, so the leave has one definition. At a sim
+  rack inference target use, so the leave has one definition. At a sim
   leaf, the side to move has always moved within the sim. In the fit, a
   player's first turn has no previous leave and is skipped.
 - **Every turn, not just the eligible region.** Sims stop past the point
@@ -167,7 +167,7 @@ place of the `macondo_default()` singleton.
 shipped with every match-eval model. The subdirectory keeps the tables out
 of that set, as the evidence trainer keeps its companions out.
 
-## Workload 1: `leave_inference`
+## Workload 1: `rack_inference`
 
 ### Rows
 
@@ -204,13 +204,13 @@ shuffle spreads them across batches.
 
 ### Engine work
 
-#### `LeaveInferenceInputEncoder`
+#### `RackInferenceInputEncoder`
 
-The encoder lives in `engine/include/encoding/leave_inference_input_encoder.h`.
+The encoder lives in `engine/include/encoding/rack_inference_input_encoder.h`.
 It is a standalone encoder, like `MaxMovePerLaneInputEncoder`, so the
 position encoder's `InputEncodingSpec` and its version are untouched.
 
-**Its input is a value, not a replay.** `LeaveInferenceInput` holds:
+**Its input is a value, not a replay.** `RackInferenceInput` holds:
 - the current position: the board, the observer's rack, the scores and the
   bag count;
 - a `LeaveHistory` of the opponent's last 3 moves, and the tiles the
@@ -222,7 +222,7 @@ position encoder's `InputEncodingSpec` and its version are untouched.
 
 The encoder reads only this value. The agent will build the same value for a
 query whose most recent move is Alice's candidate
-([subtree_bot.md](subtree_bot.md#the-leave-inference-model)), without a `.slog`,
+([subtree_bot.md](subtree_bot.md#the-rack-inference-model)), without a `.slog`,
 so serving needs no second encoder.
 
 **Spatial planes (15 × 15):**
@@ -285,7 +285,7 @@ rows.
 the replay.
 
 - **The recorder.** `PositionEncoder::replay_to_sampled` gains an optional
-  recorder argument, passed only by the leave inference task, so the other
+  recorder argument, passed only by the rack inference task, so the other
   tasks' replay is unchanged. Before applying each of the opponent's last 3
   moves, the recorder:
   - encodes the board's cross-check planes (after `ensure_movegen_caches`)
@@ -308,7 +308,7 @@ previous move. If that move was an exchange, its tiles went back to the bag
 afterwards: they are unseen, but cannot be in the leave. So the leave pool,
 the pool the prior is over (the target's `leave_pool`, which the loss and the
 uniform baseline read), is the unseen pool less those tiles (`leave_pool` in
-`leave_inference_input_encoder.h`). The model cannot make this correction
+`rack_inference_input_encoder.h`). The model cannot make this correction
 itself: its letter weights act on presence, and the multiplicities come from
 the pool it is given.
 
@@ -359,7 +359,7 @@ have none.
 - **Encoding:** per slot and tile kind, `[applies, margin / 100]`, zero when
   it does not apply. With the slots, the exchange counts and the hidden-history
   indicator ([subtree_bot.md](subtree_bot.md#beliefs)'s "Bob's private past is
-  hidden"), the row has 454 scalars, and `kLeaveInferenceFormatVersion` is 4.
+  hidden"), the row has 454 scalars, and `kRackInferenceFormatVersion` is 4.
 - **Generation:** the workload's generators run `forgone_play_tool` over each
   chunk before delivering it, and the trainer over its held-out games.
 
@@ -368,14 +368,14 @@ have none.
 - **`OppLeaveTarget`:** 7 sorted tile indices (27 letters with the blank at
   26, padded with −1), the length, the validity flag and the cause, then the
   [leave pool](#the-leave-pool) and the bag size.
-- **`LeaveInferenceTask`:** `encode_row` writes the input's encoding and the
+- **`RackInferenceTask`:** `encode_row` writes the input's encoding and the
   target.
-- **`DecodeTask::kLeaveInference`:** a third DataLoader task code, wired as
+- **`DecodeTask::kRackInference`:** a third DataLoader task code, wired as
   `kMaxMovePerLane` was:
   - the `BlockDecoder` branch;
   - the row-size getters in `data_loader.h`;
   - the `dl_new` mapping, and shape queries in the FFI;
-  - `"leave_inference": 2` in `NativeDataLoader._TASK_CODES`.
+  - `"rack_inference": 2` in `NativeDataLoader._TASK_CODES`.
 - **Addressable decode.** `scribblez_decode_rows` today hard-codes the
   position task's row width. It takes the task too, so the held-out eval can
   decode a fixed list of `(game, turn)` rows.
@@ -410,7 +410,7 @@ length. The 6-tile array has 737,311 rows; the 4-tile array has 25,254.
   every checkpoint and ONNX. A consumer that loads a model checks it against
   its own leave values. A model reads its tilt `a` and `b` on the values it
   was trained against, or not at all. A change to the row layout or order is
-  a `leave_inference_format_version` bump.
+  a `rack_inference_format_version` bump.
 
 #### Sampling: Algorithm 1, on the CPU
 
@@ -434,20 +434,20 @@ parity reference.
 
 #### Serving
 
-- **`LeaveInferenceSpec`** in `nn/model_specs.h`:
-  - `kGraph = "leave_inference"`, and `kAcceptUntaggedGraph = false`;
+- **`RackInferenceSpec`** in `nn/model_specs.h`:
+  - `kGraph = "rack_inference"`, and `kAcceptUntaggedGraph = false`;
   - one input row per position (`input_spatial`, `input_scalar`), and one
     output `leave_params` of 29 floats;
-  - `kVersions = {{"leave_inference_format_version",
-    kLeaveInferenceFormatVersion, -1}}`.
-- **`LeaveInferenceNet`** drives `NeuralNet<LeaveInferenceSpec>` directly, as
+  - `kVersions = {{"rack_inference_format_version",
+    kRackInferenceFormatVersion, -1}}`.
+- **`RackInferenceNet`** drives `NeuralNet<RackInferenceSpec>` directly, as
   `move_proposal_nets` does. TrtEvalService's batching earns nothing at one
   call per position. At load, it checks the model's `leave_values` entry
   against the loaded leave values' KLV hash.
 - **The export.** The trainer exports each generation's tilted-head model to
   `models/`, beside its win table, so a generation can be pinned.
 
-### Python work: `py/scribblez/leave_inference/`
+### Python work: `py/scribblez/rack_inference/`
 
 | File | Contents |
 |---|---|
@@ -515,7 +515,7 @@ and never exported. The workload selects it with the `head` param.
 
 It lands before serving. The gap between the two heads says whether the 29
 floats are enough or whether the tilt needs more terms, and that decides the
-output layout that serving bakes into `LeaveInferenceSpec`, `LeaveSampler`
+output layout that serving bakes into `RackInferenceSpec`, `LeaveSampler`
 and the parity fixtures. The 29-float head stays the design's choice. The
 comparison measures what it gives up; it does not compete to replace it.
 
@@ -533,13 +533,13 @@ comparison measures what it gives up; it does not compete to replace it.
   param, and this workload passes `False`.
 - **Registration:**
   - `WORKLOADS` in `workloads/__init__.py`;
-  - `END_PARAMS["leave_inference"] = {"max_rows"}` in `test_end_params.py`,
+  - `END_PARAMS["rack_inference"] = {"max_rows"}` in `test_end_params.py`,
     which asserts that every workload declares its end params.
 - **Dashboard:**
-  - a `WORKLOAD_TABS.leave_inference` entry: `LossTab`, a training tab on
-    `leave_inference_metrics`, and `InfoTab`;
-  - a `FIGURES["leave_inference_metrics"]` builder in `dashboard/api.py`;
-  - `LEAVE_INFERENCE_QUALITY` metric groups in `dashboard/plots.py`.
+  - a `WORKLOAD_TABS.rack_inference` entry: `LossTab`, a training tab on
+    `rack_inference_metrics`, and `InfoTab`;
+  - a `FIGURES["rack_inference_metrics"]` builder in `dashboard/api.py`;
+  - `RACK_INFERENCE_QUALITY` metric groups in `dashboard/plots.py`.
 - **Outputs per generation:** the win table and the checkpoint, and from
   build step 5 the ONNX.
 
@@ -610,7 +610,7 @@ A generator worker's cycle:
 4. **Label each position** with `policy_set_pool_tool`, on the GPU, over the
    design's [candidate set](subtree_bot.md#labels): up to `rollouts` (default
    100) per candidate, raced. A rollout is the candidate, Bob's and Alice's
-   mechanical replies, and the [leaf network](subtree_bot.md#sims), the form
+   mechanical replies, and the [value network](subtree_bot.md#sims), the form
    the network is trained on.
 5. **Deliver the chunk's pool records** (below) as the `.slog`'s sidecar.
 
@@ -619,8 +619,8 @@ into its `.pool`. Per position:
 
 - **Candidates:** every legal play, blank plays with the design's 40-point
   prune, every distinct exchange, and the pass (`pool_selector`).
-- **Opponent leaves.** With `--leave-inference <ONNX path>`, the tool runs
-  the leave inference model once, from the chooser's view. Its input is the
+- **Opponent leaves.** With `--rack-inference <ONNX path>`, the tool runs
+  the rack inference model once, from the chooser's view. Its input is the
   training row itself, decoded from the `.slog` and its `.forgone` sidecar
   (`belief/slog_leave_beliefs.h`). `LeaveSampler` turns the output into one
   leave per rollout, at a quantile seeded by the position and the rollout
@@ -641,7 +641,7 @@ into its `.pool`. Per position:
   the pending rounds of as many as fill it (`--launch-tasks`, 32,768
   rollouts by default), so the
   GPU stays busy while each pool's race narrows.
-- **The leaf** is `--leaf-model <ONNX path>`, a `deep_bot_leaf_eval` export,
+- **The leaf** is `--value-model <ONNX path>`, a `value_net` export,
   evaluated on the device from the rows the encoder kernel writes. A rollout
   that ends the game takes its exact outcome. Values are win probabilities
   (`p_win + p_draw/2`) from the chooser's side.
@@ -659,7 +659,7 @@ device against the reference.
 **The pool record** is a compact sidecar beside the `.slog`. Its header
 carries the magic and `kPoolFormatVersion`.
 
-- **Per pool:** the identities of the leaf network and the leave inference
+- **Per pool:** the identities of the value network and the rack inference
   model (ONNX hash, tag, generation and format version), or uniform beliefs;
   and `rollouts`, the budget per candidate.
 - **Per position:** the `.slog` game and turn, and the
@@ -686,21 +686,21 @@ the final leader is picked on all the rollouts, and among a thousand stopped
 candidates some beat its early ones by chance.
 
 **Generations** are `positions_per_generation` pools. The window and
-eviction work as in `leave_inference`. Pools are expensive, so the window
+eviction work as in `rack_inference`. Pools are expensive, so the window
 default is large.
 
 **The source tags.** Two pins, resolved through `finalize` as `move_set_eval`
 pins its teacher:
 
-- `leaf_eval_tag` and `leaf_eval_generation` pin a generation of a
-  `deep_bot_leaf_eval` tag: the leaf network.
-- `leave_inference_tag` and `leave_inference_generation` pin a generation of
-  a `leave_inference` tag: the leave inference model, used when
+- `value_eval_tag` and `value_eval_generation` pin a generation of a
+  `value_net` tag: the value network.
+- `rack_inference_tag` and `rack_inference_generation` pin a generation of
+  a `rack_inference` tag: the rack inference model, used when
   `leave_beliefs = inferred`. With `leave_beliefs = uniform` they are unset.
 
 **Parameters:**
-- the sources: `leaf_eval_tag`, `leaf_eval_generation`,
-  `leave_inference_tag`, `leave_inference_generation` and `leave_beliefs`
+- the sources: `value_eval_tag`, `value_eval_generation`,
+  `rack_inference_tag`, `rack_inference_generation` and `leave_beliefs`
   (`inferred` or `uniform`);
 - the labels: `positions_per_game`, `rollouts` (default 100), `race` and
   `blank_prune_points`;
@@ -906,23 +906,23 @@ a 28-thread machine labelled about one pool a second.
 
 The GPU races at the same checkpoints, so it should run about the same 27%:
 some 18,700 rollouts for the average pool. The demo measured 88,000 to
-171,000 rollouts a second with the leaf network on the dev laptop's GPU,
+171,000 rollouts a second with the value network on the dev laptop's GPU,
 depending on blanks
 ([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md#the-leaf-network-on-the-device)),
 which is 0.1 to 0.2 seconds for the average pool: 5 to 9 times the CPU
 recipe's rate on the same machine, which ran one more mechanical ply and the
-win table. The CPU stays free for self-play and the leave inference model.
+win table. The CPU stays free for self-play and the rack inference model.
 Measured 2026-10-23 with `policy_set_pool_tool` on one `tilted2` chunk (50
 games, 100 pools, 838 candidates on average), the `leaf-conv-nojoin`
-generation 77 leaf in FP16 and `tilted2`'s generation 1188 leave model, on the
+generation 77 leaf in FP16 and `tilted2`'s generation 1188 rack model, on the
 idle dev laptop: 100 pools in 14.6 seconds, 6.9 pools a second, about 7 times
 the CPU recipe. Racing ran 20% of the full matrix (1.7M rollouts). The time is
 all on the GPU: the rollout kernel 7.9 seconds (216,000 rollouts a second) and
-the leaf network 6.3 seconds (270,000 a second); the CPU's preparation runs
+the value network 6.3 seconds (270,000 a second); the CPU's preparation runs
 ahead on its own thread. Launches of 8,192 to 131,072 rollouts ran within 3%
 of each other, so the default of 32,768 is not a lever. An exact equity bound
 in the kernel then took the chunk to 12.9 seconds (7.7 pools a second); a
-smaller leaf network is the next lever
+smaller value network is the next lever
 ([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md#tuning-on-the-pool-workload)).
 The real rate on the fleet is shown on the Stats tab.
 
@@ -944,18 +944,18 @@ Each step is a PR with its own tests.
    - v0's first table, fitted on an existing HastyBot hidden-leaves corpus.
    - *Reports:* held-out log loss against Macondo's table.
 
-**The leave inference model:**
+**The rack inference model:**
 
 2. **Engine rows, and the leave table.**
    - A mechanical commit moves the shared encoder helpers into
      `board_planes.h`.
    - Then:
-     - the encoder: `LeaveInferenceInput`, `LeaveHistory`,
-       `LeaveInferenceInputEncoder`, and the replay recorder with the
+     - the encoder: `RackInferenceInput`, `LeaveHistory`,
+       `RackInferenceInputEncoder`, and the replay recorder with the
        history transpose;
-     - the rows: `OppLeaveTarget` with validity, `LeaveInferenceTask`,
-       `DecodeTask::kLeaveInference` with its FFI shapes, the task-aware
-       `decode_rows`, and `kLeaveInferenceFormatVersion` in `format_layout`;
+     - the rows: `OppLeaveTarget` with validity, `RackInferenceTask`,
+       `DecodeTask::kRackInference` with its FFI shapes, the task-aware
+       `decode_rows`, and `kRackInferenceFormatVersion` in `format_layout`;
      - the leave table: `LeaveValueArrays` built in memory, its FFI class,
        and the KLV hash on `LeaveValues`.
    - Tests:
@@ -971,7 +971,7 @@ Each step is a PR with its own tests.
      - the leave table has the stated row counts, a fixed order, and
        `HastyEquity`'s values.
 3. **The trainer and workload.**
-   - The `leave_inference` package: the tilted head, the leave table's
+   - The `rack_inference` package: the tilted head, the leave table's
      arrays, and the streaming loss with its gradcheck.
    - The trainer:
      - the generational loop and the regenerated held-out set;
@@ -987,8 +987,8 @@ Each step is a PR with its own tests.
    - *Reports:* NLL for both heads, by leave length and bag band. This feeds
      step 5's output layout.
 5. **Serving.**
-   - ONNX export with its metadata, `LeaveInferenceSpec`,
-     `LeaveInferenceNet` with the `leave_values` check, and `LeaveSampler`.
+   - ONNX export with its metadata, `RackInferenceSpec`,
+     `RackInferenceNet` with the `leave_values` check, and `LeaveSampler`.
    - Parity checks: a TensorRT parity binary run by `py/tools/gpu_parity.py`
      (the served 29 floats against PyTorch), and a Python test of
      `LeaveSampler`'s log probabilities against the PyTorch table pass.
@@ -1005,12 +1005,12 @@ before serving fixes the layout.
 **The policy-set model:**
 
 6. **Engine:** in the survey tool:
-   - `--win-table`, `--horizon-plies` and `--leave-inference`;
+   - `--win-table`, `--horizon-plies` and `--rack-inference`;
    - blank plays with the 40-point prune, exchanges and the pass in the
      candidate set;
    - the pool sidecar with `q(a)`, and `kPoolFormatVersion`.
 
-   The uniform-belief path needs only step 1; the leave inference flags need
+   The uniform-belief path needs only step 1; the rack inference flags need
    step 5.
 7a. **The generator side:** the `policy_set` generate runner (chunks of
    `games_per_chunk` games, each surveyed into a `.pool` before delivery),
@@ -1043,27 +1043,27 @@ checked rollout for rollout by `gpu_rollout_demo`:
      the pool less that leave.
    - An exchange candidate's returned tiles, put back after the chooser's
      refill.
-   - Each rollout's value from the chooser's side: the leaf network's, or
+   - Each rollout's value from the chooser's side: the value network's, or
      the exact outcome when the game ended.
-   - A library class around it (the device tables, the leaf network, a batch
+   - A library class around it (the device tables, the value network, a batch
      in, per-rollout values out), so the demo and the pool tool share it.
-   - A TensorRT-versus-PyTorch parity family for the leaf network, and the
+   - A TensorRT-versus-PyTorch parity family for the value network, and the
      device-versus-reference rollout check, in `py/tools/gpu_parity.py`.
    - *Reports:* rollouts per second with the leaf, for the demo's positions
      and for whole pools' groups.
 10. **The pool tool.** `policy_set_pool_tool` with both backends and the
     synthetic leaf, racing in rounds over positions in flight,
-    `kPoolFormatVersion` 5 (the leaf network's identity replaces the win
+    `kPoolFormatVersion` 5 (the value network's identity replaces the win
     table's and the horizon), and the survey tool's pool recipe deleted.
-11. **The workload.** The `deep_bot_leaf_eval` trainer exports every
-    generation to its tag's `models/`, as `leave_inference` does, so a
+11. **The workload.** The `value_net` trainer exports every
+    generation to its tag's `models/`, as `rack_inference` does, so a
     generation can be pinned. `policy_set` gains the leaf pin and loses
     `horizon_plies` and the win table input, and its generator runs the pool
     tool. Then a fresh tag.
 
 *Measure:* the generator's pools per hour against the CPU recipe's, and
 whether the forms' recall against the static-equity baseline moves with the
-leaf network's labels.
+value network's labels.
 
 **Later:** a trainer per form, if one GPU binds.
 
@@ -1081,4 +1081,4 @@ Step 1 depends on nothing else, and step 2 needs only step 1's
   bandwidth binds in step 3's throughput report, the history's cross-checks
   can shrink to their delta against the current cross-checks, which is zero
   away from the moves played since. That is a
-  `leave_inference_format_version` bump.
+  `rack_inference_format_version` bump.

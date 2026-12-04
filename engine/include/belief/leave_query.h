@@ -1,6 +1,6 @@
 #pragma once
 
-// One query of the leave inference model: an input row and what the belief it
+// One query of the rack inference model: an input row and what the belief it
 // yields is drawn over. A .slog position's comes from its training row
 // (belief/slog_leave_beliefs.h); the opponent's view of a chooser's candidate
 // is built live (belief/reply_query.h).
@@ -9,7 +9,7 @@
 #include "belief/leave_sampler.h"
 #include "game/tile_counts.h"
 #include "lexicon/leave_value_arrays.h"
-#include "training/leave_inference_task.h"
+#include "training/rack_inference_task.h"
 
 #include <memory>
 #include <span>

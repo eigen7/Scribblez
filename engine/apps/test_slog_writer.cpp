@@ -9,8 +9,8 @@
 // dictionary, with fixed per-game seeds. --face-up-leaves plays the variant and
 // stamps the file headers the way GameRunner does. --beliefs also writes each
 // .slog's .forgone and .belief sidecars (data/belief_log.h), the latter under
-// a stub leave inference model with <draws> stored draws per turn; it reads
-// HastyBot's leave values, as the leaf eval rows do.
+// a stub rack inference model with <draws> stored draws per turn; it reads
+// HastyBot's leave values, as the value network rows do.
 
 #include "agent/agent.h"
 #include "belief/leave_params.h"
@@ -67,7 +67,7 @@ static Dictionary medium_dict() {
   });
 }
 
-// The stub leave inference model: a tilt toward A and against E, toward
+// The stub rack inference model: a tilt toward A and against E, toward
 // higher-valued leaves, the same for every row.
 static void stub_model(const float*, int count, belief::LeaveParams* out) {
   for (int i = 0; i < count; ++i) {

@@ -33,8 +33,8 @@ Stats are generic and come from the task view itself.
 |---|---|
 | position_eval | Loss · Positions · Match · Training · Controls · Info |
 | match_arms | Arms · Info |
-| leave_inference | Loss · Training · Controls · Info |
-| deep_bot_leaf_eval | Loss · Training · Match · Positions · Controls · Info |
+| rack_inference | Loss · Training · Controls · Info |
+| value_net | Loss · Training · Match · Positions · Controls · Info |
 | deep_bot | Loss · Training · Matches · Positions · Controls · Info |
 
 Loss, Match, Matches, Training and Arms embed API figures and re-fetch when a cheap

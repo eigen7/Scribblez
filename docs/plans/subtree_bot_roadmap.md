@@ -41,14 +41,14 @@ one that searches Bob's reply, then make Bob's reply a learned policy.
 | | BestBot | SubtreeBot, `hasty` reply | Switch in SubtreeBot today |
 |---|---|---|---|
 | Candidates | static equity's top 40, or 80 late | every legal move but the pass, screened by 100 raced rollouts, the best 10 (32 late) kept | `--screen-rollouts 0` |
-| Opponent's rack | drawn uniformly | a leave from the leave inference model, the rest drawn | omit the model |
+| Opponent's rack | drawn uniformly | a leave from the rack inference model, the rest drawn | omit the model |
 | Rollout | 5 plies, or to the end late | 2 plies | none: the kernel's depth is fixed |
-| Value at the rollout's end | Macondo's win table | the leaf network | none |
+| Value at the rollout's end | Macondo's win table | the value network | none |
 | Stopping and the pick | Macondo's rule every 128 iterations; the highest mean win probability | racing in rounds; the likeliest best | `--race 0` |
 | A play that empties the bag | with one tile in the bag, the turn is solved exactly | the endgame solver makes Bob's reply | `--endgame-reply-budget 0` |
 | Rollouts run on | the CPU | the GPU | |
 
-Depth and the leaf are tangled: the leaf network is what lets the rollout
+Depth and the leaf are tangled: the value network is what lets the rollout
 stop at two plies. The last turn is measured: at the 149 blind spots with one
 tile in the bag, the `hasty` agent's picks won 0.255 of the bag's draws with
 HastyBot making Bob's reply to a play that empties the bag, where the best
@@ -57,14 +57,14 @@ play wins 0.346, and win 0.324 with the endgame solver making it.
 ## The parts, measured
 
 Step 2 of [the order](#the-order), 2026-11-16. The `hasty` agent with the
-endgame solver's replies (`subtreebot-endgame`, leaf network `v1` generation
-1049, leave inference model `v1` generation 292) against itself with one
+endgame solver's replies (`subtreebot-endgame`, value network `v1` generation
+1049, rack inference model `v1` generation 292) against itself with one
 part off: 1,000 mirrored pairs a match on the dev laptop, 28 threads. The
 win rate and spread are the full agent's, with standard errors over pairs.
 
 | Part off | What the variant does instead | Full agent's win rate | Full agent's spread | Games a second |
 |---|---|---|---|---|
-| Leave inference | draws Bob's rack uniformly | 49.98% ± 0.83 | -0.1 ± 1.6 | 0.29 |
+| Rack inference | draws Bob's rack uniformly | 49.98% ± 0.83 | -0.1 ± 1.6 | 0.29 |
 | The screen (`--screen-rollouts 0`) | sims static equity's top 10, or 32 late | 48.70% ± 0.83 | -7.7 ± 1.5 | 0.46 |
 | The race (`--race 0`) | gives every survivor all 1,000 rollouts; the screen still races | 50.75% ± 0.80 | +2.0 ± 1.5 | 0.17 |
 
@@ -74,7 +74,7 @@ A match's games a second count both seats, so they mix the two agents.
   at -0.44 to -0.48 in the win and -0.57 to -0.63 in the spread, so the
   win rate's standard error is 0.8 points where 2,000 unpaired games give
   1.1.
-- **Leave inference shows no effect.** The model is the standalone tag's,
+- **Rack inference shows no effect.** The model is the standalone tag's,
   trained on HastyBot's games, and here it reads SubtreeBot's moves. The loop
   retrains it on SubtreeBot's, so the match is read again on a release.
 - **The screen shows no gain in wins, and costs 7.7 points of spread.** It
@@ -119,7 +119,7 @@ Each step names what it measures.
    seconds a turn.
 2. **The parts, one at a time, with today's switches.** Measured
    2026-11-16: [The parts, measured](#the-parts-measured). The agent against
-   itself with one part off: the leave inference model, the screen, the
+   itself with one part off: the rack inference model, the screen, the
    race. Also here: why the agent wins 62% of its games against HastyBot at
    a mean spread near zero. *Measure:* each match's win rate and spread.
 3. **Generations under the `hasty` reply:**
@@ -172,13 +172,13 @@ prediction. With the store waiting, nothing reads them in play: only Bob's
 subtree asks a sim for its maps.
 
 - **They stay, as auxiliary targets,** which is how KataGo uses its
-  ownership head. The leaf network trains and exports them; the policy
+  ownership head. The value network trains and exports them; the policy
   trains them (`lambda_continuation`) and does not export them. The loop's
   releases keep training both, so the prior the store's residuals are taken
   against exists, at the current release, whenever the store is taken up.
 - **Whether they help the heads the agent reads is unmeasured,** for either
   network. Step 4 reads it for the policy with an arm at
-  `lambda_continuation = 0`. The leaf network's arm, its four map and
+  `lambda_continuation = 0`. The value network's arm, its four map and
   end-of-game weights at 0, is run with the leaf's next experiment.
 - **The store as an input to Bob's policy** is subtree_bot.md's design as it
   stands: the search network is the policy with a store-attention block.
@@ -211,8 +211,8 @@ probably holds, one square, and a candidate's footprint. That is a lookup by
 content, which attention does directly. Where the project has measured
 outputs tied to squares, the transformer trunk beat the convolutional one at
 every placement head (`position_eval`, 2026-09-04, at equal generations);
-the two tied on the leaf network's win probability
-([results](../deep_bot_leaf_eval_results.md)), a scalar that does not see
+the two tied on the value network's win probability
+([results](../value_net_results.md)), a scalar that does not see
 such cases.
 
 So the policy becomes a transformer first, and a convolutional trunk is
@@ -349,7 +349,7 @@ another group.
 
 Under `--reply policy`, Bob's reply in a sim is the policy's top move among
 static equity's top `K` at his rack, and Alice then replies by HastyBot and
-the leaf network values the end state, as now. Blocking is Bob's decision,
+the value network values the end state, as now. Blocking is Bob's decision,
 and HastyBot's move is what cashes a setup, so Alice's ply stays mechanical.
 
 - **Only the survivors' sims use it.** The screen keeps the `hasty` reply:
@@ -357,7 +357,7 @@ and HastyBot's move is what cashes a setup, so Alice's ply stays mechanical.
   so the screen errs toward keeping the moves the policy reply then judges.
   The survivors' sims are 10 candidates by up to 1,000 rollouts, each with
   its own rack for Bob: at most 10,000 policy positions a turn, 32,000 late.
-- **Bob's belief about Alice's rack** is one leave inference query per
+- **Bob's belief about Alice's rack** is one rack inference query per
   candidate, since it reads only what her move shows.
 - **The inputs are encoded on the device.** PolicyBot spends about a
   millisecond of CPU a decision on them, which 10,000 decisions a turn

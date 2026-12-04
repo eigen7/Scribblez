@@ -2070,7 +2070,7 @@ def test_a_gpu_role_gets_the_machines_gpus(manager, monkeypatch):
 
 def test_background_work_yields_the_cpu_to_a_trainer_on_its_machine():
     """Generators and matches run below a trainer, which with the tools it
-    runs (deep_bot_leaf_eval's sidecars) otherwise shares a machine's cores
+    runs (value_net's sidecars) otherwise shares a machine's cores
     with a generator on every one of them."""
     for spec in workloads.WORKLOADS.values():
         for role in spec.roles:
@@ -2363,7 +2363,7 @@ def _write_release(paths, number: int):
 
 
 RELEASE_0 = [f"releases/release_000000/{name}" for name in (
-    "leave.onnx", "leaf.onnx", "manifest.json"
+    "rack.onnx", "value.onnx", "manifest.json"
 )]  # fmt: skip
 
 
@@ -2402,13 +2402,13 @@ def test_a_remote_trainer_gets_the_seeds_and_the_generator_beside_it_nothing(
     controller pulled."""
     spec, task, status, pushed, _ = _deep_bot_fleet(manager, monkeypatch, tmp_path, "ssh")
     paths = manager.tasks.paths(spec, "t")
-    for kind in ("leave", "leaf"):
+    for kind in ("rack", "value"):
         seeds.seed_path(paths, kind).parent.mkdir(parents=True, exist_ok=True)
         seeds.seed_path(paths, kind).write_text(kind)
     _write_release(paths, 0)
     manager._push_tag_files(spec, task, status)
     assert pushed == [
-        *(("tr", f"seeds/{kind}.pt") for kind in ("leave", "leaf")),
+        *(("tr", f"seeds/{kind}.pt") for kind in ("rack", "value")),
         *(("far", rel) for rel in RELEASE_0),
     ]
 
@@ -2419,7 +2419,7 @@ def test_a_push_that_fails_is_retried_from_the_file_it_stopped_at(manager, monke
     push = workers_mod.push_file
 
     def failing(machine, container, **kw):
-        if container.endswith("near") and kw["rel_dest"].endswith("leaf.onnx"):
+        if container.endswith("near") and kw["rel_dest"].endswith("value.onnx"):
             raise workers_mod.SshMachineError("link dropped")
         push(machine, container, **kw)
 
@@ -2445,14 +2445,14 @@ def test_a_remote_trainers_collection_installs_its_releases(manager, monkeypatch
     pulled = []
     for rel, text in (
         ("release_outbox/release_000003/manifest.json", "{}"),
-        ("release_outbox/release_000003/leaf.onnx", "leaf 3"),
+        ("release_outbox/release_000003/value.onnx", "value 3"),
     ):
         (paths.root / rel).parent.mkdir(parents=True, exist_ok=True)
         (paths.root / rel).write_text(text)
         pulled.append(rel)
     manager._install_pulled_sets(spec, task, task.worker("tr"), pulled)
     assert release.newest(paths) == 3
-    assert release.export_path(paths, 3, "leaf").read_text() == "leaf 3"
+    assert release.export_path(paths, 3, "value").read_text() == "value 3"
 
 
 def test_an_ssh_trainers_container_runs_the_torch_image_with_local_records(

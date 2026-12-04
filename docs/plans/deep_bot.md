@@ -9,7 +9,7 @@ continuous training, the prefilter research and the Positions tab stand.
 **Decision.** Replace deep_bot_generation's recipe with an AlphaZero-like one,
 in four parts:
 
-- **The leaf takes the opponent's leave as a belief**, the leave inference
+- **The leaf takes the opponent's leave as a belief**, the rack inference
   model's output, as well as a concrete leave. Half its training rows hide the
   concrete leave, so one network serves both uses.
 - **Self-play plays a cheap greedy move** (the best move under the belief-input
@@ -51,10 +51,10 @@ generation's own models.
 
 ## The belief-input leaf
 
-The leaf's input (engine/include/encoding/leaf_eval_input_encoder.h, format
+The leaf's input (engine/include/encoding/value_net_input_encoder.h, format
 version 2) assumes both leaves are known. When Bob values his candidates,
 the hidden leave is Alice's. His belief about it is the same for every
-candidate, so a ply costs one leave inference call and one leaf evaluation
+candidate, so a ply costs one rack inference call and one leaf evaluation
 per candidate, instead of 16 per candidate.
 
 **Which inputs depend on the opponent's leave:**
@@ -73,7 +73,7 @@ length, which a player knows, so they stay.
 |---|---|---|
 | The opponent's per-tile counts (27) | the leave's counts | their expected counts under the belief |
 | The opponent's static leave value: mean and SD (2) | the leave's value; SD 0 | the exact mean and SD under the belief |
-| The belief's 29 parameters: the 27 per-tile tilts, `a` and `b` (`engine/include/belief/leave_params.h`) | zeros | the leave inference model's output |
+| The belief's 29 parameters: the 27 per-tile tilts, `a` and `b` (`engine/include/belief/leave_params.h`) | zeros | the rack inference model's output |
 | The **unseen tiles from my side**: every tile not on the board or my leave. Their counts replace the pool's. | set | set |
 | The opponent's leave length, and a **mode flag** | set | set |
 
@@ -110,10 +110,10 @@ belief at every hook square.
 The trainer draws the two modes half and half. The belief comes from a
 `.belief` sidecar beside each `.slog` (decided 2026-11-25), since its summaries
 cost a pass over every leave, too much to repeat per row per epoch. For
-HastyBot's games the trainer writes it under the tag's pinned leave model. For
+HastyBot's games the trainer writes it under the tag's pinned rack model. For
 DeepBot's own games DeepBot records the belief it acted on, so a row carries
 its own release's belief rather than the newest. The details are in
-[deep_bot_belief_leaf.md](deep_bot_belief_leaf.md#1-the-belief-sidecar).
+[deep_bot_belief_value_net.md](deep_bot_belief_value_net.md#1-the-belief-sidecar).
 
 **Before any search exists,** the encoder change can be trained on
 today's game-result targets, which suit both modes. That checks that the
@@ -267,7 +267,7 @@ The mixing weight is a knob to measure, not a fixed choice.
 
 **Other levers on speed:**
 - **The leaf's size.** A 32×4 conv leaf runs at about 540K evaluations a
-  second against the transformer's 62K. deep_bot_leaf_eval's 2×2 comparison
+  second against the transformer's 62K. value_net's 2×2 comparison
   found the arms tied on loss.
 - **Where encoding runs.** Once a turn is one evaluation per candidate, the
   CPU encoder (about 71K rows a second per thread) needs several threads to
@@ -317,7 +317,7 @@ legal moves. With 16 first-round draws, `K` = 50 and `k` = 2, that is about
 is about twice that. Racing adds a little for the contenders.
 
 **Unchanged:**
-- deep_bot_leaf_eval keeps its hasty rollouts, which are its leaf's exact
+- value_net keeps its hasty rollouts, which are its leaf's exact
   target: that leaf trains on HastyBot's self-play.
 - Moving its `hasty_rollouts.json` from the repo into the tag is optional
   cleanup.
@@ -337,7 +337,7 @@ represent any distribution of positions.
    - leaf throughput at the batch sizes the greedy turns make.
 1. **Small changes now:** remove THAN (scz#546); merge scz#544 (done).
 2. **The belief-input leaf**, sliced in
-   [deep_bot_belief_leaf.md](deep_bot_belief_leaf.md):
+   [deep_bot_belief_value_net.md](deep_bot_belief_value_net.md):
    - the format version 3 encoder, with the belief's summaries from
      `LeaveSampler`'s pass;
    - the trainer's two modes on game-result targets;
@@ -406,7 +406,7 @@ represent any distribution of positions.
      at `K` = 10, and the largest at `K` = 50 is 0.067.
 6. **The Positions tab:**
    - the opponent's rack per release: built. The panel charts the
-     generation shown under its own release's leave inference model, and
+     generation shown under its own release's rack inference model, and
      the charts are kept per model (`opp_rack_chart`);
    - the search columns from the measure role: built. With each analysis
      the measure role runs the labeled-turn search at the known positions

@@ -36,11 +36,11 @@ from scribblez import params as params_mod
 from scribblez import workloads
 from scribblez.dashboard import (
     db,
-    deep_bot_leaf_eval_api,
     figure_delta,
     master_api,
     plots,
     tasks,
+    value_net_api,
 )
 from scribblez.dashboard.control_db import ShadowControl
 from scribblez.dashboard.tag_queue import TagQueue
@@ -102,17 +102,17 @@ def _training_metrics(conn, params, mount_root):
     return plots.series_grid(conn, plots.TRAINING) if _row_count(conn, "metrics") else None
 
 
-def _leave_inference_metrics(conn, params, mount_root):
-    """leave_inference's Training tab: the generic curves plus the model's
+def _rack_inference_metrics(conn, params, mount_root):
+    """rack_inference's Training tab: the generic curves plus the model's
     held-out read and the win table's."""
-    groups = plots.TRAINING + plots.LEAVE_INFERENCE_QUALITY
+    groups = plots.TRAINING + plots.RACK_INFERENCE_QUALITY
     return plots.series_grid(conn, groups) if _row_count(conn, "metrics") else None
 
 
-def _leaf_eval_metrics(conn, params, mount_root):
-    """deep_bot_leaf_eval's Training tab: the generic curves plus the model's
+def _value_net_metrics(conn, params, mount_root):
+    """value_net's Training tab: the generic curves plus the model's
     held-out read beside the win tables'."""
-    groups = plots.TRAINING + plots.LEAF_EVAL_QUALITY
+    groups = plots.TRAINING + plots.VALUE_NET_QUALITY
     return plots.series_grid(conn, groups) if _row_count(conn, "metrics") else None
 
 
@@ -143,8 +143,8 @@ FIGURES = {
     "loss": _loss,
     "eval_quality": _eval_quality,
     "training_metrics": _training_metrics,
-    "leave_inference_metrics": _leave_inference_metrics,
-    "leaf_eval_metrics": _leaf_eval_metrics,
+    "rack_inference_metrics": _rack_inference_metrics,
+    "value_net_metrics": _value_net_metrics,
     "deep_bot_metrics": _deep_bot_metrics,
     "match_eval": _match_eval,
     "release_matches": _release_matches,
@@ -751,7 +751,7 @@ def make_app(
             (r"/api/position_eval/generations", PositionEvalGenerationsHandler),
             (r"/api/position_eval/position", PositionEvalPositionHandler),
             (r"/api/position_eval/alt_leave", PositionEvalAltLeaveHandler),
-            *deep_bot_leaf_eval_api.ROUTES,
+            *value_net_api.ROUTES,
         ],
         mount_root=mount_root,
         worker_manager=worker_manager,

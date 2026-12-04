@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
 import ControlsTab from './components/ControlsTab';
 import InfoTab from './components/InfoTab';
-import LeafEvalPositions from './components/LeafEvalPositions';
+import ValueNetPositions from './components/ValueNetPositions';
 import PositionEvalAnalysis from './components/PositionEvalAnalysis';
 import { FigureTab, LossTab } from './components/TrainingTabs';
 
@@ -41,17 +41,17 @@ export const WORKLOAD_TABS: Record<string, WorkloadTab[]> = {
     figureTab('Arms', 'match_arms', 'match_arm', 'No arm results yet.'),
     { name: 'Info', render: (w, t) => <InfoTab task={w} tag={t} /> },
   ],
-  leave_inference: [
+  rack_inference: [
     { name: 'Loss', render: (w, t) => <LossTab task={w} tag={t} /> },
-    trainingTab('leave_inference_metrics', 'metrics', 'No per-generation metrics yet.'),
+    trainingTab('rack_inference_metrics', 'metrics', 'No per-generation metrics yet.'),
     { name: 'Controls', render: (w, t) => <ControlsTab task={w} tag={t} /> },
     { name: 'Info', render: (w, t) => <InfoTab task={w} tag={t} /> },
   ],
-  deep_bot_leaf_eval: [
+  value_net: [
     { name: 'Loss', render: (w, t) => <LossTab task={w} tag={t} /> },
-    trainingTab('leaf_eval_metrics', 'metrics', 'No per-generation metrics yet.'),
+    trainingTab('value_net_metrics', 'metrics', 'No per-generation metrics yet.'),
     figureTab('Match', 'match_eval', 'match_eval', 'No match results yet.'),
-    { name: 'Positions', render: (w, t) => <LeafEvalPositions task={w} tag={t} /> },
+    { name: 'Positions', render: (w, t) => <ValueNetPositions task={w} tag={t} /> },
     { name: 'Controls', render: (w, t) => <ControlsTab task={w} tag={t} /> },
     { name: 'Info', render: (w, t) => <InfoTab task={w} tag={t} /> },
   ],
@@ -59,7 +59,7 @@ export const WORKLOAD_TABS: Record<string, WorkloadTab[]> = {
     { name: 'Loss', render: (w, t) => <LossTab task={w} tag={t} /> },
     trainingTab('deep_bot_metrics', 'metrics', 'No generation scored yet.'),
     figureTab('Matches', 'release_matches', 'release_match', 'No match results yet.'),
-    { name: 'Positions', render: (w, t) => <LeafEvalPositions task={w} tag={t} /> },
+    { name: 'Positions', render: (w, t) => <ValueNetPositions task={w} tag={t} /> },
     { name: 'Controls', render: (w, t) => <ControlsTab task={w} tag={t} /> },
     { name: 'Info', render: (w, t) => <InfoTab task={w} tag={t} /> },
   ],

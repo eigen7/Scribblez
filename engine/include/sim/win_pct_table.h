@@ -23,7 +23,7 @@ inline constexpr char kWinTableMagicLine[] = "# scribblez-win-table";
 // see (bag plus opponent's rack). Macondo's simmer turns a truncated
 // rollout's final position into a win probability with Macondo's table
 // (winpct.csv); SubtreeBot's sims used scribblez tables, fitted from self-play
-// (py/scribblez/leave_inference/win_table.py).
+// (py/scribblez/rack_inference/win_table.py).
 //
 // This class owns the scribblez format: it writes and reads it, and
 // evaluates a table on win_table_feature.h's cells. The Python fitter only

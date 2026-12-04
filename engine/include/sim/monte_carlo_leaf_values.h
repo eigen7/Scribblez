@@ -1,14 +1,14 @@
 #pragma once
 
-// The leaf eval model's target computed rather than predicted: a leaf's
+// The value network model's target computed rather than predicted: a leaf's
 // win/draw/loss as the outcome of one playout from it, both sides
 // EndgameAgent<HastyBot> at its defaults under hidden leaves, the policy and
-// rules of the self-play the leaf network trains on
-// (py/scribblez/workloads/deep_bot_leaf_eval.py). Its mean over many leaves
-// is, up to the playouts' noise, the mean of what a perfect leaf network would
+// rules of the self-play the value network trains on
+// (py/scribblez/workloads/value_net.py). Its mean over many leaves
+// is, up to the playouts' noise, the mean of what a perfect value network would
 // predict at them, so DeepBot over it, with each opponent leave drawn its own
 // playout (noisy()), values each candidate as a perfect network would over the
-// whole belief (the leaf_eval_hasty_rollouts workload).
+// whole belief (the value_net_hasty_rollouts workload).
 //
 // A playout seats both leaves and refills the opponent and then the mover from
 // the pool (the tiles on neither the board nor a leave) in a shuffled order,

@@ -87,7 +87,7 @@ int main(int argc, char** argv) {
       "which information condition to score: both, hidden-leaves, or face-up-leaves "
       "(one condition regenerates just its results file)")(
       "infer-temperature", po::value<double>(&infer.temperature)->default_value(infer.temperature),
-      "hidden-leaves condition: the leave inference's likelihood temperature (equity points)");
+      "hidden-leaves condition: the rack inference's likelihood temperature (equity points)");
     scribblez::Lexicon::instance().add_options(desc);
 
     scribblez::util::parse_command_line(argc, argv, desc);

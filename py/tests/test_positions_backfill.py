@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 from cloud.sinks import LocalSink
-from scribblez.deep_bot import LEAF, LEAVE, known_positions, release
-from scribblez.deep_bot_leaf_eval import positions as lp
-from scribblez.workloads import deep_bot, deep_bot_leaf_eval, positions_backfill
+from scribblez.deep_bot import RACK, VALUE, known_positions, release
+from scribblez.value_net import positions as lp
+from scribblez.workloads import deep_bot, positions_backfill, value_net
 from scribblez.workloads.base import WorkerContext
 
 MANIFEST = [p.id for p in known_positions.load()]
@@ -64,7 +64,7 @@ def _release_ctx(tmp_path: Path, max_cycles: int = 0) -> WorkerContext:
     return _ctx(
         deep_bot.SPEC,
         tmp_path,
-        deep_bot.DeepBotParams(seed_leave_tag="a", seed_leaf_tag="b"),
+        deep_bot.DeepBotParams(seed_rack_tag="a", seed_value_tag="b"),
         max_cycles,
     )
 
@@ -77,7 +77,7 @@ def test_an_analysis_gains_the_positions_it_lacks_and_keeps_the_rest(tmp_path, a
     ((ids, player),) = asked
     assert ids == MANIFEST[-2:]
     # The release's own exports, the analysis's own settings.
-    leaf, leave = (release.export_path(paths, 0, k) for k in (LEAF, LEAVE))
+    leaf, leave = (release.export_path(paths, 0, k) for k in (VALUE, RACK))
     assert player == lp.player_spec(leaf, leave, 32)
     doc = _read(ctx, 0)
     assert list(doc["positions"]) == MANIFEST
@@ -115,28 +115,22 @@ def test_only_the_chosen_generations_are_backfilled(tmp_path, asked):
     ]
 
 
-def test_a_deep_bot_leaf_eval_analysis_uses_its_export_and_the_pinned_leave_model(tmp_path, asked):
-    params = deep_bot_leaf_eval.DeepBotLeafEvalParams(
-        leave_inference_tag="li", leave_inference_generation=292
-    )
-    ctx = _ctx(deep_bot_leaf_eval.SPEC, tmp_path, params)
+def test_a_value_net_analysis_uses_its_export_and_the_pinned_rack_model(tmp_path, asked):
+    params = value_net.ValueNetParams(rack_inference_tag="li", rack_inference_generation=292)
+    ctx = _ctx(value_net.SPEC, tmp_path, params)
     _write(ctx, 1270, OLD)
-    deep_bot_leaf_eval.run_backfill(ctx)
+    value_net.run_backfill(ctx)
     ((_, player),) = asked
-    leave = deep_bot_leaf_eval.leave_model_path(params, tmp_path)
+    leave = value_net.rack_model_path(params, tmp_path)
     assert player == lp.player_spec(ctx.tag_paths().onnx_path(1270), leave, 32)
 
 
 def test_the_role_is_a_local_singleton_in_both_workloads():
-    for spec in (deep_bot_leaf_eval.SPEC, deep_bot.SPEC):
+    for spec in (value_net.SPEC, deep_bot.SPEC):
         role = spec.role(positions_backfill.ROLE)
         assert role.singleton and role.kinds == ("local",) and role.gpu
-    gpu = deep_bot_leaf_eval.gpu_need(
-        deep_bot_leaf_eval.DeepBotLeafEvalParams(), positions_backfill.ROLE
-    )
-    assert gpu == deep_bot_leaf_eval.gpu_need(
-        deep_bot_leaf_eval.DeepBotLeafEvalParams(), "match_eval"
-    )
+    gpu = value_net.gpu_need(value_net.ValueNetParams(), positions_backfill.ROLE)
+    assert gpu == value_net.gpu_need(value_net.ValueNetParams(), "match_eval")
 
 
 def test_the_role_records_a_cycle_per_generation_backfilled(tmp_path, asked):

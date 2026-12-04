@@ -56,7 +56,7 @@ uint32_t slog_num_games(const char* slog) {
   return reinterpret_cast<const binlog::FileHeader*>(slog)->num_games;
 }
 
-// The entries' turns of a game: the leave inference rows' region.
+// The entries' turns of a game: the rack inference rows' region.
 int region_begin(const binlog::GameMetadata& m) { return m.eligible_begin; }
 int region_size(const binlog::GameMetadata& m) {
   return std::max(0, int(m.eligible_end) - int(m.eligible_begin));
