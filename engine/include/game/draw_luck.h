@@ -15,10 +15,13 @@
 #include "game/rack.h"
 #include "game/tile.h"
 
+#include <limits>
 #include <random>
 #include <span>
 
 namespace scribblez {
+
+class Board;
 
 // One refill, as a rater sees it.
 struct RefillDraw {
@@ -27,9 +30,11 @@ struct RefillDraw {
   int drawer = 0;
   Rack leave{};  // the drawer's tiles before the refill
   Rack drawn{};
-  std::span<const Tile> bag{};  // the bag before the refill, `drawn` among it
-  int spread = 0;               // the drawer's score less the opponent's
-  int opp_rack_size = 0;        // the opponent's tiles at the refill
+  std::span<const Tile> bag{};   // the bag before the refill, `drawn` among it
+  int spread = 0;                // the drawer's score less the opponent's
+  int opp_rack_size = 0;         // the opponent's tiles at the refill
+  const Board* board = nullptr;  // after the drawer's move
+  Rack opp_rack{};               // the opponent's whole rack at the refill
 };
 
 // One refill's luck, from the drawer's side.
@@ -38,6 +43,8 @@ struct RefillLuck {
   int drawer = 0;
   int drawn = 0;  // the tiles drawn
   float baseline = 0.0f;
+  // The draw network's, where the rater has one; NaN otherwise.
+  float network = std::numeric_limits<float>::quiet_NaN();
 };
 
 class DrawLuckRater {

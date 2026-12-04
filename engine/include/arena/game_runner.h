@@ -49,6 +49,7 @@ class GameRunner : public GameSink {
                                        // player's retained tiles are public
     int luck_samples = 0;              // if > 0, rate each refill's luck against this
                                        // many draws, for the .luck sidecar
+    std::string luck_model;            // and by this draw network, if not empty
     bool paired = false;               // games 2k and 2k+1 share one game seed with the
                                        // seats swapped, so per-seed tile luck cancels
                                        // out of paired comparisons; needs an even --games

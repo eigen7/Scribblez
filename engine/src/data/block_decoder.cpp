@@ -147,8 +147,12 @@ void BlockDecoder::decode_one(const char* buf, const std::string& path, uint32_t
         g, int(turn_idx), /*post_move=*/true, augment, out, /*forgone=*/{},
         opp_leave_override(buf, path, game_idx, turn_idx, augment.opp_leave, sidecars.belief));
       if (sidecars.luck) {
-        out[ValueNetTask::kInputFloats + ValueNetTask::kLuckOffset] =
-          luck_of_row(sidecars.luck->game(game_idx), int(turn_idx), g.records[turn_idx].player);
+        const std::span<const LuckEntry> refills = sidecars.luck->game(game_idx);
+        const int mover = g.records[turn_idx].player;
+        float* labels = out + ValueNetTask::kInputFloats;
+        labels[ValueNetTask::kLuckOffset] = luck_of_row(refills, int(turn_idx), mover);
+        labels[ValueNetTask::kLuckNetworkOffset] =
+          luck_of_row(refills, int(turn_idx), mover, /*network=*/true);
       }
       return;
     case DecodeTask::kDrawValue:

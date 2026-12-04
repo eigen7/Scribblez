@@ -11,9 +11,11 @@
 #include "data/binary_log.h"
 #include "data/block_decoder.h"
 #include "data/luck_log.h"
+#include "encoding/value_net_input_encoder.h"
 #include "game/game.h"
 #include "lexicon/dictionary.h"
 #include "lexicon/hasty_equity.h"
+#include "nn/model_specs.h"
 #include "nwl23_equity.h"
 #include "sim/win_table_draw_luck.h"
 #include "temp_dir.h"
@@ -24,8 +26,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
+#include <fstream>
+#include <limits>
+#include <memory>
 #include <random>
 #include <string>
 #include <utility>
@@ -178,15 +185,86 @@ TEST_F(LuckTest, AGameRecordsEachRefillsLuck) {
 // A row sees the mover's opening rack and its own earlier refills; the
 // opponent's luck counts against the mover.
 TEST(LuckOfRow, SumsTheRefillsTheRowCannotSeeFromTheMoversSide) {
-  // (game, turn, drawer, drawn, baseline)
-  const std::vector<LuckEntry> refills = {{0, -1, 0, 7, 0.5f},
-                                          {0, -1, 1, 7, 0.25f},
-                                          {0, 0, 0, 3, 0.125f},
-                                          {0, 1, 1, 2, 1.0f},
-                                          {0, 2, 0, 4, 2.0f}};
+  constexpr float kNone = std::numeric_limits<float>::quiet_NaN();
+  // (game, turn, drawer, drawn, baseline, network)
+  const std::vector<LuckEntry> refills = {{0, -1, 0, 7, 0.5f, kNone},
+                                          {0, -1, 1, 7, 0.25f, kNone},
+                                          {0, 0, 0, 3, 0.125f, 0.0625f},
+                                          {0, 1, 1, 2, 1.0f, 0.5f},
+                                          {0, 2, 0, 4, 2.0f, kNone}};
   EXPECT_FLOAT_EQ(luck_of_row(refills, 0, 0), -0.25f + 0.125f - 1.0f + 2.0f);
   EXPECT_FLOAT_EQ(luck_of_row(refills, 1, 1), -0.125f + 1.0f - 2.0f);
   EXPECT_FLOAT_EQ(luck_of_row(refills, 2, 0), -1.0f + 2.0f);
+  // By the network where it rated a refill, else by the baseline.
+  EXPECT_FLOAT_EQ(luck_of_row(refills, 0, 0, true), -0.25f + 0.0625f - 0.5f + 2.0f);
+}
+
+// A version 1 file, from before the network's column, reads as refills the
+// network did not rate.
+TEST_F(LuckTest, AVersionOneSidecarReadsWithoutTheNetworksLuck) {
+  const WinTableDrawLuck rater(4);
+  {
+    binlog::BinaryLogWriter writer(tmp_.string(), 1);
+    writer.append(play(&rater));
+  }
+  std::string path;
+  for (const auto& e : std::filesystem::directory_iterator(tmp_))
+    if (e.path().extension() == ".slog") path = e.path().string();
+  const std::vector<char> slog = util::read_file_bytes(path);
+  const LuckSidecar v2(luck_path_of(path), slog.data());
+  LuckFileHeader header = v2.header();
+  header.version = 1;
+  std::vector<char> v1(reinterpret_cast<const char*>(&header),
+                       reinterpret_cast<const char*>(&header) + sizeof(header));
+  for (const LuckEntry& e : v2.game(0)) {
+    const LuckEntryV1 old{e.game, e.turn, e.drawer, e.drawn, e.baseline};
+    v1.insert(v1.end(), reinterpret_cast<const char*>(&old),
+              reinterpret_cast<const char*>(&old) + sizeof(old));
+  }
+  {
+    std::ofstream(luck_path_of(path), std::ios::binary)
+      .write(v1.data(), std::streamsize(v1.size()));
+  }
+  const LuckSidecar read(luck_path_of(path), slog.data());
+  ASSERT_EQ(read.game(0).size(), v2.game(0).size());
+  for (size_t i = 0; i < read.game(0).size(); ++i) {
+    EXPECT_EQ(read.game(0)[i].baseline, v2.game(0)[i].baseline);
+    EXPECT_TRUE(std::isnan(read.game(0)[i].network));
+  }
+}
+
+// A stub network that returns each draw's baseline logit, so the network's
+// luck is the baseline's, and that keeps what it was asked.
+class EchoNetwork : public DrawNetwork {
+ public:
+  void rate(const float* context, const float* draws, const float* base, float* logits) override;
+  std::vector<std::vector<float>> contexts, draw_rows;
+};
+
+void EchoNetwork::rate(const float* context, const float* draws, const float* base, float* logits) {
+  contexts.emplace_back(context, context + ValueNetInputEncoder::kInputFloats);
+  draw_rows.emplace_back(draws, draws + nn::DrawsInput::kRowElems);
+  std::copy_n(base, nn::kDrawRatings, logits);
+}
+
+// The network rates the draws the baseline does, the actual one first, under
+// the refill's context; a network that returns the baseline's logits gives
+// the baseline's luck.
+TEST_F(LuckTest, TheNetworkRatesTheBaselinesDrawsInTheRefillsContext) {
+  auto echo = std::make_shared<EchoNetwork>();
+  const WinTableDrawLuck rater(nn::kDrawRatings - 1, echo, &dict_);
+  const GameLogStorage log = play(&rater);
+  ASSERT_FALSE(log.luck.empty());
+  ASSERT_EQ(echo->draw_rows.size(), log.luck.size());
+  for (size_t i = 0; i < log.luck.size(); ++i) {
+    // Clamping a logit moves a rating near 0 or 1 by at most 1e-4.
+    EXPECT_NEAR(log.luck[i].network, log.luck[i].baseline, 2e-4) << i;
+    float drawn = 0;
+    for (int k = 0; k < TILE_KINDS; ++k) drawn += echo->draw_rows[i][size_t(k)];
+    EXPECT_EQ(drawn, float(log.luck[i].drawn)) << i;
+  }
+  for (const std::vector<float>& c : echo->contexts)
+    EXPECT_LT(std::count(c.begin(), c.end(), 0.0f), std::ptrdiff_t(c.size()));
 }
 
 TEST_F(LuckTest, TheSlogWriterFilesTheLuckAndAValueNetworkRowReadsItsShare) {
@@ -292,6 +370,40 @@ TEST_F(LuckTest, ADrawRowReadsTheRefillsDrawAndBag) {
       EXPECT_EQ(labels[DrawValueTask::kBagOffset + k], float(bag.count(t)))
         << draw.turn << " " << k;
     }
+    ++checked;
+  }
+  EXPECT_GT(checked, 5);
+}
+
+// The context the network rates a refill in, encoded from the live game, is
+// the row the draw network trains on, encoded by replaying the .slog.
+TEST_F(LuckTest, TheServedContextIsTheTrainingRowsContext) {
+  auto echo = std::make_shared<EchoNetwork>();
+  const WinTableDrawLuck rater(nn::kDrawRatings - 1, echo, &dict_);
+  GameLogStorage log;
+  {
+    binlog::BinaryLogWriter writer(tmp_.string(), 1);
+    TopScoreAgent a0, a1;
+    Game g(a0, a1, dict_, 9);
+    g.set_draw_luck(&rater);
+    g.play();
+    log = g.extract_log();
+    writer.append(GameLogStorage(log));
+  }
+  std::string path;
+  for (const auto& e : std::filesystem::directory_iterator(tmp_))
+    if (e.path().extension() == ".slog") path = e.path().string();
+  const std::vector<char> slog = util::read_file_bytes(path);
+  binlog::BlockDecoder decoder(InputEncodingSpec{&dict_}, binlog::DecodeTask::kDrawValue);
+  std::vector<float> row(DrawValueTask::kRowFloats);
+  int checked = 0;
+  for (size_t i = 0; i < log.luck.size(); ++i) {
+    if (log.luck[i].turn < 0) continue;
+    decoder.decode_one(slog.data(), path, 0, uint32_t(log.luck[i].turn), {}, /*post_move=*/true, 0,
+                       row.data(), {});
+    if (row[DrawValueTask::kInputFloats + DrawValueTask::kDrewOffset] == 0) continue;
+    for (int k = 0; k < DrawValueTask::kContextFloats; ++k)
+      ASSERT_EQ(row[size_t(k)], echo->contexts[i][size_t(k)]) << log.luck[i].turn << " " << k;
     ++checked;
   }
   EXPECT_GT(checked, 5);

@@ -1,7 +1,6 @@
 #include "arena/game_engine.h"
 
 #include "game/game.h"
-#include "lexicon/hasty_equity.h"
 #include "lexicon/lexicon.h"
 #include "sim/win_table_draw_luck.h"
 #include "util/assert.h"
@@ -53,10 +52,8 @@ GameEngine::GameEngine(const Params& params, const PlayerFactory::Params& player
   for (int i = 1; i < params_.threads; ++i) {
     agents_.push_back(PlayerFactory::make_players(player_params, /*thread_id=*/i));
   }
-  if (params_.luck_samples > 0) {
-    HastyEquity::ensure_initialized(Lexicon::instance().name());
-    draw_luck_ = std::make_unique<WinTableDrawLuck>(params_.luck_samples);
-  }
+  if (params_.luck_samples > 0)
+    draw_luck_ = make_draw_luck(params_.luck_samples, params_.luck_model);
 }
 
 std::array<std::string, 2> GameEngine::player_names() const {
