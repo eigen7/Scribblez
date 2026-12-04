@@ -97,7 +97,6 @@ def test_shapes_cover_the_row():
         ("square_points", (N, N)),
         ("going_out", (1,)),
         ("end_points", (1,)),
-        ("searched", (1,)),
     ]
     total = sum(int(np.prod(s.dims)) for s in inputs + targets)
     assert total == ffi.task_row_floats(_TASK)
@@ -150,61 +149,6 @@ def test_a_belief_fraction_puts_that_share_of_rows_in_belief_mode(belief_slogs):
 def test_a_belief_fraction_needs_the_sidecars(slogs):
     with pytest.raises(OSError, match="belief"):
         SlogDataset(slogs[0].parent, task=_TASK, belief_fraction=0.5)
-
-
-# test_slog_writer --labels' made-up deal values: the best's two, then the
-# other candidate's one (engine apps/test_slog_writer.cpp's kFakeDeals).
-FAKE_DEALS = np.array([[0.6, 0.0, 0.4], [0.8, 0.0, 0.2], [0.1, 0.1, 0.8]], dtype=np.float32)
-
-
-@pytest.fixture(scope="module")
-def labeled_slogs(tmp_path_factory) -> list[Path]:
-    """The games with .belief sidecars and the first player's made-up
-    searches at every fourth of its turns."""
-    return _write_slogs(tmp_path_factory.mktemp("labeled_slogs"), "--beliefs=2", "--labels")
-
-
-def _labeled_turns(slogs: list[Path]) -> int:
-    """The labeled turns of the slogs' .labels sidecars (LabelFileHeader's
-    num_turns)."""
-    return sum(
-        int(np.frombuffer(p.with_suffix(".labels").read_bytes()[12:16], dtype="<u4")[0])
-        for p in slogs
-    )
-
-
-def _epoch(ds: SlogDataset, **kwargs) -> dict[str, np.ndarray]:
-    batches = list(ds.iter_batches(256, seed=0, **kwargs))
-    return {k: np.concatenate([b[k].numpy() for b in batches]) for k in ("wld", "searched")}
-
-
-def test_each_labeled_turn_adds_its_searched_rows(labeled_slogs):
-    ds = SlogDataset(
-        labeled_slogs[0].parent,
-        task=_TASK,
-        apply_symmetry=False,
-        belief_fraction=0.5,
-        rows_per_labeled_turn=3,
-        result_mix=0.5,
-    )
-    turns = _labeled_turns(labeled_slogs)
-    assert turns > 0
-    rows = _epoch(ds, turns_per_game=1)
-    searched = rows["searched"][:, 0] == 1
-    assert searched.sum() == 3 * turns
-    assert (~searched).sum() == ds.num_games
-    # A known-mode row's target is its deal's; a belief-mode row's is its
-    # candidate's mean over its deals, the best's mixed half and half with a
-    # one-hot game result.
-    best_mean = FAKE_DEALS[:2].mean(axis=0)
-    allowed = [*FAKE_DEALS, *(0.5 * best_mean + 0.5 * np.eye(3, dtype=np.float32))]
-    for wld in rows["wld"][searched]:
-        assert any(np.allclose(wld, a, atol=1e-6) for a in allowed), wld
-
-
-def test_searched_rows_are_none_without_rows_per_labeled_turn(labeled_slogs):
-    ds = SlogDataset(labeled_slogs[0].parent, task=_TASK, belief_fraction=0.5)
-    assert (_epoch(ds, turns_per_game=1)["searched"] == 0).all()
 
 
 def test_a_rows_three_readings_differ_only_on_the_opponents_side(belief_slogs):

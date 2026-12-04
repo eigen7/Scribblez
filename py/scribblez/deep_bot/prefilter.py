@@ -17,8 +17,8 @@ outside static equity's top `keep_k`, under data/prefilter_misses/gen_<g>/,
 which the window's eviction never touches. A chunk keeps what rebuilding its
 rows needs (KEPT_SUFFIXES), the inputs being rebuilt by replay, and its
 .belief header names the release that played it, so a later leaf or stump can
-be scored on it; the bulky .labels stay behind. Misses are common (about 6% of
-greedy turns at K = 10), so nearly every chunk has one.
+be scored on it. Misses are common (about 6% of greedy turns at K = 10), so
+nearly every chunk has one.
 """
 
 import shutil

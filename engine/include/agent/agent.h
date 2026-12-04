@@ -15,7 +15,6 @@ namespace scribblez {
 
 class Game;
 class Dictionary;
-struct LabeledSearch;  // sim/labeled_turn_search.h
 
 // Outcome of Agent::end_game(). NONE means the agent has no opinion (the
 // default for bots); PLAY_AGAIN / QUIT come from the human agent.
@@ -77,10 +76,6 @@ struct MoveDecision {
   // The moves the agent valued and their values, for an agent that values
   // its candidates on one scale; empty otherwise.
   std::vector<CandidateValue> values;
-  // The labeled turn's search, at a turn the agent searched to label
-  // (agent/deep_bot.h); null otherwise. Game records it with the turn
-  // (GameLogStorage::labels).
-  std::shared_ptr<const LabeledSearch> search;
   // The prefilter research's record, at a turn the agent valued every legal
   // move (agent/prefilter_turn.h); legal == 0 otherwise. Game records it with
   // the turn (GameLogStorage::prefilter).

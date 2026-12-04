@@ -2,8 +2,8 @@
 generation's .prefilter records summarize into the turns at each (A, B) and
 each cutoff's misses and shortfalls, and the chunks with a miss beyond keep_k
 are delivered under data/prefilter_misses/ with the sidecars their rows
-read, the .labels left behind. The .prefilter files are written here through
-the engine's own struct layout; the engine's tests cover its writer."""
+read, and nothing else. The .prefilter files are written here through the
+engine's own struct layout; the engine's tests cover its writer."""
 
 from pathlib import Path
 
@@ -34,7 +34,7 @@ def gen_dir(tmp_path) -> Path:
     d = tmp_path / "gen_000003"
     d.mkdir()
     for stem in ("a", "b"):
-        for suffix in (".slog", ".belief", ".forgone", ".labels"):
+        for suffix in (".slog", ".belief", ".forgone", ".other"):
             (d / f"{stem}{suffix}").write_text(stem)
     _write(d / "a.prefilter", [(1, 80, [0.0] * 5), (3, 40, [0.0] * 5)])
     _write(d / "b.prefilter", [(30, 40, [0.02, 0.02, 0.01, 0.0, 0.0]), (1, 9, [0.0] * 5)])

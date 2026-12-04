@@ -246,7 +246,6 @@ def _setup_lib(lib: ctypes.CDLL):
         ctypes.c_int,
         ctypes.c_int,
         ctypes.c_int,  # read_beliefs
-        ctypes.c_int,  # read_labels
     ]
 
     lib.scribblez_dl_delete.restype = None
@@ -276,8 +275,6 @@ def _setup_lib(lib: ctypes.CDLL):
         ctypes.c_int,
         ctypes.c_double,  # hide_private_fraction
         ctypes.c_double,  # belief_fraction
-        ctypes.c_int,  # rows_per_labeled_turn
-        ctypes.c_double,  # result_mix
     ]
 
     lib.scribblez_dl_load_batch.restype = ctypes.c_int
@@ -872,9 +869,7 @@ class NativeDataLoader:
 
     `task` fixes which training row it decodes (TASK_CODES), over each game's
     training-eligible turns. `read_beliefs` registers each file's .belief
-    sidecar, which a leaf eval epoch's belief_fraction needs. `read_labels`
-    (leaf eval, with read_beliefs) registers each file's .labels sidecar,
-    where it has one, and its searched rows (engine data/label_log.h).
+    sidecar, which a leaf eval epoch's belief_fraction needs.
     """
 
     def __init__(
@@ -884,23 +879,13 @@ class NativeDataLoader:
         num_prefetch: int = 2,
         task: str = "position_eval",
         read_beliefs: bool = False,
-        read_labels: bool = False,
     ):
         self._lib = _lib()
         self._handle = self._lib.scribblez_dl_new(
-            _session(),
-            memory_budget,
-            num_workers,
-            num_prefetch,
-            _task_code(task),
-            read_beliefs,
-            read_labels,
+            _session(), memory_budget, num_workers, num_prefetch, _task_code(task), read_beliefs
         )
         if not self._handle:
-            raise ValueError(
-                f"no DataLoader for task {task} "
-                f"(read_beliefs={read_beliefs}, read_labels={read_labels})"
-            )
+            raise ValueError(f"no DataLoader for task {task} (read_beliefs={read_beliefs})")
         self._row_floats = task_row_floats(task)
 
     def __del__(self):
@@ -937,15 +922,11 @@ class NativeDataLoader:
         epoch_index: int = 0,
         hide_private_fraction: float = 0.0,
         belief_fraction: float = 0.0,
-        rows_per_labeled_turn: int = 0,
-        result_mix: float = 0.0,
     ) -> int:
         """Begin an epoch; returns the number of complete batches. See
-        SlogDataset for hide_private_fraction, belief_fraction,
-        rows_per_labeled_turn and result_mix, and SlogDataset.iter_batches for
-        turns_per_game and epoch_index. Raises ValueError for a belief_fraction
-        without read_beliefs, rows_per_labeled_turn without read_labels, or a
-        result_mix outside [0, 1]."""
+        SlogDataset for hide_private_fraction and belief_fraction, and
+        SlogDataset.iter_batches for turns_per_game and epoch_index. Raises
+        ValueError for a belief_fraction without read_beliefs."""
         self._batch_size = batch_size
         batches = self._lib.scribblez_dl_epoch_start(
             self._handle,
@@ -957,14 +938,9 @@ class NativeDataLoader:
             epoch_index,
             hide_private_fraction,
             belief_fraction,
-            rows_per_labeled_turn,
-            result_mix,
         )
         if batches < 0:
-            raise ValueError(
-                f"belief_fraction {belief_fraction}, rows_per_labeled_turn "
-                f"{rows_per_labeled_turn} or result_mix {result_mix} that this loader cannot serve"
-            )
+            raise ValueError(f"belief_fraction {belief_fraction} without read_beliefs")
         return batches
 
     def load_batch(self) -> np.ndarray | None:

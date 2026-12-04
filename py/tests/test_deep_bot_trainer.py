@@ -51,15 +51,11 @@ SEED_PARAMS = {
     LEAVE: LeaveInferenceParams(trunk_channels=8, num_blocks=1, batch_size=2),
     LEAF: DeepBotLeafEvalParams(trunk="conv", width=8, depth=1, batch_size=2),
 }
-# The leaf in known mode, with no searched rows: the chunk has no .belief
-# sidecars, which need a GPU to serve the leave inference model, nor .labels
-# (test_leaf_eval_rows.py covers the belief-mode and searched rows).
+# The leaf in known mode: the chunk has no .belief sidecars, which need a GPU
+# to serve the leave inference model (test_leaf_eval_rows.py covers the
+# belief-mode rows).
 PARAMS = DeepBotParams(
-    games_per_generation=1,
-    leave_window=1,
-    leaf_window=1,
-    leaf_belief_fraction=0.0,
-    leaf_rows_per_labeled_turn=0,
+    games_per_generation=1, leave_window=1, leaf_window=1, leaf_belief_fraction=0.0
 )
 
 
@@ -190,13 +186,7 @@ def test_a_remote_trainers_release_reaches_the_controller(tag, monkeypatch):
     assert [(home.root / rel).is_file() for rel in LAYOUT.files(0)] == [True] * 3
 
 
-def test_the_leaf_trains_the_tags_share_of_belief_mode_rows_and_its_searched_rows():
+def test_the_leaf_trains_the_tags_share_of_belief_mode_rows():
     seed = asdict(SEED_PARAMS[LEAF])
-    params = replace(
-        PARAMS, leaf_belief_fraction=0.25, leaf_rows_per_labeled_turn=8, leaf_result_mix=0.5
-    )
-    leaf = units.unit_params(LEAF, seed, params)
-    assert (leaf.belief_fraction, leaf.rows_per_labeled_turn, leaf.result_mix) == (0.25, 8, 0.5)
-    # The rows-clock counts a game's labeled turns' searched rows: 0.045 x 20
-    # turns, at 8 rows each, beside its 5 game rows.
-    assert units.rows_per_generation(params, LEAF) == params.games_per_generation * (5 + 7)
+    params = replace(PARAMS, leaf_belief_fraction=0.25)
+    assert units.unit_params(LEAF, seed, params).belief_fraction == 0.25

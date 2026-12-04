@@ -3,18 +3,14 @@
 // real engine output without the lexicon mount.
 //
 //   test_slog_writer <output_dir> <num_games> <games_per_file> [--face-up-leaves]
-//                    [--beliefs=<draws>] [--labels]
+//                    [--beliefs=<draws>]
 //
 // Games are played between two max-score agents over a ~70-word built-in
 // dictionary, with fixed per-game seeds. --face-up-leaves plays the variant and
 // stamps the file headers the way GameRunner does. --beliefs also writes each
 // .slog's .forgone and .belief sidecars (data/belief_log.h), the latter under
 // a stub leave inference model with <draws> stored draws per turn; it reads
-// HastyBot's leave values, as the leaf eval rows do. --labels has the first
-// player label every fourth of its turns with a made-up search
-// (kFakeDeals), whose .labels sidecar the .slog writer files beside it: its
-// best is the move played, over two deals, and the next legal play, if any,
-// over one, the opponent's leave empty in every deal.
+// HastyBot's leave values, as the leaf eval rows do.
 
 #include "agent/agent.h"
 #include "belief/leave_params.h"
@@ -25,67 +21,39 @@
 #include "lexicon/dictionary.h"
 #include "lexicon/hasty_equity.h"
 #include "lexicon/leave_value_arrays.h"
-#include "sim/labeled_turn_search.h"
 #include "util/io.h"
 
-#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
-#include <memory>
 #include <random>
 #include <string>
 
 using namespace scribblez;
 
-// The made-up search's deal values: the best's two, then the other's one.
-constexpr std::array<Wld, 3> kFakeDeals = {Wld{0.6f, 0.0f, 0.4f}, Wld{0.8f, 0.0f, 0.2f},
-                                           Wld{0.1f, 0.1f, 0.8f}};
-
-// A made-up search whose best is `played`, at a turn whose legal plays are
-// `plays`.
-LabeledSearch fake_search(const Move& played, const std::vector<Move>& plays) {
-  LabeledSearch s{.legal = int(plays.size())};
-  s.candidates.push_back({.move = played, .greedy = 0.6, .deals = {kFakeDeals[0], kFakeDeals[1]}});
-  for (const Move& m : plays) {
-    if (m == played) continue;
-    s.candidates.push_back({.move = m, .greedy = 0.4, .deals = {kFakeDeals[2]}});
-    break;
-  }
-  s.opp_leaves = {Rack{}, Rack{}};
-  return s;
-}
-
-// Plays the highest-scoring legal move, breaking ties randomly; with `labels`,
-// reports a made-up search at every fourth of its turns.
+// Plays the highest-scoring legal move, breaking ties randomly.
 class HastyAgent : public Agent {
  public:
-  HastyAgent(int tid, std::string name, uint64_t seed, bool labels = false)
-      : Agent(tid, std::move(name)), rng_(seed), labels_(labels) {}
+  HastyAgent(int tid, std::string name, uint64_t seed) : Agent(tid, std::move(name)), rng_(seed) {}
 
-  MoveDecision make_move(const MoveRequest& req) override;
+  MoveDecision make_move(const MoveRequest& req) override {
+    const std::vector<Move> plays = generate_legal_plays(req);
+    if (!plays.empty()) {
+      int best = -1;
+      for (const auto& m : plays) best = std::max(best, int(m.score()));
+      std::vector<const Move*> top;
+      for (const auto& m : plays)
+        if (int(m.score()) == best) top.push_back(&m);
+      std::uniform_int_distribution<size_t> d(0, top.size() - 1);
+      return *top[d(rng_)];
+    }
+    return Move::pass();
+  }
 
  private:
   std::mt19937_64 rng_;
-  bool labels_;
-  int moves_ = 0;
 };
-
-MoveDecision HastyAgent::make_move(const MoveRequest& req) {
-  const std::vector<Move> plays = generate_legal_plays(req);
-  if (plays.empty()) return Move::pass();
-  int best = -1;
-  for (const auto& m : plays) best = std::max(best, int(m.score()));
-  std::vector<const Move*> top;
-  for (const auto& m : plays)
-    if (int(m.score()) == best) top.push_back(&m);
-  std::uniform_int_distribution<size_t> d(0, top.size() - 1);
-  MoveDecision decision(*top[d(rng_)]);
-  if (labels_ && req.bag_size > 0 && moves_++ % 4 == 0)
-    decision.search = std::make_shared<const LabeledSearch>(fake_search(decision.move, plays));
-  return decision;
-}
 
 static Dictionary medium_dict() {
   return Dictionary::build_from_words({
@@ -126,7 +94,7 @@ static void write_sidecars(const std::string& out_dir, const Dictionary& dict, i
 
 static const char* const kUsage =
   "Usage: test_slog_writer <output_dir> <num_games> <games_per_file> [--face-up-leaves] "
-  "[--beliefs=<draws>] [--labels]\n";
+  "[--beliefs=<draws>]\n";
 
 int main(int argc, char* argv[]) {
   if (argc < 4) {
@@ -135,15 +103,12 @@ int main(int argc, char* argv[]) {
   }
   bool face_up = false;
   int belief_draws = -1;  // no sidecars
-  bool labels = false;
   for (int i = 4; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--face-up-leaves") {
       face_up = true;
     } else if (arg.starts_with("--beliefs=")) {
       belief_draws = std::atoi(arg.c_str() + std::strlen("--beliefs="));
-    } else if (arg == "--labels") {
-      labels = true;
     } else {
       std::cerr << kUsage;
       return 1;
@@ -164,7 +129,7 @@ int main(int argc, char* argv[]) {
 
   for (int i = 0; i < num_games; ++i) {
     uint64_t seed = 3000 + i;
-    HastyAgent a0(0, "A0", seed ^ 0x1111111111111111ULL, labels);
+    HastyAgent a0(0, "A0", seed ^ 0x1111111111111111ULL);
     HastyAgent a1(1, "A1", seed ^ 0x2222222222222222ULL);
     Game g(a0, a1, dict, seed);
     g.set_face_up_leaves(face_up);

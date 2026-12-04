@@ -199,24 +199,24 @@ def test_an_optional_sidecar_travels_with_its_chunk_where_there_is_one(paths):
         games_per_generation=100,
         open_ahead=1,
         chunk_sidecars=(".forgone",),
-        optional_sidecars=(".labels",),
+        optional_sidecars=(".prefilter",),
     )
-    for name in ("labeled", "plain", "bare"):
+    for name in ("recorded", "plain", "bare"):
         _stage(paths, name, 50 if name != "bare" else 100)
-    _stage_sidecar(paths, "labeled", (".forgone", ".labels"))
+    _stage_sidecar(paths, "recorded", (".forgone", ".prefilter"))
     _stage_sidecar(paths, "plain")
-    (paths.staging_dir / "bare.labels").write_text("labels")  # no .forgone
+    (paths.staging_dir / "bare.prefilter").write_text("prefilter")  # no .forgone
     scheduler.tick(paths, cfg, Hooks(), chunk_games=_chunk_games)
     gen0 = paths.generation_dir(0)
     assert sorted(f.name for f in gen0.iterdir() if f.suffix != ".json") == [
-        "labeled.forgone",
-        "labeled.labels",
-        "labeled.slog",
         "plain.forgone",
         "plain.slog",
+        "recorded.forgone",
+        "recorded.prefilter",
+        "recorded.slog",
     ]
     # A chunk missing a required sidecar is quarantined with its optional one.
-    assert sorted(f.name for f in paths.staging_dir.iterdir()) == ["bare.bad", "bare.labels.bad"]
+    assert sorted(f.name for f in paths.staging_dir.iterdir()) == ["bare.bad", "bare.prefilter.bad"]
 
 
 class _FinishHooks(Hooks):

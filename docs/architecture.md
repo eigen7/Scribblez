@@ -116,18 +116,6 @@ is a cache, not a second source of truth. Its header pins the lexicon and the
 registration rather than feeding wrong inputs. A leave inference `.slog`
 without its sidecar cannot be trained on.
 
-**Searched rows take their value target from the `.labels` sidecar.** At a
-labeled turn DeepBot searched its best candidates
-([sim/labeled_turn_search.h](../engine/include/sim/labeled_turn_search.h)), and
-the `.slog` writer filed the searches beside the games
-([data/label_log.h](../engine/include/data/label_log.h)). A searched row's
-input is still rebuilt by replay: the game to the turn, then the candidate in
-place of the move played. Its value target, though, is the search's value,
-which no replay can recompute, so the sidecar is the source of truth for it.
-A candidate the game did not play has no future in the game, so its other
-targets do not hold, and the row's `searched` target says so. Like the other
-sidecars, its header pins the `.slog`'s game table.
-
 ## Random openings
 
 `play_game --random-opening-mean M` (with `M > 0`) plays each game's first
