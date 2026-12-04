@@ -21,10 +21,10 @@
 #include "sim/win_pct_table.h"
 #include "sim/win_table_feature.h"
 #include "training/footprint_collapse.h"
-#include "training/leaf_eval_task.h"
-#include "training/leave_inference_task.h"
 #include "training/position_eval_analysis.h"
+#include "training/rack_inference_task.h"
 #include "training/training_targets.h"
+#include "training/value_net_task.h"
 #include "util/exception.h"
 #include "util/work_pool.h"
 
@@ -142,15 +142,14 @@ struct TargetShapeTable<scribblez::TargetList<Ts...>> {
 
 constexpr auto kTargetShapesArr = TargetShapeTable<scribblez::AllTargets>::kValue;
 
-// The leave inference task's shapes (training/leave_inference_task.h).
-constexpr int kLeaveInferenceSpatialDims[3] = {
-  scribblez::LeaveInferenceInputEncoder::kSpatialPlanes, scribblez::kBoardSide,
-  scribblez::kBoardSide};
-constexpr int kLeaveInferenceScalarDims[1] = {scribblez::LeaveInferenceInputEncoder::kScalarFloats};
+// The rack inference task's shapes (training/rack_inference_task.h).
+constexpr int kRackInferenceSpatialDims[3] = {scribblez::RackInferenceInputEncoder::kSpatialPlanes,
+                                              scribblez::kBoardSide, scribblez::kBoardSide};
+constexpr int kRackInferenceScalarDims[1] = {scribblez::RackInferenceInputEncoder::kScalarFloats};
 
-const ScribblezShape kLeaveInferenceInputShapes[] = {
-  {"input_spatial", kLeaveInferenceSpatialDims, 3, -1},
-  {"input_scalar", kLeaveInferenceScalarDims, 1, -1},
+const ScribblezShape kRackInferenceInputShapes[] = {
+  {"input_spatial", kRackInferenceSpatialDims, 3, -1},
+  {"input_scalar", kRackInferenceScalarDims, 1, -1},
   {nullptr, nullptr, 0, 0},
 };
 
@@ -161,7 +160,7 @@ static_assert(scribblez::OppLeaveTarget::kFloats ==
                 scribblez::OppLeaveTarget::kTiles + 4 + scribblez::TILE_KINDS,
               "the target shapes below must cover OppLeaveTarget's floats");
 
-const ScribblezShape kLeaveInferenceTargetShapes[] = {
+const ScribblezShape kRackInferenceTargetShapes[] = {
   {"opp_leave_tiles", kOppLeaveTilesDims, 1, 0},
   {"opp_leave_length", kScalarTargetDims, 1, 1},
   {"opp_leave_valid", kScalarTargetDims, 1, 2},
@@ -171,18 +170,18 @@ const ScribblezShape kLeaveInferenceTargetShapes[] = {
   {nullptr, nullptr, 0, 0},
 };
 
-// The leaf evaluation task's shapes (training/leaf_eval_task.h).
-constexpr int kLeafEvalSpatialDims[3] = {scribblez::LeafEvalInputEncoder::kSpatialPlanes,
+// The value network task's shapes (training/value_net_task.h).
+constexpr int kValueNetSpatialDims[3] = {scribblez::ValueNetInputEncoder::kSpatialPlanes,
                                          scribblez::kBoardSide, scribblez::kBoardSide};
-constexpr int kLeafEvalScalarDims[1] = {scribblez::LeafEvalInputEncoder::kScalarFloats};
+constexpr int kValueNetScalarDims[1] = {scribblez::ValueNetInputEncoder::kScalarFloats};
 
-const ScribblezShape kLeafEvalInputShapes[] = {
-  {"input_spatial", kLeafEvalSpatialDims, 3, -1},
-  {"input_scalar", kLeafEvalScalarDims, 1, -1},
+const ScribblezShape kValueNetInputShapes[] = {
+  {"input_spatial", kValueNetSpatialDims, 3, -1},
+  {"input_scalar", kValueNetScalarDims, 1, -1},
   {nullptr, nullptr, 0, 0},
 };
 
-const ScribblezShape kLeafEvalTargetShapes[] = {
+const ScribblezShape kValueNetTargetShapes[] = {
   {scribblez::WldTarget::kName, scribblez::WldTarget::kDims, 1, 0},
   {scribblez::ScoreDiffTarget::kName, scribblez::ScoreDiffTarget::kDims, 1, 1},
   {scribblez::OwnershipTarget::kName, scribblez::OwnershipTarget::kDims, 2, 2},
@@ -199,19 +198,19 @@ std::optional<scribblez::binlog::DecodeTask> decode_task(int code) {
     case 0:
       return DecodeTask::kPositionEval;
     case 1:
-      return DecodeTask::kLeaveInference;
+      return DecodeTask::kRackInference;
     case 2:
-      return DecodeTask::kPublicLeaveInference;
+      return DecodeTask::kPublicRackInference;
     case 3:
-      return DecodeTask::kLeafEval;
+      return DecodeTask::kValueNet;
   }
   return std::nullopt;
 }
 
 // Loads what a task's rows read beyond the session: HastyBot's leave values for
-// the leaf eval task. Throws if they cannot load.
+// the value network task. Throws if they cannot load.
 void prepare_task(scribblez::binlog::DecodeTask task) {
-  if (task == scribblez::binlog::DecodeTask::kLeafEval) {
+  if (task == scribblez::binlog::DecodeTask::kValueNet) {
     scribblez::HastyEquity::ensure_initialized(scribblez::Lexicon::instance().name());
   }
 }
@@ -231,11 +230,11 @@ TaskShapes task_shapes(const ScribblezSession* s, int code) {
   switch (*t) {
     case DecodeTask::kPositionEval:
       return {s->input_shapes(), kTargetShapesArr.data()};
-    case DecodeTask::kLeaveInference:
-    case DecodeTask::kPublicLeaveInference:
-      return {kLeaveInferenceInputShapes, kLeaveInferenceTargetShapes};
-    case DecodeTask::kLeafEval:
-      return {kLeafEvalInputShapes, kLeafEvalTargetShapes};
+    case DecodeTask::kRackInference:
+    case DecodeTask::kPublicRackInference:
+      return {kRackInferenceInputShapes, kRackInferenceTargetShapes};
+    case DecodeTask::kValueNet:
+      return {kValueNetInputShapes, kValueNetTargetShapes};
   }
   return {nullptr, nullptr};
 }

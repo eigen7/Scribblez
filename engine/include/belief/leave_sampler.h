@@ -1,10 +1,10 @@
 #pragma once
 
-// Sampling the opponent's leave from the leave inference model's belief
+// Sampling the opponent's leave from the rack inference model's belief
 // (docs/plans/subtree_bot.md, Algorithm 1), on the CPU. One query is one
 // position's LeaveParams over the leaves of one length: a pass over
 // LeaveValueArrays gives every row's log weight, the CDF in table order, and
-// log Z. The trainer's loss (py/scribblez/leave_inference/loss.py) runs the
+// log Z. The trainer's loss (py/scribblez/rack_inference/loss.py) runs the
 // same pass over the same rows, which the parity test checks.
 //
 // Paired sampling: a caller that passes the same quantile u to two samplers
@@ -40,7 +40,7 @@ struct LeaveMoments {
 class LeaveSampler {
  public:
   // The belief `params` over the length-`length` leaves drawable from
-  // `leave_pool` (encoding/leave_inference_input_encoder.h's leave_pool).
+  // `leave_pool` (encoding/rack_inference_input_encoder.h's leave_pool).
   // Reads `table` in place, so it must outlive the sampler. Throws
   // util::Exception for a length outside 1..kLeaveArraysMaxLength or a pool
   // holding no such leave.

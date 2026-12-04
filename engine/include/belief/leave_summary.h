@@ -1,7 +1,7 @@
 #pragma once
 
-// A belief about a leave as the leaf network reads it in belief mode
-// (encoding/leaf_eval_input_encoder.h): the model's parameters and the
+// A belief about a leave as the value network reads it in belief mode
+// (encoding/value_net_input_encoder.h): the model's parameters and the
 // summaries one LeaveSampler pass gives (belief/leave_sampler.h). The .belief
 // sidecar stores one per turn (data/belief_log.h), and DeepBot builds one per
 // turn in belief mode (agent/deep_bot.h), both with summarize().

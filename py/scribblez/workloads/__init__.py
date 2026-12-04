@@ -9,11 +9,11 @@ runs.
 from scribblez.workloads import (
     blind_spots,
     deep_bot,
-    deep_bot_leaf_eval,
-    leaf_eval_hasty_rollouts,
-    leave_inference,
     match_arms,
     position_eval,
+    rack_inference,
+    value_net,
+    value_net_hasty_rollouts,
 )
 from scribblez.workloads.base import (
     RoleSpec,
@@ -30,9 +30,9 @@ WORKLOADS = {
         position_eval.SPEC,
         match_arms.SPEC,
         blind_spots.SPEC,
-        leave_inference.SPEC,
-        deep_bot_leaf_eval.SPEC,
-        leaf_eval_hasty_rollouts.SPEC,
+        rack_inference.SPEC,
+        value_net.SPEC,
+        value_net_hasty_rollouts.SPEC,
         deep_bot.SPEC,
     )
 }

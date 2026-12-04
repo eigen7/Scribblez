@@ -3,9 +3,9 @@
 #include "data/binary_log.h"
 #include "data/data_loader.h"
 #include "data/forgone_play_log.h"
-#include "training/leaf_eval_task.h"
-#include "training/leave_inference_task.h"
+#include "training/rack_inference_task.h"
 #include "training/training_task.h"
+#include "training/value_net_task.h"
 #include "util/assert.h"
 #include "util/exception.h"
 
@@ -32,11 +32,11 @@ int BlockDecoder::input_floats_for(DecodeTask task, const InputEncodingSpec& spe
   switch (task) {
     case DecodeTask::kPositionEval:
       return input_floats(spec);
-    case DecodeTask::kLeaveInference:
-    case DecodeTask::kPublicLeaveInference:
-      return LeaveInferenceTask::kInputFloats;
-    case DecodeTask::kLeafEval:
-      return LeafEvalTask::kInputFloats;
+    case DecodeTask::kRackInference:
+    case DecodeTask::kPublicRackInference:
+      return RackInferenceTask::kInputFloats;
+    case DecodeTask::kValueNet:
+      return ValueNetTask::kInputFloats;
   }
   std::abort();  // unreachable: the switch covers every DecodeTask
 }
@@ -45,33 +45,33 @@ int BlockDecoder::label_floats_for(DecodeTask task) {
   switch (task) {
     case DecodeTask::kPositionEval:
       return kLabelFloats;
-    case DecodeTask::kLeaveInference:
-    case DecodeTask::kPublicLeaveInference:
-      return LeaveInferenceTask::kLabelFloats;
-    case DecodeTask::kLeafEval:
-      return LeafEvalTask::kLabelFloats;
+    case DecodeTask::kRackInference:
+    case DecodeTask::kPublicRackInference:
+      return RackInferenceTask::kLabelFloats;
+    case DecodeTask::kValueNet:
+      return ValueNetTask::kLabelFloats;
   }
   std::abort();  // unreachable: the switch covers every DecodeTask
 }
 
 EligibleSpan BlockDecoder::row_turns(DecodeTask task, const GameMetadata& meta) {
   switch (task) {
-    case DecodeTask::kLeafEval:
+    case DecodeTask::kValueNet:
       // The game's last turn ended it.
       return {meta.eligible_begin, std::max(int(meta.eligible_begin), int(meta.num_turns) - 1)};
     case DecodeTask::kPositionEval:
-    case DecodeTask::kLeaveInference:
-    case DecodeTask::kPublicLeaveInference:
+    case DecodeTask::kRackInference:
+    case DecodeTask::kPublicRackInference:
       return {meta.eligible_begin, meta.eligible_end};
   }
   std::abort();  // unreachable: the switch covers every DecodeTask
 }
 
 bool BlockDecoder::reads_forgone(DecodeTask task) {
-  return task == DecodeTask::kLeaveInference || task == DecodeTask::kPublicLeaveInference;
+  return task == DecodeTask::kRackInference || task == DecodeTask::kPublicRackInference;
 }
 
-bool BlockDecoder::has_belief_mode(DecodeTask task) { return task == DecodeTask::kLeafEval; }
+bool BlockDecoder::has_belief_mode(DecodeTask task) { return task == DecodeTask::kValueNet; }
 
 GameLog BlockDecoder::game_view(const char* buf, uint32_t game_idx, uint32_t* sampled_turn) {
   return make_game_view(buf, game_idx, scratch_, sampled_turn);
@@ -117,26 +117,26 @@ void BlockDecoder::decode_one(const char* buf, const std::string& path, uint32_t
   }
   const GameLog g = game_view(buf, game_idx, nullptr);
   float* out = output + output_row * row_floats_;
-  // The leave inference tasks encode the pre-move position (the leave is
-  // inferred before the observer moves), and the leaf eval task the post-move
+  // The rack inference tasks encode the pre-move position (the leave is
+  // inferred before the observer moves), and the value network task the post-move
   // one (a rollout leaf follows a move), so they ignore the caller's post_move
   // flag.
   switch (task_) {
     case DecodeTask::kPositionEval:
       pos_.encode_row<PositionEvalTask>(g, int(turn_idx), post_move, augment, out);
       return;
-    case DecodeTask::kLeaveInference:
-      decode_leave_row<LeaveInferenceTask>(buf, path, g, game_idx, turn_idx, augment, out,
-                                           *sidecars.forgone);
+    case DecodeTask::kRackInference:
+      decode_leave_row<RackInferenceTask>(buf, path, g, game_idx, turn_idx, augment, out,
+                                          *sidecars.forgone);
       return;
-    case DecodeTask::kPublicLeaveInference:
+    case DecodeTask::kPublicRackInference:
       // A public row already withholds the private history; hiding it would
       // only widen the target's leave pool, with no input to say so.
-      decode_leave_row<PublicLeaveInferenceTask>(
+      decode_leave_row<PublicRackInferenceTask>(
         buf, path, g, game_idx, turn_idx, {.transpose = augment.transpose}, out, *sidecars.forgone);
       return;
-    case DecodeTask::kLeafEval:
-      pos_.encode_row<LeafEvalTask>(
+    case DecodeTask::kValueNet:
+      pos_.encode_row<ValueNetTask>(
         g, int(turn_idx), /*post_move=*/true, augment, out, /*forgone=*/{},
         opp_leave_override(buf, path, game_idx, turn_idx, augment.opp_leave, sidecars.belief));
       return;

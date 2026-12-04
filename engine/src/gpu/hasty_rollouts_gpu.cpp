@@ -2,7 +2,7 @@
 
 #include "encoding/board_planes.h"
 #include "encoding/input_encoder.h"
-#include "encoding/leaf_eval_input_encoder.h"
+#include "encoding/value_net_input_encoder.h"
 #include "game/board.h"
 #include "game/rack.h"
 #include "game/tile.h"
@@ -26,8 +26,8 @@ namespace {
 
 using rollout_gpu::HostTables;
 
-// The device leaf encoder writes LeafEvalInputEncoder's row.
-using LeafEncoder = LeafEvalInputEncoder;
+// The device leaf encoder writes ValueNetInputEncoder's row.
+using LeafEncoder = ValueNetInputEncoder;
 static_assert(rollout_gpu::kLeafSpatialPlanes == LeafEncoder::kSpatialPlanes);
 static_assert(rollout_gpu::kLeafBlankPlane == BoardPlanes::kBlankMarkerPlane);
 static_assert(rollout_gpu::kLeafPremiumPlane0 == BoardPlanes::kPremiumPlane0);

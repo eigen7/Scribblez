@@ -7,9 +7,9 @@ from scribblez.deep_bot.release import Layout
 
 WORKLOAD = "deep_bot"
 # The two models, by the names their files, record keys and params carry.
-LEAVE = "leave"
-LEAF = "leaf"
-KINDS = (LEAVE, LEAF)
+RACK = "rack"
+VALUE = "value"
+KINDS = (RACK, VALUE)
 # A release holds the two exports and nothing else: the measure slots analyze
 # the known positions, not the trainer.
 LAYOUT = Layout(KINDS)

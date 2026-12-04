@@ -16,19 +16,19 @@ from pathlib import Path
 
 import torch
 
-from scribblez.deep_bot import LEAF, LEAVE
+from scribblez.deep_bot import RACK, VALUE
 from scribblez.deep_bot.seeds import seed_path
-from scribblez.deep_bot_leaf_eval.unit import LeafEvalUnit
-from scribblez.leave_inference.unit import LeaveInferenceUnit
 from scribblez.paths import TagPaths
-from scribblez.workloads.deep_bot_leaf_eval import DeepBotLeafEvalParams
-from scribblez.workloads.leave_inference import LeaveInferenceParams
+from scribblez.rack_inference.unit import RackInferenceUnit
+from scribblez.value_net.unit import ValueNetUnit
+from scribblez.workloads.rack_inference import RackInferenceParams
+from scribblez.workloads.value_net import ValueNetParams
 
 # A game's eligible turns, for sizing a rows-clock when a unit trains them all.
 TURNS_PER_GAME = 20
 
-UNIT_CLASSES = {LEAVE: LeaveInferenceUnit, LEAF: LeafEvalUnit}
-PARAMS_CLASSES = {LEAVE: LeaveInferenceParams, LEAF: DeepBotLeafEvalParams}
+UNIT_CLASSES = {RACK: RackInferenceUnit, VALUE: ValueNetUnit}
+PARAMS_CLASSES = {RACK: RackInferenceParams, VALUE: ValueNetParams}
 
 
 def window(params, kind: str) -> int:
@@ -45,8 +45,8 @@ def rows_per_generation(params, kind: str) -> int:
 
 def unit_params(kind: str, seed_config: dict, params):
     """`kind`'s unit params: the seed's, with this tag's window, turns per
-    game, learning rate and rows-clocks, and for the leaf its share of
-    belief-mode rows, which read the .belief sidecars the generators write."""
+    game, learning rate and rows-clocks, and for the value network its share
+    of belief-mode rows, which read the .belief sidecars the generators write."""
     cls = PARAMS_CLASSES[kind]
     seed = cls(**{f.name: seed_config[f.name] for f in fields(cls) if f.name in seed_config})
     rows = rows_per_generation(params, kind)
@@ -58,8 +58,8 @@ def unit_params(kind: str, seed_config: dict, params):
         "max_rows": -1,
         "turns_per_game": getattr(params, f"{kind}_turns_per_game"),
     }
-    if kind == LEAF:
-        changes["belief_fraction"] = params.leaf_belief_fraction
+    if kind == VALUE:
+        changes["belief_fraction"] = params.value_belief_fraction
     return replace(seed, **changes)
 
 

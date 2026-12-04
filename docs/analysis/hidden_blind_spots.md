@@ -10,8 +10,8 @@ hand, as guideposts: what the winning move is doing, and how much of the
 sim's verdict to believe.
 
 The positions come from the `hidden_blind_spots` tag `v1`: 1,005 kept
-positions out of 68,000 screened, all confirmed at 5,000 rollouts under leaf
-network `leaf-conv-join-32-4b` generation 730 and leave inference model
+positions out of 68,000 screened, all confirmed at 5,000 rollouts under value
+network `leaf-conv-join-32-4b` generation 730 and rack inference model
 `tilted2` generation 1188. The tag lives on the mount, not in the repo
 (`/workspace/mount/tags/hidden_blind_spots/v1/data/gcg/<id>.gcg`), so every
 entry here carries its own board. With the tag present,
@@ -36,7 +36,7 @@ entries' games are also in the repo, with their answers, among the
 ## What the sim's opponent is
 
 Every reply in these sims is HastyBot's: the best static-equity move for a
-rack drawn from the leave inference model. That opponent does not see a
+rack drawn from the rack inference model. That opponent does not see a
 setup, so it blocks one only when its best-scoring play happens to land
 there, and it does not pass while it has a play. A setup's win rate is
 therefore measured against an opponent who is not looking for it, and a pass
@@ -759,7 +759,7 @@ opponent's opening play to supply the eighth letter. It beats exchanging the
 D as well as every play.
 
 This is the least certain entry. The gain is five points, the sim this early
-is two replies and then the leaf network, and the rollout opponent always
+is two replies and then the value network, and the rollout opponent always
 opens the board. `1792944955544870588-local-0-g194-turn1` is the same pass
 with ADINNOT (55.2% against 49.2% for DONNA).
 

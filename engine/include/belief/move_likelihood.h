@@ -1,6 +1,6 @@
 #pragma once
 
-// The likelihood half of Bayesian rack inference (docs/roadmap.md, track B):
+// The likelihood half of Macondo's Bayesian rack inference (docs/roadmap.md, track B):
 // how plausible the opponent's observed action is if they held a given rack.
 //
 // The model: they chose by HastyBot static equity, softened by a temperature.

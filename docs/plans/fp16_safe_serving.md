@@ -1,8 +1,8 @@
 # FP16 activation overflow: serve BF16
 
 **Status: landed.** The engine serves the value models in BF16 by default.
-The leaf network is the exception: it stays in FP16 for speed, with a
-training-side restoring force ([The leaf network](#the-leaf-network)).
+The value network is the exception: it stays in FP16 for speed, with a
+training-side restoring force ([The value network](#the-value-network)).
 
 **Problem.** The position and move-set value models' activations grow past
 FP16's range as training runs on, and a model served in FP16 then returns NaN.
@@ -90,7 +90,7 @@ reference, which keeps the served path honest.
 - **Serving.** `Precision::kBF16` in the engine (`nn/trt_util.h`), and BF16
   as the default of `NeuralNetParamsBase::precision` (`nn/neural_net.h`), of
   the agents' shared `NeuralServiceOptions`, and of the value-truncation leaf
-  service (`load_leaf_position_service`). Tools that build their params
+  service (`load_value_position_service`). Tools that build their params
   directly, such as the move-set-eval target generator and the evidence
   trajectory generator, therefore serve BF16 without opting in.
   The move-proposal graphs (`agent/move_proposal_nets.h`) are the exception:
@@ -109,15 +109,15 @@ reference, which keeps the served path honest.
   activation-magnitude loss terms (`PoolFcPenalty` / `lambda_pool_act` and
   `wld_z_loss` / `lambda_wld_z`) in all three trainer families.
 
-## The leaf network
+## The value network
 
-SubtreeBot's and DeepBot's leaf network (`deep_bot_leaf_eval`) is evaluated once
+SubtreeBot's and DeepBot's value network (`value_net`) is evaluated once
 per rollout, so its throughput is the search's leaf budget, and it is served
-in FP16 (`--leaf-precision`). BF16 is not an option there: on the transformer
-leaf, DeepBot's analysis of the known positions ran 15 to 18 times slower in
-BF16 than in FP16, about as slow as FP32.
+in FP16 (`--value-precision`). BF16 is not an option there: on the transformer
+value network, DeepBot's analysis of the known positions ran 15 to 18 times
+slower in BF16 than in FP16, about as slow as FP32.
 
-**The incident.** `deep_bot_leaf_eval/v7` (transformer trunk, width 64,
+**The incident.** `value_net/v7` (transformer trunk, width 64,
 depth 4) returned NaN at generation 1410 for a bag-emptying bingo at one of
 the known positions; FP32 on the same position was sane. Nothing caught it in
 the engine: DeepBot's `predict_wld` path had no finiteness check, a NaN on the
@@ -138,8 +138,8 @@ that feeds one: the face-up teacher's `pool_fc` branch fed `bn2`, and v7's
 residual stream feeds the final LayerNorm.
 
 **The fix.**
-- **A restoring force on exactly the scale the loss cannot see.** The leaf
-  model adds `lambda_norm_input` (default 1e-6) times the mean square of every
+- **A restoring force on exactly the scale the loss cannot see.** The value
+  network adds `lambda_norm_input` (default 1e-6) times the mean square of every
   normalization layer's input to its loss (`scribblez/norm_inputs.py`). The
   task losses are indifferent to those scales, so the penalty holds them down
   without trading against the fit while they stay small. It covers both
@@ -157,8 +157,8 @@ residual stream feeds the final LayerNorm.
 - **The peak as a series.** Each generation's evaluation records
   `activation_peak`, the largest input or output of any module on the
   held-out rows in FP32 (`scribblez/activation_peak.py`); subtree_bot recorded it
-  as `leaf_activation_peak`. It should plateau far below 65504.
-- **A hard error on a non-finite leaf.** Every read of the leaf's WLD in the
-  GPU leaf service (`GpuRolloutValues`) refuses a non-finite logit, so an
-  overflow fails the first game that meets it rather than leaking into picks
+  as `value_activation_peak`. It should plateau far below 65504.
+- **A hard error on a non-finite leaf.** Every read of the value network's WLD
+  in the GPU leaf service (`GpuRolloutValues`) refuses a non-finite logit, so
+  an overflow fails the first game that meets it rather than leaking into picks
   and labels.

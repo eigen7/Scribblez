@@ -105,8 +105,8 @@ struct HostTables {
   int tile_distribution[rollout_abi::kTileKinds] = {};
 };
 
-// The leaf eval row as the device encoder writes it:
-// encoding/leaf_eval_input_encoder.h's layout, which hasty_rollouts_gpu.cpp
+// The value network row as the device encoder writes it:
+// encoding/value_net_input_encoder.h's layout, which hasty_rollouts_gpu.cpp
 // asserts these match.
 constexpr int kLeafSpatialPlanes = 83;
 constexpr int kLeafBlankPlane = 26;
@@ -177,7 +177,7 @@ void download_maps(const DeviceTables* tables, rollout_abi::SimMaps* maps, size_
 // The last run's leaf states, a device pointer (one per task).
 const rollout_abi::LeafState* device_leaves(const DeviceTables* tables);
 
-// LeafEvalInputEncoder rows for the leaves of the last run's tasks
+// ValueNetInputEncoder rows for the leaves of the last run's tasks
 // tasks[0, count) (a host array), row i for tasks[i], written to device
 // buffers: `spatial` (count x kLeafSpatialPlanes x 225 floats) and `scalar`
 // (count x kLeafScalars). Synchronous.

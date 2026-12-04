@@ -51,14 +51,14 @@ from scribblez.paths import EVAL_POSITIONS_DIRS, REPO_ROOT
 BUNDLE_BINARY_NAMES = [
     "play_game",
     "forgone_play_tool",
-    # deep_bot_leaf_eval's trainer writes its .belief sidecars with it.
+    # value_net's trainer writes its .belief sidecars with it.
     "belief_sidecar_tool",
     # One-shot: migrates a worker's v10 .slog corpora (apps/slog_migrate_v11.cpp).
     "slog_migrate_v11",
     # The blind_spots generator's survey.
     "sim_candidate_survey_tool",
     # The known positions' tools (deep_bot/known_positions.py): the GCGs to a
-    # .slog, and an agent's picks there (leaf_eval_hasty_rollouts' rollouts role).
+    # .slog, and an agent's picks there (value_net_hasty_rollouts' rollouts role).
     "gcg_to_slog",
     "position_pick_tool",
     "libscribblez_ffi.so",

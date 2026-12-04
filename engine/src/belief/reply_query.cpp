@@ -1,8 +1,8 @@
 #include "belief/reply_query.h"
 
 #include "encoding/input_encoder.h"
-#include "encoding/leave_inference_input_encoder.h"
 #include "encoding/position_encoder.h"
+#include "encoding/rack_inference_input_encoder.h"
 #include "lexicon/dictionary.h"
 #include "util/assert.h"
 
@@ -70,10 +70,10 @@ LeaveQuery ReplyView::query(const Rack& opp_rack) const {
   q.leave_pool = after_.unseen_tiles(opp_rack);
   LeaveHistory history = history_;
   history.slots[0].leave_kinds = leave_kinds_of(q.leave_pool);
-  const LeaveInferenceInput in{
-    &after_, opp_rack, score_diff_, bag_, length_, &history, LeaveInferenceView::kObserver};
-  q.input.resize(LeaveInferenceInputEncoder::kInputFloats);
-  LeaveInferenceInputEncoder::encode(in, dict_, q.input.data());
+  const RackInferenceInput in{
+    &after_, opp_rack, score_diff_, bag_, length_, &history, RackInferenceView::kObserver};
+  q.input.resize(RackInferenceInputEncoder::kInputFloats);
+  RackInferenceInputEncoder::encode(in, dict_, q.input.data());
   return q;
 }
 

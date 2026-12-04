@@ -11,8 +11,8 @@
 // "absent" value, so older models stay loadable where that value is accepted.
 //
 // The writers, all under py/scribblez/ and all through onnx_export_util.py:
-// position_eval/onnx_export.py, leave_inference/onnx_export.py and
-// deep_bot_leaf_eval/onnx_export.py.
+// position_eval/onnx_export.py, rack_inference/onnx_export.py and
+// value_net/onnx_export.py.
 
 namespace scribblez {
 namespace nn {
@@ -20,9 +20,9 @@ namespace nn {
 // The `graph` entry's values: which model family, and so which spec, a file
 // belongs to.
 inline constexpr const char* kGraphPositionEval = "position_eval";
-// The leave inference model. Must match leave_inference/onnx_export.py's GRAPH.
-inline constexpr const char* kGraphLeaveInference = "leave_inference";
-inline constexpr const char* kGraphDeepBotLeafEval = "deep_bot_leaf_eval";
+// The rack inference model. Must match rack_inference/onnx_export.py's GRAPH.
+inline constexpr const char* kGraphRackInference = "rack_inference";
+inline constexpr const char* kGraphValueNet = "value_net";
 
 struct OnnxMetadata {
   // The input-encoding arm: which optional block the board row carries.

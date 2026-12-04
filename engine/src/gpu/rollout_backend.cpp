@@ -20,7 +20,7 @@ namespace {
 
 // What game threads share of one backend. GpuRolloutValues is not
 // thread-safe, so its calls are serialized; concurrent games' run() calls
-// queue. A leaf harness's turn values a few hundred leaves, too few to fill
+// queue. A DeepBot turn values a few hundred leaves, too few to fill
 // the GPU, so concurrent games' predictions are gathered into one call
 // (util::CallerLedBatcher), one gathering per kind.
 class SharedRolloutValues : public RolloutValues {
@@ -118,20 +118,20 @@ void SharedRolloutValues::serve(std::span<Request<Out>* const> pack, Predict&& p
 void RolloutBackend::validate() const {
   if (backend != "gpu" && backend != "cpu")
     throw util::CleanException("--backend must be gpu or cpu");
-  if (leaf_model.empty()) throw util::CleanException("--leaf-model is required");
-  if (gpu() && leaf_model == kSyntheticLeaf)
-    throw util::CleanException("--leaf-model {} needs --backend cpu", kSyntheticLeaf);
-  if (!gpu() && leaf_model != kSyntheticLeaf)
-    throw util::CleanException("--backend cpu needs --leaf-model {}", kSyntheticLeaf);
+  if (value_model.empty()) throw util::CleanException("--value-model is required");
+  if (gpu() && value_model == kSyntheticLeaf)
+    throw util::CleanException("--value-model {} needs --backend cpu", kSyntheticLeaf);
+  if (!gpu() && value_model != kSyntheticLeaf)
+    throw util::CleanException("--backend cpu needs --value-model {}", kSyntheticLeaf);
 }
 
 std::unique_ptr<RolloutValues> RolloutBackend::make(const Dictionary& dict) const {
   if (!gpu()) return std::make_unique<CpuRolloutValues>(dict, synthetic_leaf());
   return std::make_unique<GpuRolloutValues>(
     dict, HastyEquity::instance(),
-    GpuRolloutValues::Params{.leaf_onnx = leaf_model,
-                             .precision = nn::parse_precision(leaf_precision),
-                             .leaf_rows = leaf_rows});
+    GpuRolloutValues::Params{.value_onnx = value_model,
+                             .precision = nn::parse_precision(value_precision),
+                             .value_rows = value_rows});
 }
 
 std::shared_ptr<RolloutValues> RolloutBackend::shared(const Dictionary& dict) const {

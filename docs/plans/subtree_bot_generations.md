@@ -14,7 +14,7 @@ runs.
 
 - **Generators** play SubtreeBot against itself with the tag's newest models and
   deliver chunks that hold the games and everything the three trainers read.
-- **One trainer** trains the leave inference model, the leaf network and the
+- **One trainer** trains the rack inference model, the value network and the
   policy on each completed generation, and publishes the three exports
   together as a **release**.
 - **Generators pick up each release** at their next chunk. Nothing is pinned
@@ -32,14 +32,14 @@ release to a running generator.
 
 ## Why one workload
 
-Today the three models are three workloads (`leave_inference`,
-`deep_bot_leaf_eval`, `policy_set`), each with its own HastyBot generators,
+Today the three models are three workloads (`rack_inference`,
+`value_net`, `policy_set`), each with its own HastyBot generators,
 and `policy_set` pins one export of the other two when its tag is created. A
 generation of SubtreeBot under that arrangement is three new tags made by hand
 in the right order, and the games are played three times.
 
 SubtreeBot's games serve all three trainers at once. One game record gives the
-leave inference model its rows (replay recovers every leave), the leaf
+rack inference model its rows (replay recovers every leave), the value
 network its rows (every turn, labelled by the game's result), and the policy
 its pools. So the loop has one corpus, and the natural unit is one tag.
 
@@ -47,7 +47,7 @@ its pools. So the loop has one corpus, and the natural unit is one tag.
 
 - **Generation `g`:** a batch of `games_per_generation` self-play games in
   its own directory, as in every generational workload.
-- **Release `k`:** the leave inference model `I_k`, the leaf network `L_k`
+- **Release `k`:** the rack inference model `I_k`, the value network `L_k`
   and the policy `π_k`, exported for the engine, with a manifest that names
   the three files and their hashes. Release 0 is the seeds. Release `k`
   (`k ≥ 1`) has trained on generations `0 … k−1`.
@@ -74,12 +74,12 @@ trainer works on the last.
 | File | Written by | Read by |
 |---|---|---|
 | `.slog` | `play_game` | all three trainers |
-| `.forgone` | `forgone_play_tool`, on the CPU | the leave inference rows; the pools' beliefs |
+| `.forgone` | `forgone_play_tool`, on the CPU | the rack inference rows; the pools' beliefs |
 | `.pool` | self-play itself (below) | the policy, value and continuation heads |
 | `.survivors` | self-play itself (below) | the policy's target and the value head's, at the screen's survivors |
 | `.group` | `policy_set_pool_tool`, off until the store (step 12) | the store input |
 
-The chunk's `.pool` header already names the leaf network and leave
+The chunk's `.pool` header already names the value network and rack
 inference model its labels came from, by hash, tag and generation
 (`PoolSources`, data/pool_log.h). That is the chunk's release stamp. The
 trainer reads it for each generation's share of games played on the newest
@@ -195,8 +195,8 @@ training takes minutes where a generation takes hours.
 
 | Model | Trainer speed | New rows in 2,000 games | One pass over them |
 |---|---|---|---|
-| Leave inference | 4,200 rows/s | 40,000 | 10 s |
-| Leaf network | 7,800 rows/s | 40,000 | 5 s |
+| Rack inference | 4,200 rows/s | 40,000 | 10 s |
+| Value network | 7,800 rows/s | 40,000 | 5 s |
 | Policy | 107 pools/s | 40,000 pools | 6 min |
 
 Speeds are the three `v1` tags' trainer stats; a game has about 20 eligible
@@ -213,12 +213,12 @@ same units, so they still run, and their results stay bit-identical. The
 
 1. **Evaluate before training.** Release `g`'s models are scored on
    generation `g`, which none of them has trained on and which the newest
-   agent played. This replaces the fixed held-out sets (the leave and leaf
-   trainers' self-played HastyBot games, `policy_set`'s held-out chunks),
-   which would age as the policy moves, and it spends no games on
+   agent played. This replaces the fixed held-out sets (the rack inference and
+   value network trainers' self-played HastyBot games, `policy_set`'s held-out
+   chunks), which would age as the policy moves, and it spends no games on
    evaluation.
 2. **Train** each model one epoch over its own window of generations ending
-   at `g` (`leave_window`, `leaf_window`, `policy_window`).
+   at `g` (`rack_window`, `value_window`, `policy_window`).
 3. **Publish.** The three exports, their outputs at the known positions
    (`positions.json`, about 1 MB, for the dashboard's Positions tab), then
    the release manifest, then one
@@ -239,7 +239,7 @@ simply be harder to infer. So each generation is also scored under release
 0, kept loaded, and every chart draws both. The gap is the loop's gain over
 its seeds on today's games.
 
-**Seeds and warm start.** `seed_leave_tag`, `seed_leaf_tag` and
+**Seeds and warm start.** `seed_rack_tag`, `seed_value_tag` and
 `seed_policy_tag` name tags of the three standalone workloads. Each seed's
 rolling checkpoint is copied into the new tag when it is created, so the tag
 does not depend on its sources afterwards, and the controller pushes the
@@ -249,7 +249,7 @@ seeds' weights with fresh optimizers. No trainer warm-starts from another tag
 today.
 
 **The rows-clock is re-sized.** The seeds' schedules are sized for HastyBot's
-data rate: the leave inference tag trains 400,000 rows a generation, warms up
+data rate: the rack inference tag trains 400,000 rows a generation, warms up
 over 200,000 and averages its deployed weights over 20 million. Here a
 generation trains 40,000 rows. Carried over, the deployed weights would be
 the average of every iterate since the tag began for its first 500
@@ -263,19 +263,19 @@ because a buffer that mixes policies converges to Bayes' rule under their
 average. This plan relaxes that to a short window of SubtreeBot's own
 generations. One generation is too few rows to train on alone without many
 passes over them, and consecutive releases differ far less than HastyBot
-differs from any of them, which is the gap that matters. `leave_window = 1`
+differs from any of them, which is the gap that matters. `rack_window = 1`
 is the strict rule, and the evaluation before training shows what each
 setting costs: generation `g` is played by the agent the next release must
 model.
 
-The leaf network keeps its bound on reuse (each turn of a game trained
+The value network keeps its bound on reuse (each turn of a game trained
 once; [generational_training.md](../generational_training.md)), since its
 rows share their game's result. The policy's window shrinks from `v1`'s 10:
 at 40,000 pools a generation, ten generations are an hour of training for
 each release.
 
-The win tables the leave and leaf trainers refit are not carried: nothing in
-SubtreeBot reads them.
+The win tables the rack inference and value network trainers refit are not
+carried: nothing in SubtreeBot reads them.
 
 ## The generator
 
@@ -285,7 +285,7 @@ A GPU role on the engine image, like `policy_set`'s. Each cycle:
    the tag's `models/` in place; a remote one reads the copies the controller
    pushed.
 2. It runs `play_game` with `subtreebot-endgame` in both seats under `--reply
-   hasty`, on the release's leaf network and leave inference model, hidden
+   hasty`, on the release's value network and rack inference model, hidden
    leaves, no random openings.
 3. It writes the `.forgone` sidecars and delivers the chunk.
 
@@ -324,7 +324,7 @@ for the reason given under [Windows](#the-trainer).
 
 Per generation, from the trainer, each also under release 0:
 
-- **Leave inference:** log-likelihood of the true leave over the uniform
+- **Rack inference:** log-likelihood of the true leave over the uniform
   draw, own and hidden views.
 - **The same, by the static-equity rank of the move played** (rank 0, 1 to
   9, 10 and below; the rank is in the turn's pool). This is the belief
@@ -336,7 +336,7 @@ Per generation, from the trainer, each also under release 0:
   stays below the uniform draw, rightly: the racks that play it are not
   hers. Training on the agent's games closes the gap only where she plays
   the move, so that is where it is measured.
-- **Leaf network:** held-out loss per head.
+- **Value network:** held-out loss per head.
 - **Policy:** how often its top move is the pool's best, against static
   equity's, and the regret of its top `N`.
 - **The share of each generation's games played on the newest release.**
@@ -354,7 +354,7 @@ Per release, from the measure role (every `match_every_generations`):
 - **The picks at the blind spots**
   ([blind_spots.md](../blind_spots.md)) are read on demand, not per release
   (`scripts.deep_bot.blind_spot_picks`). Their verdicts come from hasty sims
-  under the seeds' leaf network, so they do not rank releases finely.
+  under the seeds' value network, so they do not rank releases finely.
 
 ### The matches
 
@@ -413,7 +413,7 @@ and after a draw, so it can be computed from a game's log after the fact. The lo
   no match is replayed.
 
 The natural value function is one batch of the agent's hasty rollouts with
-release 0's leaf network per draw: 1,000 rollouts, what the agent gives one
+release 0's value network per draw: 1,000 rollouts, what the agent gives one
 of its ten candidates. Its worth is unmeasured. The floor is known: on
 40,000 HastyBot self-play games, a correction linear in the counts of each
 tile drawn removes 19% of the win variance and 28% of the spread's. Its
@@ -475,18 +475,18 @@ are added by hand, as `policy_set` tag `v1`'s are.
 
 ## Sizing
 
-On one laptop GPU the loop plays about 26,000 games a day: 13 releases at
-2,000 games each, with 520,000 leave and leaf rows and as many pools. The
-matches take about 15% of that at `match_games` 200, leaving 11 releases a
-day. The
-seeds trained on 117 million rows (leave inference), 419 million (leaf) and
-1.3 million pools (policy: about 140,000 pools, each about ten times).
+On one laptop GPU the loop plays about 26,000 games a day: 13 releases at 2,000
+games each, with 520,000 rack inference and value network rows and as many
+pools. The matches take about 15% of that at `match_games` 200, leaving 11
+releases a day. The seeds trained on 117 million rows (rack inference), 419
+million (value network) and 1.3 million pools (policy: about 140,000 pools,
+each about ten times).
 
-So the policy gets several times its seed's corpus in a day. The leaf
+So the policy gets several times its seed's corpus in a day. The value
 network gets a thousandth of its seed's rows a day, and whether rows from
 SubtreeBot's games move it at that rate is the open question for it: its curve
 under release 0 against the newest release answers that in the first days.
-The leave inference model sits between: its target is one policy's tells,
+The rack inference model sits between: its target is one policy's tells,
 and 40,000 rows a generation is what the short window is for.
 
 `games_per_generation` starts at 2,000 and scales with the fleet.
@@ -496,8 +496,8 @@ and 40,000 rows a generation is what the short window is for.
 Each is a pull request.
 
 1. **The trainers' model units.** Built 2026-11-15: each of the three
-   trainers is a loop around a unit (`leave_inference/unit.py`,
-   `deep_bot_leaf_eval/unit.py`, `policy_set/unit.py`), with no change in
+   trainers is a loop around a unit (`rack_inference/unit.py`,
+   `value_net/unit.py`, `policy_set/unit.py`), with no change in
    behavior. *Measure:* each standalone trainer's outputs on a fixed seed,
    before and after. Each trainer's weights and record after one generation
    on a small corpus are the same bit for bit.
@@ -522,7 +522,7 @@ Each is a pull request.
    - the pool tool labeled 7 to 9 pools a second beside the trainer, which
      at 20 pools a game is over 2 s a game on top of the 4 s or so the
      game takes, until self-play writes the pools (step 5);
-   - release 0's leave inference model, which scores 0.94 nats better than
+   - release 0's rack inference model, which scores 0.94 nats better than
      the uniform draw on HastyBot's games, scored 0.85 worse and 0.09
      better on the two generations of SubtreeBot's. Forty games a generation
      settle nothing, but it is the direction the [parts'
@@ -541,7 +541,7 @@ Each is a pull request.
    [above](#self-play-writes-the-pools): the engine change with both stages
    of the turn in the record, the per-game sample, the workload taking its
    pools from self-play, the policy's target from the two stages, and the
-   leave inference score by the played move's rank
+   rack inference score by the played move's rank
    (`deep_bot/belief_by_rank.py`; in the 20 games above the agent played
    static equity's first move at 56% of its turns, a move ranked 1 to 9 at
    29% and one ranked 10 or lower at 14%). *Measure:* pools
@@ -567,7 +567,7 @@ Each is a pull request.
    is assigned, under the generating agent and under `--reply subtree`, and
    the Positions tab shows one position at a time under a release: the
    board, the picks beside the position's answer, and the release's policy
-   and leave inference outputs there, which the trainer computes as it
+   and rack inference outputs there, which the trainer computes as it
    publishes the release. The blind spots' picks stay on demand
    (`scripts.deep_bot.blind_spot_picks`): the worked ones are among the
    known positions, and the tag's thousand live on the controller's mount.

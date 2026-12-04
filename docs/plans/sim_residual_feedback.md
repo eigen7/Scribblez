@@ -340,7 +340,7 @@ The details:
   computing it: per-instance leaf error does not generalize, so a regularized
   head regresses it toward zero. It survives only where the leaf model's bias
   is systematic enough to be learnable (consistently preferring one blank
-  designation, say), which is a leaf-model calibration problem, not an
+  designation, say), which is a value-model calibration problem, not an
   acquisition-target one.
 - **Winner's curse.** The best-so-far is a max of noisy sim estimates and is
   biased upward, and near-ties make the label a coin flip driven by rollout

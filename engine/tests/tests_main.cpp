@@ -39,8 +39,8 @@
 #include "synthetic_equity.h"
 #include "temp_dir.h"
 #include "training/footprint_mask.h"
-#include "training/leave_inference_task.h"
 #include "training/move_set_eval_candidates.h"
+#include "training/rack_inference_task.h"
 #include "training/training_targets.h"
 #include "training/training_task.h"
 #include "util/assert.h"
@@ -1116,7 +1116,7 @@ void check_movegen_equiv(const scribblez::Dictionary& dict, const scribblez::Boa
 }  // anonymous namespace
 
 // A board's cross-check masks, transposed, are the transposed board's: the
-// leave inference history transposes stored masks rather than re-deriving
+// rack inference history transposes stored masks rather than re-deriving
 // them from a board.
 TEST(CrossCheckMasks, TransposeMatchesTransposedBoard) {
   Dictionary dict = medium_dict();
@@ -1147,11 +1147,11 @@ TEST(CrossCheckMasks, TransposeMatchesTransposedBoard) {
   EXPECT_TRUE(v_constrained);
 }
 
-// ---- Leave inference rows (training/leave_inference_task.h) ----------------
+// ---- Rack inference rows (training/rack_inference_task.h) ----------------
 
-namespace leave_inference_test {
+namespace rack_inference_test {
 
-using Encoder = LeaveInferenceInputEncoder;
+using Encoder = RackInferenceInputEncoder;
 
 // A test game long enough that a late turn has a full history.
 scribblez::GameLogStorage long_game(const Dictionary& dict) {
@@ -1161,15 +1161,15 @@ scribblez::GameLogStorage long_game(const Dictionary& dict) {
   }
 }
 
-// The leave inference row at `turn` of `g`, decoded as the DataLoader would.
+// The rack inference row at `turn` of `g`, decoded as the DataLoader would.
 std::vector<float> decode_row(const Dictionary& dict, const scribblez::GameLog& g, int turn,
                               bool transpose) {
   scribblez::binlog::PositionEncoder enc(InputEncodingSpec{&dict});
-  std::vector<float> row(LeaveInferenceTask::kRowFloats);
+  std::vector<float> row(RackInferenceTask::kRowFloats);
   const std::vector<scribblez::belief::ForgonePlays> forgone =
     forgone_plays_of_game(g, g.num_records, dict);
-  enc.encode_row<LeaveInferenceTask>(g, turn, /*post_move=*/false, {.transpose = transpose},
-                                     row.data(), forgone);
+  enc.encode_row<RackInferenceTask>(g, turn, /*post_move=*/false, {.transpose = transpose},
+                                    row.data(), forgone);
   return row;
 }
 
@@ -1181,13 +1181,13 @@ Rack kept_at(const TurnRecord& rec) {
   return kept;
 }
 
-}  // namespace leave_inference_test
+}  // namespace rack_inference_test
 
 // Each history slot is the opponent's move that many of their turns back,
 // with its score, the bag before it, and the board's cross-checks just before
 // it; slots before the game's first move are absent.
-TEST(LeaveInference, HistorySlotsMatchReplay) {
-  using namespace leave_inference_test;
+TEST(RackInference, HistorySlotsMatchReplay) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   const scribblez::GameLogStorage log = long_game(dict);
   const scribblez::GameLog g = log.view();
@@ -1217,8 +1217,8 @@ TEST(LeaveInference, HistorySlotsMatchReplay) {
 
 // Recording the history leaves the replayed state as it was, so the position
 // task's rows cannot change with it.
-TEST(LeaveInference, RecordingLeavesReplayUnchanged) {
-  using namespace leave_inference_test;
+TEST(RackInference, RecordingLeavesReplayUnchanged) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   const scribblez::GameLogStorage log = long_game(dict);
   const scribblez::GameLog g = log.view();
@@ -1237,14 +1237,14 @@ TEST(LeaveInference, RecordingLeavesReplayUnchanged) {
 
 // The target is the opponent's true leave, sorted and padded, with its length;
 // turn 0 has no leave to predict.
-TEST(LeaveInference, TargetIsTheOpponentsLeave) {
-  using namespace leave_inference_test;
+TEST(RackInference, TargetIsTheOpponentsLeave) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   const scribblez::GameLogStorage log = long_game(dict);
   const scribblez::GameLog g = log.view();
   for (int turn = 0; turn < int(log.turns.size()); ++turn) {
     const std::vector<float> row = decode_row(dict, g, turn, /*transpose=*/false);
-    const float* target = row.data() + LeaveInferenceTask::kInputFloats;
+    const float* target = row.data() + RackInferenceTask::kInputFloats;
     const float cause = target[OppLeaveTarget::kCauseOffset];
     if (turn == 0) {
       EXPECT_EQ(cause, float(LeaveRowCause::kNoOpponentMove));
@@ -1282,8 +1282,8 @@ TEST(LeaveInference, TargetIsTheOpponentsLeave) {
 // A transposed row is the original with every plane mirrored across the
 // diagonal and each cross-check block's halves swapped; scalars and targets
 // are unchanged.
-TEST(LeaveInference, TransposedRowMirrorsPlanes) {
-  using namespace leave_inference_test;
+TEST(RackInference, TransposedRowMirrorsPlanes) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   const scribblez::GameLogStorage log = long_game(dict);
   const scribblez::GameLog g = log.view();
@@ -1323,8 +1323,8 @@ TEST(LeaveInference, TransposedRowMirrorsPlanes) {
 
 // An opponent's exchange shows only how many tiles went back; the observer's
 // own previous exchange shows which.
-TEST(LeaveInference, OpponentExchangeTilesStayHidden) {
-  using namespace leave_inference_test;
+TEST(RackInference, OpponentExchangeTilesStayHidden) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   Board board;
   const auto encode_with = [&](int slot, const char* opponent_tiles, const char* own_tiles) {
@@ -1332,7 +1332,7 @@ TEST(LeaveInference, OpponentExchangeTilesStayHidden) {
     history.slots[slot].present = true;
     history.slots[slot].move = Move::exchange(TileCounts::from_string(opponent_tiles));
     history.observer_exchanges[0] = Rack::from_string(own_tiles);
-    const LeaveInferenceInput in{&board, Rack::from_string("ABCDEFG"), 0, 80, 4, &history};
+    const RackInferenceInput in{&board, Rack::from_string("ABCDEFG"), 0, 80, 4, &history};
     std::vector<float> row(Encoder::kInputFloats);
     Encoder::encode(in, dict, row.data());
     return row;
@@ -1348,11 +1348,11 @@ TEST(LeaveInference, OpponentExchangeTilesStayHidden) {
 // A public row reads none of the observer's own tiles: not their rack, their
 // exchanges, nor the leave_kinds their view of the unseen pool sets. An
 // observer row reads each of them.
-TEST(LeaveInference, PublicRowsHideTheObserversTiles) {
-  using namespace leave_inference_test;
+TEST(RackInference, PublicRowsHideTheObserversTiles) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   Board board;
-  const auto encode_with = [&](LeaveInferenceView view, const char* rack, const char* exchanged,
+  const auto encode_with = [&](RackInferenceView view, const char* rack, const char* exchanged,
                                uint32_t leave_kinds) {
     LeaveHistory history;
     LeaveHistorySlot& slot = history.slots[0];
@@ -1361,14 +1361,13 @@ TEST(LeaveInference, PublicRowsHideTheObserversTiles) {
     slot.forgone.margin.fill(10);
     slot.leave_kinds = leave_kinds;
     history.observer_exchanges[0] = Rack::from_string(exchanged);
-    const LeaveInferenceInput in{&board, Rack::from_string(rack), 0, 80, 4, &history, view};
+    const RackInferenceInput in{&board, Rack::from_string(rack), 0, 80, 4, &history, view};
     std::vector<float> row(Encoder::kInputFloats);
     Encoder::encode(in, dict, row.data());
     return row;
   };
-  for (const LeaveInferenceView view :
-       {LeaveInferenceView::kObserver, LeaveInferenceView::kPublic}) {
-    const bool hidden = view == LeaveInferenceView::kPublic;
+  for (const RackInferenceView view : {RackInferenceView::kObserver, RackInferenceView::kPublic}) {
+    const bool hidden = view == RackInferenceView::kPublic;
     const std::vector<float> base = encode_with(view, "ABCDEFG", "", ~0u);
     EXPECT_EQ(hidden, base == encode_with(view, "HIJKLMN", "", ~0u));
     EXPECT_EQ(hidden, base == encode_with(view, "ABCDEFG", "XYZ", ~0u));
@@ -1379,8 +1378,8 @@ TEST(LeaveInference, PublicRowsHideTheObserversTiles) {
 // Each block of a decoded row holds what the header's layout says, at its
 // offset: the current position's planes and scalars, and per history slot its
 // placement plane, pre-move cross-checks and scalars.
-TEST(LeaveInference, RowBlocksMatchLayout) {
-  using namespace leave_inference_test;
+TEST(RackInference, RowBlocksMatchLayout) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   const scribblez::GameLogStorage log = long_game(dict);
   const scribblez::GameLog g = log.view();
@@ -1447,8 +1446,8 @@ TEST(LeaveInference, RowBlocksMatchLayout) {
 
 // Each slot's forgone block holds its move's margins, for the tile kinds the
 // observer could not all see just after that move.
-TEST(LeaveInference, ForgoneBlockPerOpponentSlot) {
-  using namespace leave_inference_test;
+TEST(RackInference, ForgoneBlockPerOpponentSlot) {
+  using namespace rack_inference_test;
   using scribblez::belief::ForgonePlays;
   Dictionary dict = medium_dict();
   const scribblez::GameLogStorage log = long_game(dict);
@@ -1483,17 +1482,17 @@ TEST(LeaveInference, ForgoneBlockPerOpponentSlot) {
 
 // A history slot whose move has no forgone plays to read fails rather than
 // encoding zeros.
-TEST(LeaveInference, MissingForgonePlaysThrow) {
-  using namespace leave_inference_test;
+TEST(RackInference, MissingForgonePlaysThrow) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   const scribblez::GameLogStorage log = long_game(dict);
   scribblez::binlog::PositionEncoder enc(InputEncodingSpec{&dict});
-  std::vector<float> row(LeaveInferenceTask::kRowFloats);
+  std::vector<float> row(RackInferenceTask::kRowFloats);
   EXPECT_ANY_THROW(
-    enc.encode_row<LeaveInferenceTask>(log.view(), 7, /*post_move=*/false, {}, row.data()));
+    enc.encode_row<RackInferenceTask>(log.view(), 7, /*post_move=*/false, {}, row.data()));
 }
 
-namespace leave_inference_test {
+namespace rack_inference_test {
 
 // A TestAgent that exchanges its first three tiles on its second move.
 class ExchangeOnceAgent : public TestAgent {
@@ -1511,15 +1510,15 @@ class ExchangeOnceAgent : public TestAgent {
   int moves_ = 0;
 };
 
-}  // namespace leave_inference_test
+}  // namespace rack_inference_test
 
 // The observer's exchange reaches the row as tile counts: in the first block
 // on their next turn, then in the second. On that next turn it also leaves
 // the pool the leave's prior is over, since the opponent's rack was drawn
 // before those tiles went back; a turn later the opponent has drawn since, so
 // the pool keeps them. The true leave always fits the pool.
-TEST(LeaveInference, ObserverExchangeLeavesThePool) {
-  using namespace leave_inference_test;
+TEST(RackInference, ObserverExchangeLeavesThePool) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   ExchangeOnceAgent a0(0, "A0", 11);
   TestAgent a1(0, "A1", 12);
@@ -1541,11 +1540,11 @@ TEST(LeaveInference, ObserverExchangeLeavesThePool) {
   for (const int turn : {4, 6}) {
     const int block = turn == 4 ? 0 : 1;
     scribblez::binlog::PositionEncoder enc(InputEncodingSpec{&dict});
-    std::vector<float> row(LeaveInferenceTask::kRowFloats);
-    enc.encode_row<LeaveInferenceTask>(g, turn, /*post_move=*/false, {}, row.data(), forgone);
+    std::vector<float> row(RackInferenceTask::kRowFloats);
+    enc.encode_row<RackInferenceTask>(g, turn, /*post_move=*/false, {}, row.data(), forgone);
     const float* own = row.data() + Encoder::kSpatialFloats + Encoder::kCurrentScalars - 1 -
                        LeaveHistory::kObserverExchanges * TILE_KINDS;
-    const float* pool = row.data() + LeaveInferenceTask::kInputFloats + OppLeaveTarget::kPoolOffset;
+    const float* pool = row.data() + RackInferenceTask::kInputFloats + OppLeaveTarget::kPoolOffset;
     const TileCounts unseen = enc.enc().board().unseen_tiles(enc.rack(enc.enc().active_player()));
     const Rack leave = kept_at(log.turns[turn - 1]);
     for (Tile t = Tile::of(0); t < TILE_KINDS; ++t) {
@@ -1563,8 +1562,8 @@ TEST(LeaveInference, ObserverExchangeLeavesThePool) {
 // their exchange from the row and from the leave pool, sets the indicator, and
 // opens the older slots' masks; the newest slot's mask reopens to the exchanged
 // kinds.
-TEST(LeaveInference, HiddenPrivateHistoryDropsTheObserversExchange) {
-  using namespace leave_inference_test;
+TEST(RackInference, HiddenPrivateHistoryDropsTheObserversExchange) {
+  using namespace rack_inference_test;
   Dictionary dict = medium_dict();
   ExchangeOnceAgent a0(0, "A0", 11);
   TestAgent a1(0, "A1", 12);
@@ -1577,14 +1576,14 @@ TEST(LeaveInference, HiddenPrivateHistoryDropsTheObserversExchange) {
     forgone_plays_of_game(g, g.num_records, dict);
   const int turn = 4;  // a0 to move; its previous turn exchanged
   scribblez::binlog::PositionEncoder enc(InputEncodingSpec{&dict});
-  std::vector<float> row(LeaveInferenceTask::kRowFloats);
-  enc.encode_row<LeaveInferenceTask>(g, turn, /*post_move=*/false, {.hide_private = true},
-                                     row.data(), forgone);
+  std::vector<float> row(RackInferenceTask::kRowFloats);
+  enc.encode_row<RackInferenceTask>(g, turn, /*post_move=*/false, {.hide_private = true},
+                                    row.data(), forgone);
   const float* indicator = row.data() + Encoder::kSpatialFloats + Encoder::kCurrentScalars - 1;
   const float* own = indicator - LeaveHistory::kObserverExchanges * TILE_KINDS;
   EXPECT_TRUE(std::all_of(own, indicator, [](float v) { return v == 0; }));
   EXPECT_EQ(*indicator, 1.0f);
-  const float* pool = row.data() + LeaveInferenceTask::kInputFloats + OppLeaveTarget::kPoolOffset;
+  const float* pool = row.data() + RackInferenceTask::kInputFloats + OppLeaveTarget::kPoolOffset;
   const TileCounts unseen = enc.enc().board().unseen_tiles(enc.rack(enc.enc().active_player()));
   for (Tile t = Tile::of(0); t < TILE_KINDS; ++t)
     EXPECT_EQ(pool[t.index()], float(unseen.count(t))) << t.index();
@@ -1603,7 +1602,7 @@ TEST(LeaveInference, HiddenPrivateHistoryDropsTheObserversExchange) {
 
 // OppLeaveTarget::cause on hand-built histories: each cause, whatever the
 // game played.
-TEST(LeaveInference, TargetCauses) {
+TEST(RackInference, TargetCauses) {
   const Rack rack = Rack::from_string("ABCDEFG");
   scribblez::LeaveHistory history;
   scribblez::EncodeContext ctx;
@@ -1760,7 +1759,7 @@ Corpus::Corpus(const Dictionary& dict, int games, uint64_t first_seed, bool with
 
 }  // namespace forgone_sidecar_test
 
-// Each game's entries are its replay's forgone plays, one per turn a leave
+// Each game's entries are its replay's forgone plays, one per turn a rack
 // inference row can read.
 TEST(ForgoneSidecar, HoldsEachGamesForgonePlays) {
   using namespace forgone_sidecar_test;
@@ -1785,7 +1784,7 @@ TEST(ForgoneSidecar, HoldsEachGamesForgonePlays) {
   }
 }
 
-// The leave inference DataLoader reads each row's forgone plays from the
+// The rack inference DataLoader reads each row's forgone plays from the
 // sidecar, refusing at registration a .slog that has none.
 TEST(ForgoneSidecar, DataLoaderReadsIt) {
   using namespace forgone_sidecar_test;
@@ -1793,7 +1792,7 @@ TEST(ForgoneSidecar, DataLoaderReadsIt) {
   const Corpus corpus(dict, 4);
   scribblez::binlog::DataLoader::Params params;
   params.spec = {&dict};
-  params.task = scribblez::binlog::DecodeTask::kLeaveInference;
+  params.task = scribblez::binlog::DecodeTask::kRackInference;
   params.num_worker_threads = 2;
   params.num_prefetch_threads = 1;
   scribblez::binlog::DataLoader loader(params);

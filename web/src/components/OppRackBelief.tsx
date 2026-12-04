@@ -2,8 +2,8 @@ import { useState } from 'react';
 import LeaveValueCurves from './LeaveValueCurves';
 import { RackBeliefChart } from '../lib/surveyTypes';
 
-// The leaf Positions tab's opponent-rack panel (LeafOppBelief): what the mover
-// believes the opponent holds, from the leave inference model. A grouped bar per tile -- the chance the rack holds one under
+// The opponent-rack panel of the value network's Positions tab (ValueNetOppBelief): what the mover
+// believes the opponent holds, from the rack inference model. A grouped bar per tile -- the chance the rack holds one under
 // the model, beside the same under no information -- the kept leave's value
 // under each (LeaveValueCurves) where the chart has it, and sample racks, the
 // kept leave apart from the refill, all precomputed.
@@ -88,9 +88,9 @@ export default function OppRackBelief({ chart }: { chart: RackBeliefChart }) {
       <div className="belief-sub">
         {chart.modelled
           ? `kept ${chart.leave_length} at their last move, drew ${chart.refill} · P(holds at least one)`
-          : `no leave inference here, so inferred is uniform: a uniform rack of ${chart.refill} · P(holds at least one)`}
+          : `no rack inference here, so inferred is uniform: a uniform rack of ${chart.refill} · P(holds at least one)`}
       </div>
-      <div className="belief-sub">{`leave inference ${chart.model}`}</div>
+      <div className="belief-sub">{`rack inference ${chart.model}`}</div>
       <div className="belief-legend">
         <span>
           <i style={{ background: INFERRED }} /> inferred

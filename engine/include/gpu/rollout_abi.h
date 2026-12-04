@@ -8,7 +8,7 @@
 // our refill, each player's exchanged tiles going back after its own refill
 // (if our move went out with the bag empty, the game is over here), the
 // opponent plays its top-equity move, we play ours, and the rollout stops at
-// a leaf for the leaf network to value, whatever the bag holds. The outcome
+// a leaf for the value network to value, whatever the bag holds. The outcome
 // is exact, the score differential with the play-out bonus, only when a
 // player went out within those plies.
 // Both sides draw with the same counter-based generator, so rollout i holds
@@ -69,7 +69,7 @@ struct RolloutResult {
 };
 
 // A rollout's end state, left in device memory for the leaf encoder kernel,
-// which builds the leaf eval model's input rows from it there; nothing comes
+// which builds the value network's input rows from it there; nothing comes
 // back to the host. Player 0 is us, 1 the opponent.
 struct LeafState {
   uint8_t squares[kSquares];
@@ -83,7 +83,7 @@ struct LeafState {
 };
 
 // My belief about the opponent's leave, for a leaf row in belief mode
-// (encoding/leaf_eval_input_encoder.h): belief::LeaveSummary in floats.
+// (encoding/value_net_input_encoder.h): belief::LeaveSummary in floats.
 struct OppBelief {
   float expected[kTileKinds];  // the expected count of each kind in the leave
   float theta[kTileKinds];     // the belief's per-tile tilt
@@ -108,7 +108,7 @@ struct HostBeliefs {
 // rollout's plies and whether in a bingo (encoding/square_fates.h's classes,
 // which hasty_rollout_task.cpp asserts these match), with the signed points
 // of that move; a square still empty at the end stays empty for certain when
-// the game ended there, and is otherwise open, for the leaf network to
+// the game ended there, and is otherwise open, for the value network to
 // complete. Likewise who went out and the net end-of-game rack adjustment
 // (game/game_end.h's net from player 0's side), open when the game did not
 // end. Squares filled at the start carry no label.
@@ -132,7 +132,7 @@ struct RolloutFates {
 };
 
 // A start's rollouts summed into its maps. Each rollout contributes what it
-// settled and, where it stopped at a leaf, the leaf network's prediction of
+// settled and, where it stopped at a leaf, the value network's prediction of
 // the rest (add_square_completion, add_end_completion): per square, each
 // class's probability (1 or 0 when settled) and its square, and the expected
 // points (the move's when settled) and their square; who went out and the
@@ -181,7 +181,7 @@ SCRIBBLEZ_HD inline void add_end_fate(SimMaps& m, const RolloutFates& f) {
   m.end_points_sq_sum += float(p * p);
 }
 
-// One chunk's leaf network continuation heads, each output's rows in its
+// One chunk's value network continuation heads, each output's rows in its
 // export layout (nn/model_specs.h's OwnershipOutput, SquarePointsOutput,
 // GoingOutOutput and EndPointsOutput; gpu_rollout_values.cpp asserts the
 // widths). They are from the side of the player who moved last, which at a

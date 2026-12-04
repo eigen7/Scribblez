@@ -48,14 +48,14 @@ describe('OppRackBelief', () => {
 
   it('names its model', () => {
     render(<OppRackBelief chart={chart(true)} />);
-    expect(screen.getByText('leave inference v1 gen 292')).toBeInTheDocument();
+    expect(screen.getByText('rack inference v1 gen 292')).toBeInTheDocument();
   });
 
   it('draws inferred bars equal to the uniform ones where the model has nothing to say', () => {
     const flat = chart(false);
     flat.presence = flat.presence.map((t) => ({ ...t, inferred: t.uniform }));
     render(<OppRackBelief chart={flat} />);
-    expect(screen.getByText(/no leave inference here, so inferred is uniform: a uniform rack of 7/)).toBeInTheDocument();
+    expect(screen.getByText(/no rack inference here, so inferred is uniform: a uniform rack of 7/)).toBeInTheDocument();
     expect(screen.getByText('inferred')).toBeInTheDocument();
     const [inferred, uniform] = document.querySelectorAll('.belief-chart g')[26].querySelectorAll('path[d^="M"]');
     // The same height: only the x offset differs.

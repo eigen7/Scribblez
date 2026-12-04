@@ -35,13 +35,13 @@ SlogLeaveBeliefs::SlogLeaveBeliefs(const std::vector<char>& slog, const std::str
 
 LeaveQuery SlogLeaveBeliefs::query(const binlog::GamePositionIndex& at) const {
   const InputEncodingSpec spec{&dict_};
-  BlockDecoder decoder(spec, DecodeTask::kLeaveInference);
-  std::vector<float> row(BlockDecoder::row_floats_for(DecodeTask::kLeaveInference, spec));
+  BlockDecoder decoder(spec, DecodeTask::kRackInference);
+  std::vector<float> row(BlockDecoder::row_floats_for(DecodeTask::kRackInference, spec));
   decoder.decode_one(slog_.data(), slog_path_, at.game_idx, at.turn_idx, /*augment=*/{},
                      /*post_move=*/false, /*output_row=*/0, row.data(), {.forgone = &forgone_});
   LeaveQuery q;
-  read_target(row.data() + LeaveInferenceTask::kInputFloats, &q);
-  row.resize(LeaveInferenceTask::kInputFloats);
+  read_target(row.data() + RackInferenceTask::kInputFloats, &q);
+  row.resize(RackInferenceTask::kInputFloats);
   q.input = std::move(row);
   return q;
 }

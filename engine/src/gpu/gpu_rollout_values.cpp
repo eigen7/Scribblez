@@ -1,7 +1,7 @@
 #include "gpu/gpu_rollout_values.h"
 
 #include "encoding/input_encoder.h"
-#include "encoding/leaf_eval_input_encoder.h"
+#include "encoding/value_net_input_encoder.h"
 #include "lexicon/hasty_equity.h"
 #include "nn/onnx_metadata.h"
 #include "util/exception.h"
@@ -37,8 +37,8 @@ const float* device_rows(const nn::NeuralNetBase& net, const char* name) {
 Wld checked_wld(const float* logits) {
   if (!std::isfinite(logits[0]) || !std::isfinite(logits[1]) || !std::isfinite(logits[2]))
     throw util::Exception(
-      "the leaf network gave a non-finite value; its activations outgrew the precision "
-      "it is served in (--leaf-precision)");
+      "the value network gave a non-finite value; its activations outgrew the precision "
+      "it is served in (--value-precision)");
   return wld_from_logits(logits);
 }
 
@@ -46,14 +46,14 @@ double seconds_since(Clock::time_point t0) {
   return std::chrono::duration<double>(Clock::now() - t0).count();
 }
 
-nn::NeuralNetParams<nn::LeafEvalSpec> net_params(const GpuRolloutValues::Params& p,
+nn::NeuralNetParams<nn::ValueNetSpec> net_params(const GpuRolloutValues::Params& p,
                                                  const HastyEquity& eq) {
-  nn::check_leave_values(nn::parse_onnx_metadata(util::read_file_bytes(p.leaf_onnx)), p.leaf_onnx,
+  nn::check_leave_values(nn::parse_onnx_metadata(util::read_file_bytes(p.value_onnx)), p.value_onnx,
                          eq.leave_values().content_hash());
-  nn::NeuralNetParams<nn::LeafEvalSpec> params;
-  params.onnx_path = p.leaf_onnx;
+  nn::NeuralNetParams<nn::ValueNetSpec> params;
+  params.onnx_path = p.value_onnx;
   params.precision = p.precision;
-  params.max_rows = p.leaf_rows;
+  params.max_rows = p.value_rows;
   return params;
 }
 

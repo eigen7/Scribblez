@@ -37,7 +37,7 @@ int encode_placement_plane(const Move& m, float* out);
 // The cross-check constraint on every square, per play axis: bit L of a
 // square's mask is set iff letter L satisfies the cross-check there for a
 // word along that axis. An occupied square's masks are 0. A value, so a
-// position's cross-checks can be kept after its board moves on (the leave
+// position's cross-checks can be kept after its board moves on (the rack
 // inference encoder's history does).
 struct CrossCheckMasks {
   static constexpr int kCells = BOARD_SIZE * BOARD_SIZE;

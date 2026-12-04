@@ -1,8 +1,8 @@
-// The .belief sidecar (data/belief_log.h): one entry per turn of the leave
+// The .belief sidecar (data/belief_log.h): one entry per turn of the rack
 // inference rows' region, each the query's cause and length, the model's
 // parameters and the belief's summaries within the stored precision; the
 // held-out draws are DeepBot's (belief/leave_draws.h); and a sidecar that does
-// not belong to its .slog or leave table is refused. Then the leaf eval rows
+// not belong to its .slog or leave table is refused. Then the value network rows
 // that read it (data/block_decoder.h): a belief-mode row reads the entry, a
 // drawn row is the known row of that leave, and past the region either is the
 // known row. The model is a stub. Reads HastyBot's NWL23 leave values and
@@ -17,14 +17,14 @@
 #include "data/binary_log.h"
 #include "data/block_decoder.h"
 #include "data/forgone_play_log.h"
-#include "encoding/leaf_eval_input_encoder.h"
+#include "encoding/value_net_input_encoder.h"
 #include "game/game.h"
 #include "lexicon/dictionary.h"
 #include "lexicon/hasty_equity.h"
 #include "lexicon/leave_value_arrays.h"
 #include "lexicon/leave_values.h"
 #include "temp_dir.h"
-#include "training/leaf_eval_task.h"
+#include "training/value_net_task.h"
 #include "util/exception.h"
 #include "util/io.h"
 
@@ -110,7 +110,7 @@ class BeliefLogTest : public ::testing::Test {
   std::string write_game(const std::string& dir, uint64_t seed, int pass_at = -1) const;
   // The sidecar of the .slog at `path`, with `draws` stored leaves.
   void write_sidecar(const std::string& path, int draws) const;
-  // The leaf eval row of game 0's turn `turn` of `slog`, reading the
+  // The value network row of game 0's turn `turn` of `slog`, reading the
   // opponent's leave `opp_leave` (RowAugment's) from `sidecar`.
   std::vector<float> leaf_row(const std::vector<char>& slog, const std::string& path,
                               const BeliefSidecar& sidecar, int turn, int opp_leave) const;
@@ -151,8 +151,8 @@ void BeliefLogTest::write_sidecar(const std::string& path, int draws) const {
 std::vector<float> BeliefLogTest::leaf_row(const std::vector<char>& slog, const std::string& path,
                                            const BeliefSidecar& sidecar, int turn,
                                            int opp_leave) const {
-  binlog::BlockDecoder decoder(InputEncodingSpec{dict_}, binlog::DecodeTask::kLeafEval);
-  std::vector<float> row(LeafEvalTask::kRowFloats);
+  binlog::BlockDecoder decoder(InputEncodingSpec{dict_}, binlog::DecodeTask::kValueNet);
+  std::vector<float> row(ValueNetTask::kRowFloats);
   decoder.decode_one(slog.data(), path, 0, uint32_t(turn), {.opp_leave = opp_leave},
                      /*post_move=*/true, /*output_row=*/0, row.data(), {.belief = &sidecar});
   return row;
@@ -265,7 +265,7 @@ TEST_F(BeliefLogTest, RefusesASidecarThatIsNotItsSlogs) {
                util::Exception);
 }
 
-using Encoder = LeafEvalInputEncoder;
+using Encoder = ValueNetInputEncoder;
 
 // The row's scalar `k`.
 float scalar(const std::vector<float>& row, int k) {

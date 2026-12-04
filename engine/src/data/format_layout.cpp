@@ -3,7 +3,7 @@
 #include "data/binary_log.h"
 #include "data/prefilter_log.h"
 #include "encoding/input_encoder.h"
-#include "encoding/leaf_eval_input_encoder.h"
+#include "encoding/value_net_input_encoder.h"
 #include "game/glyph.h"
 #include "game/move.h"
 #include "game/rack.h"
@@ -11,7 +11,7 @@
 #include "sim/sim_runner.h"
 #include "sim/win_pct_table.h"
 #include "sim/win_table_feature.h"
-#include "training/leave_inference_task.h"
+#include "training/rack_inference_task.h"
 #include "training/training_targets.h"
 #include "util/metaprogramming.h"
 
@@ -150,40 +150,40 @@ json::object build_constants() {
                     {"version", kPrefilterVersion},
                     {"extension", kPrefilterExtension},
                     {"ks", json::value_from(kPrefilterKs)}};
-  // The leave inference row (training/leave_inference_task.h): the version
+  // The rack inference row (training/rack_inference_task.h): the version
   // models stamp, and the codes of a row's LeaveRowCause target.
-  c["leave_inference"] = {{"format_version", kLeaveInferenceFormatVersion},
-                          {"max_leave_length", LeaveInferenceInputEncoder::kMaxLeaveLength},
-                          {"history_slots", LeaveHistory::kSlots},
-                          {"cause",
-                           {{"valid", int(LeaveRowCause::kValid)},
-                            {"no_opponent_move", int(LeaveRowCause::kNoOpponentMove)},
-                            {"empty_leave", int(LeaveRowCause::kEmptyLeave)},
-                            {"pass", int(LeaveRowCause::kPass)}}}};
-  // The leaf eval row (encoding/leaf_eval_input_encoder.h): its version, and
+  c["rack_inference"] = {{"format_version", kRackInferenceFormatVersion},
+                         {"max_leave_length", RackInferenceInputEncoder::kMaxLeaveLength},
+                         {"history_slots", LeaveHistory::kSlots},
+                         {"cause",
+                          {{"valid", int(LeaveRowCause::kValid)},
+                           {"no_opponent_move", int(LeaveRowCause::kNoOpponentMove)},
+                           {"empty_leave", int(LeaveRowCause::kEmptyLeave)},
+                           {"pass", int(LeaveRowCause::kPass)}}}};
+  // The value network row (encoding/value_net_input_encoder.h): its version, and
   // where the model finds each block.
-  using LeafEval = LeafEvalInputEncoder;
-  c["deep_bot_leaf_eval"] = {{"format_version", kLeafEvalFormatVersion},
-                             {"spatial_planes", LeafEval::kSpatialPlanes},
-                             {"my_leave0", LeafEval::kMyLeave0},
-                             {"opp_leave0", LeafEval::kOppLeave0},
-                             {"unseen0", LeafEval::kUnseen0},
-                             {"opp_tilt0", LeafEval::kOppTilt0},
-                             {"per_tile_blocks", LeafEval::kPerTileBlocks},
-                             {"score_diff", LeafEval::kScoreDiff},
-                             {"my_leave_value", LeafEval::kMyLeaveValue},
-                             {"opp_leave_value_mean", LeafEval::kOppLeaveValueMean},
-                             {"opp_leave_value_sd", LeafEval::kOppLeaveValueSd},
-                             {"opp_tilt_a", LeafEval::kOppTiltA},
-                             {"opp_tilt_b", LeafEval::kOppTiltB},
-                             {"opp_leave_length", LeafEval::kOppLeaveLength},
-                             {"belief_mode", LeafEval::kBeliefMode},
-                             {"pool_size", LeafEval::kPoolSize},
-                             {"bag_after_refills0", LeafEval::kBagAfterRefills0},
-                             {"bag_buckets", LeafEval::kBagBuckets},
-                             {"scalar_floats", LeafEval::kScalarFloats},
-                             {"leave_value_scale", LeafEval::kLeaveValueScale},
-                             {"count_scale", LeafEval::kCountScale}};
+  using ValueNet = ValueNetInputEncoder;
+  c["value_net"] = {{"format_version", kValueNetFormatVersion},
+                    {"spatial_planes", ValueNet::kSpatialPlanes},
+                    {"my_leave0", ValueNet::kMyLeave0},
+                    {"opp_leave0", ValueNet::kOppLeave0},
+                    {"unseen0", ValueNet::kUnseen0},
+                    {"opp_tilt0", ValueNet::kOppTilt0},
+                    {"per_tile_blocks", ValueNet::kPerTileBlocks},
+                    {"score_diff", ValueNet::kScoreDiff},
+                    {"my_leave_value", ValueNet::kMyLeaveValue},
+                    {"opp_leave_value_mean", ValueNet::kOppLeaveValueMean},
+                    {"opp_leave_value_sd", ValueNet::kOppLeaveValueSd},
+                    {"opp_tilt_a", ValueNet::kOppTiltA},
+                    {"opp_tilt_b", ValueNet::kOppTiltB},
+                    {"opp_leave_length", ValueNet::kOppLeaveLength},
+                    {"belief_mode", ValueNet::kBeliefMode},
+                    {"pool_size", ValueNet::kPoolSize},
+                    {"bag_after_refills0", ValueNet::kBagAfterRefills0},
+                    {"bag_buckets", ValueNet::kBagBuckets},
+                    {"scalar_floats", ValueNet::kScalarFloats},
+                    {"leave_value_scale", ValueNet::kLeaveValueScale},
+                    {"count_scale", ValueNet::kCountScale}};
   // LeaveValueArrays' tile codes (lexicon/leave_value_arrays.h).
   c["leave_value_arrays"] = {{"max_length", kLeaveArraysMaxLength},
                              {"copies_per_tile", LeaveValueArrays::kCopiesPerTile},

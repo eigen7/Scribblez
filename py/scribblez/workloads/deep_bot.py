@@ -1,5 +1,5 @@
 """The deep_bot workload: DeepBot's generations (docs/plans/deep_bot.md,
-"Continuous training"). A tag starts from a leave inference model and a leaf
+"Continuous training"). A tag starts from a rack inference model and a value
 network (its seeds), plays DeepBot on them against itself, and trains both
 models on those games, warm-started from the seeds.
 
@@ -8,16 +8,16 @@ generators play the newest release they hold, picking up a new one at their
 next chunk, so the policy improves with the models. Creating the tag copies
 its seeds under it (`finalize`): either a previous tag of this workload
 (`seed_tag`), whose rolling checkpoint holds both models, or a
-leave_inference and a deep_bot_leaf_eval tag.
+rack_inference and a value_net tag.
 
 Self-play and the matches play one policy, the params' DeepBot: by default the
 greedy player, which values static equity's best 50 moves once each with the
-leaf in belief mode. Self-play opens each game with a random opening of about
-`explore_plies_mean` exploratory plies, each drawn among the leaf's best few
-moves with a temperature, and training rows start at its last ply
+value network in belief mode. Self-play opens each game with a random opening
+of about `explore_plies_mean` exploratory plies, each drawn among the value
+network's best few moves with a temperature, and training rows start at its last ply
 (docs/plans/deep_bot_cheap_self_play.md); the matches open without one. Each
-chunk carries the .forgone sidecars the leave inference rows read
-and the .belief sidecars the leaf's belief-mode rows read, both written by the
+chunk carries the .forgone sidecars the rack inference rows read
+and the .belief sidecars the value network's belief-mode rows read, both written by the
 generator under the release that played the chunk, so a row reads the belief
 its own release acted on.
 
@@ -51,14 +51,14 @@ from pathlib import Path
 from cloud.runtime_abi import RUNTIME_TORCH
 
 from scribblez import params as params_mod
-from scribblez.deep_bot import KINDS, LAYOUT, LEAF, LEAVE, WORKLOAD, prefilter, release, seeds
-from scribblez.deep_bot_leaf_eval import beliefs
-from scribblez.deep_bot_leaf_eval import positions as leaf_positions
+from scribblez.deep_bot import KINDS, LAYOUT, RACK, VALUE, WORKLOAD, prefilter, release, seeds
 from scribblez.generational import lifecycle
 from scribblez.generational.scheduler import TICK_FOR_TASK
-from scribblez.leave_inference import forgone
 from scribblez.params import ParamsError, param
 from scribblez.paths import MATCH_RESULTS_DIR, TagPaths
+from scribblez.rack_inference import forgone
+from scribblez.value_net import beliefs
+from scribblez.value_net import positions as value_positions
 from scribblez.workloads import known_position_inputs, positions_backfill
 from scribblez.workloads.base import (
     DeliveredSet,
@@ -90,13 +90,13 @@ class DeepBotParams:
     seed_tag: str = param(
         "",
         "deep_bot tag whose rolling checkpoint seeds both models: the previous "
-        "generation. Empty: seed from seed_leave_tag and seed_leaf_tag",
+        "generation. Empty: seed from seed_rack_tag and seed_value_tag",
     )
-    seed_leave_tag: str = param(
-        "", "leave_inference tag the leave inference model starts from, when seed_tag is empty"
+    seed_rack_tag: str = param(
+        "", "rack_inference tag the rack inference model starts from, when seed_tag is empty"
     )
-    seed_leaf_tag: str = param(
-        "", "deep_bot_leaf_eval tag the leaf network starts from, when seed_tag is empty"
+    seed_value_tag: str = param(
+        "", "value_net tag the value network starts from, when seed_tag is empty"
     )
     # The policy: DeepBot on the newest release, in both seats of self-play
     # and as the matches' player.
@@ -105,7 +105,8 @@ class DeepBotParams:
     )
     belief_mode: bool = param(
         True,
-        "value each candidate once with the leaf reading the opponent's leave as the belief; "
+        "value each candidate once with the value network reading the opponent's leave as "
+        "the belief; "
         "False: over opp_leaves leaves drawn from it",
     )
     opp_leaves: int = param(
@@ -117,7 +118,9 @@ class DeepBotParams:
     explore_plies_mean: float = param(
         4.0, "self-play's exploratory plies per game: the mean of a rounded exponential"
     )
-    explore_moves: int = param(5, "an exploratory ply draws among the leaf's best this many")
+    explore_moves: int = param(
+        5, "an exploratory ply draws among the value network's best this many"
+    )
     explore_temperature: float = param(0.02, "an exploratory ply's temperature, in win probability")
     # The Positions tab's labeled-turn search (deep_bot/position_search.py),
     # with `analysis_search_deals` deals.
@@ -133,8 +136,8 @@ class DeepBotParams:
         3.0, "the Positions tab's search: standard errors below the leader that stop a candidate"
     )
     # Self-play. At the defaults it plays ~70 games a second on one machine
-    # (release 32 of tag v1), the leaf about three quarters of that time, so a
-    # generation takes about as long as the trainer's ~45 s of training on it.
+    # (release 32 of tag v1), the value network about three quarters of that
+    # time, so a generation takes about as long as the trainer's ~45 s of training on it.
     games_per_generation: int = param(5000, "self-play games per generation")
     games_per_chunk: int = param(
         200, "games per generator chunk: how soon a generator picks up a new release"
@@ -144,16 +147,17 @@ class DeepBotParams:
     )
     # Training windows, in generations ending at the cursor. 4 x 5 trains each
     # turn of a game about once, as the standalone workloads' recipes do.
-    leave_window: int = param(4, "generations the leave inference model trains over")
-    leave_turns_per_game: int = param(
-        5, "leave inference: turns trained per game per generation; 0 = every eligible turn"
+    rack_window: int = param(4, "generations the rack inference model trains over")
+    rack_turns_per_game: int = param(
+        5, "rack inference: turns trained per game per generation; 0 = every eligible turn"
     )
-    leaf_window: int = param(4, "generations the leaf network trains over")
-    leaf_turns_per_game: int = param(
-        5, "leaf network: turns trained per game per generation; 0 = every eligible turn"
+    value_window: int = param(4, "generations the value network trains over")
+    value_turns_per_game: int = param(
+        5, "value network: turns trained per game per generation; 0 = every eligible turn"
     )
-    leaf_belief_fraction: float = param(
-        0.5, "the share of the leaf's rows that read the belief rather than the true leave"
+    value_belief_fraction: float = param(
+        0.5,
+        "the share of the value network's rows that read the belief rather than the true leave",
     )
     # The prefilter research (deep_bot/prefilter.py), in self-play only:
     # about one test turn a game.
@@ -172,8 +176,8 @@ class DeepBotParams:
     averaging_generations: int = param(
         50, "schedule_free: the deployed average covers at most the last this many generations"
     )
-    leave_lr: float = param(0.0, "leave inference learning rate; 0 = its optimizer arm's default")
-    leaf_lr: float = param(0.0, "leaf network learning rate; 0 = its optimizer arm's default")
+    rack_lr: float = param(0.0, "rack inference learning rate; 0 = its optimizer arm's default")
+    value_lr: float = param(0.0, "value network learning rate; 0 = its optimizer arm's default")
     # The trainer's held-out scores of each generation, before it trains on it.
     score_games: int = param(
         1000, "games of each generation the trainer scores the newest release on; 0 = all"
@@ -202,9 +206,9 @@ class DeepBotParams:
     )
 
     def __post_init__(self):
-        if self.seed_tag and (self.seed_leave_tag or self.seed_leaf_tag):
-            raise ParamsError("give seed_tag or seed_leave_tag and seed_leaf_tag, not both")
-        for name in ("leave_window", "leaf_window"):
+        if self.seed_tag and (self.seed_rack_tag or self.seed_value_tag):
+            raise ParamsError("give seed_tag or seed_rack_tag and seed_value_tag, not both")
+        for name in ("rack_window", "value_window"):
             if getattr(self, name) < 1:
                 raise ParamsError(f"{name} must be >= 1, got {getattr(self, name)}")
         if self.match_games < 2 or self.match_games % 2:
@@ -223,7 +227,7 @@ class DeepBotParams:
             raise ParamsError(
                 f"games_per_chunk must be in 1..{GAMES_PER_CHUNK}, got {self.games_per_chunk}"
             )
-        for name in ("leaf_belief_fraction", "prefilter_probability"):
+        for name in ("value_belief_fraction", "prefilter_probability"):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 raise ParamsError(f"{name} must be in [0, 1], got {getattr(self, name)}")
         for name in (
@@ -244,14 +248,14 @@ class DeepBotParams:
         """The generations behind the cursor the tag keeps: the longer of the
         models' windows. The controller reads it for its copy of a remote
         trainer's generations."""
-        return max(self.leave_window, self.leaf_window)
+        return max(self.rack_window, self.value_window)
 
 
 def deepbot_spec(leaf: Path, leave: Path, params) -> str:
     """The --player spec of the params' DeepBot, endgame solved, on a
-    release's leaf network and leave inference model."""
+    release's value network and rack inference model."""
     spec = (
-        f"--type=deepbot-endgame --leaf-model={leaf} --leave-inference={leave} "
+        f"--type=deepbot-endgame --value-model={leaf} --rack-inference={leave} "
         f"--candidates={params.candidates} --opp-leaves={params.opp_leaves} "
         f"--explore-moves={params.explore_moves} "
         f"--explore-temperature={params.explore_temperature}"
@@ -264,7 +268,7 @@ def deepbot_spec(leaf: Path, leave: Path, params) -> str:
 def release_spec(root: Path, number: int, params) -> str:
     """DeepBot on release `number` of the releases laid out under `root`: a
     tag's, or a measure slot's inbox."""
-    leaf, leave = (root / release.export_rel(number, kind) for kind in (LEAF, LEAVE))
+    leaf, leave = (root / release.export_rel(number, kind) for kind in (VALUE, RACK))
     return deepbot_spec(leaf, leave, params)
 
 
@@ -281,8 +285,8 @@ def newest_release(ctx: WorkerContext) -> int:
 
 def write_chunk_sidecars(leave: Path, chunk_dir: Path, threads: int):
     """A chunk's sidecars, and its prefilter misses' (prefilter.MISSES_DIR):
-    the .forgone the leave inference rows and the belief tool read, then the
-    .belief under the leave inference model `leave`, the one the chunk's
+    the .forgone the rack inference rows and the belief tool read, then the
+    .belief under the rack inference model `leave`, the one the chunk's
     release played with."""
     misses = chunk_dir / prefilter.MISSES_DIR
     for d in (chunk_dir, misses) if misses.is_dir() else (chunk_dir,):
@@ -303,7 +307,7 @@ def release_cycle(ctx: WorkerContext) -> Cycle:
     paths = ctx.tag_paths()
     number = newest_release(ctx)
     print(f"playing release {number}")
-    leave = release.export_path(paths, number, LEAVE)
+    leave = release.export_path(paths, number, RACK)
     return Cycle(
         release_spec(paths.root, number, ctx.params) + prefilter_options(ctx.params),
         functools.partial(write_chunk_sidecars, leave),
@@ -354,9 +358,9 @@ def finalize(spec, paths: TagPaths, params: DeepBotParams) -> DeepBotParams:
 
 
 def backfill_exports(paths: TagPaths, params, number: int) -> tuple[Path, Path]:
-    """The positions_backfill.Exports of release `number`: its leaf network and leave
+    """The positions_backfill.Exports of release `number`: its value network and rack
     inference model, which its analysis drew the opponent's leaves from."""
-    return release.export_path(paths, number, LEAF), release.export_path(paths, number, LEAVE)
+    return release.export_path(paths, number, VALUE), release.export_path(paths, number, RACK)
 
 
 def complete(spec, paths: TagPaths, params) -> bool:
@@ -379,10 +383,10 @@ def progress(spec, paths: TagPaths, params) -> list[tuple[str, object]]:
 
 
 def belief_model(paths: TagPaths, params, generation: int) -> tuple[Path, str]:
-    """The leave inference model the Positions tab charts the opponent's rack
+    """The rack inference model the Positions tab charts the opponent's rack
     under at `generation`, and its label: the release of that number, whose
     analysis the tab shows and which played the generation's self-play."""
-    return release.export_path(paths, generation, LEAVE), f"release {generation}"
+    return release.export_path(paths, generation, RACK), f"release {generation}"
 
 
 def run_backfill(ctx: WorkerContext) -> int:
@@ -461,13 +465,13 @@ SPEC = WorkloadSpec(
     collected_dirs=(
         STAGING_DIR,
         MATCH_RESULTS_DIR,
-        leaf_positions.POSITIONS_DIR,
+        value_positions.POSITIONS_DIR,
         prefilter.MISSES_DIR,
     ),
     primary_params=(
         "seed_tag",
-        "seed_leave_tag",
-        "seed_leaf_tag",
+        "seed_rack_tag",
+        "seed_value_tag",
         "games_per_generation",
         "candidates",
         "belief_mode",

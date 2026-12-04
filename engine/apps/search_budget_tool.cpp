@@ -1,18 +1,18 @@
 // search_budget_tool: measurements for DeepBot's labeled-turn search
 // (docs/plans/deep_bot.md, "Phases"), taken at turns of recorded games, such
-// as a deep_bot_leaf_eval tag's HastyBot self-play: phase 0's (moves, spread,
+// as a value_net tag's HastyBot self-play: phase 0's (moves, spread,
 // throughput), which py/scripts/deep_bot/search_budget_report.py summarizes,
 // and the search itself (search). Each writes JSON lines.
 //
 //   search_budget_tool --measure moves --slog-dir holdout/ --out moves.jsonl
 //   search_budget_tool --measure spread --slog-dir holdout/ --games 400
-//     --leaf-model leaf.onnx --leave-inference leave.onnx --out spread.jsonl
+//     --value-model value.onnx --rack-inference rack.onnx --out spread.jsonl
 //   search_budget_tool --measure throughput --slog-dir holdout/ --games 50
-//     --leaf-model leaf.onnx --out throughput.jsonl
+//     --value-model value.onnx --out throughput.jsonl
 //   search_budget_tool --measure search --slog-dir holdout/ --games 50
-//     --leaf-model leaf.onnx --leave-inference leave.onnx --out search.jsonl
+//     --value-model value.onnx --rack-inference rack.onnx --out search.jsonl
 //   search_budget_tool --measure search --positions list.txt
-//     --leaf-model leaf.onnx --leave-inference leave.onnx --out search.jsonl
+//     --value-model value.onnx --rack-inference rack.onnx --out search.jsonl
 //
 // --positions names a file of lines "<.slog path> <game> <turn>", as
 // position_pick_tool reads it, and the turns measured are those, in its order,
@@ -29,14 +29,14 @@
 // i-th from the mover's belief (belief/leave_draws.h) and shuffles the rest of
 // the unseen tiles by its own seed; it is the same for every candidate and
 // every ply count, so the values are paired. HastyBot then plays the plies on
-// both sides, and the leaf values the cutoff in known mode, or the exact
-// result stands where the game ended first (a bag emptied within the plies
-// plays out). Ply count 0 is the leaf right after the candidate, as DeepBot
-// values candidates today. HastyBot stands in for the plan's greedy plies
-// under the belief-mode leaf, which phase 3 builds. A line per turn: its
-// "file", "game", "turn" and "bag", and per candidate its "move",
-// "equity_rank", and per ply count the deals' "values" and how many "ended"
-// before the cutoff.
+// both sides, and the value network values the cutoff in known mode, or the
+// exact result stands where the game ended first (a bag emptied within the
+// plies plays out). Ply count 0 is the leaf right after the candidate, as
+// DeepBot values candidates today. HastyBot stands in for the plan's greedy
+// plies under the value network in belief mode, which phase 3 builds. A line
+// per turn: its "file", "game", "turn" and "bag", and per candidate its
+// "move", "equity_rank", and per ply count the deals' "values" and how many
+// "ended" before the cutoff.
 //
 // --measure search: at one turn per game, drawn as for spread, the greedy
 // turn's single belief-mode evaluation of every legal move, then the labeled
@@ -48,7 +48,7 @@
 // among the greedy values, and per candidate its "move", "greedy" value and
 // each deal's win value ("deals").
 //
-// --measure throughput: the leaf's evaluations a second through DeepBot's
+// --measure throughput: the value network's evaluations a second through DeepBot's
 // route (sim/rollout_values.h's predict_wld: host leaves, encoded on the
 // device) at each of --batch-sizes, over the post-move leaves of every legal
 // move at one turn per game, the opponent's leave empty (its content does not
@@ -60,7 +60,7 @@
 #include "arena/recorded_turn.h"
 #include "belief/leave_draws.h"
 #include "belief/leave_history_recorder.h"
-#include "belief/served_leave_model.h"
+#include "belief/served_rack_model.h"
 #include "data/binary_log.h"
 #include "data/gcg_writer.h"
 #include "data/slog_sampling.h"
@@ -104,9 +104,9 @@ struct Options {
   std::vector<std::string> slog_files;
   std::string positions;
   int games = 0;  // 0: every game
-  std::string leaf_model;
-  std::string leaf_precision = "fp16";
-  std::string leave_inference;
+  std::string value_model;
+  std::string value_precision = "fp16";
+  std::string rack_inference;
   int candidates = 10;
   int draws = 32;
   std::vector<int> plies{0, 2, 4};
@@ -129,13 +129,13 @@ void add_options(boost::program_options::options_description& desc, Options& opt
     "the turns measured, as lines \"<.slog> <game> <turn>\" (overrides the slogs' drawn "
     "turns); not with moves")("games", po::value<int>(&opt.games)->default_value(opt.games),
                               "games read, in file order (0: every game)")(
-    "leaf-model", po::value<std::string>(&opt.leaf_model),
-    "the leaf network (a deep_bot_leaf_eval ONNX export); spread, search and throughput")(
-    "leaf-precision",
-    po::value<std::string>(&opt.leaf_precision)->default_value(opt.leaf_precision),
-    "TensorRT precision for the leaf network")(
-    "leave-inference", po::value<std::string>(&opt.leave_inference),
-    "the leave inference model (ONNX) the opponent's leaves are drawn from; spread and search")(
+    "value-model", po::value<std::string>(&opt.value_model),
+    "the value network (a value_net ONNX export); spread, search and throughput")(
+    "value-precision",
+    po::value<std::string>(&opt.value_precision)->default_value(opt.value_precision),
+    "TensorRT precision for the value network")(
+    "rack-inference", po::value<std::string>(&opt.rack_inference),
+    "the rack inference model (ONNX) the opponent's leaves are drawn from; spread and search")(
     "candidates", po::value<int>(&opt.candidates)->default_value(opt.candidates),
     "static equity's best moves valued per turn; spread")(
     "draws", po::value<int>(&opt.draws)->default_value(opt.draws), "deals per candidate; spread")(
@@ -157,10 +157,10 @@ void validate(const Options& opt) {
     throw util::CleanException("--measure must be moves, spread, search or throughput");
   if (opt.measure == "moves" && !opt.positions.empty())
     throw util::CleanException("--measure moves counts whole games, not --positions");
-  if (opt.measure != "moves" && opt.leaf_model.empty())
-    throw util::CleanException("--measure {} needs --leaf-model", opt.measure);
-  if ((opt.measure == "spread" || opt.measure == "search") && opt.leave_inference.empty())
-    throw util::CleanException("--measure {} needs --leave-inference", opt.measure);
+  if (opt.measure != "moves" && opt.value_model.empty())
+    throw util::CleanException("--measure {} needs --value-model", opt.measure);
+  if ((opt.measure == "spread" || opt.measure == "search") && opt.rack_inference.empty())
+    throw util::CleanException("--measure {} needs --rack-inference", opt.measure);
   opt.search.validate();
   if (opt.candidates < 1 || opt.draws < 1)
     throw util::CleanException("--candidates and --draws must be positive");
@@ -254,7 +254,7 @@ struct SampledTurn {
   belief::LeaveHistoryRecorder recorder;
 };
 
-// The leave inference query the mover would make in play at a recorded turn:
+// The rack inference query the mover would make in play at a recorded turn:
 // pick_at_recorded_turn replays the game into it, every move and the mover's
 // own racks, as it would DeepBot (agent/deep_bot.h), whose make_move() makes
 // the same query.
@@ -389,7 +389,7 @@ PlyValues ply_values(const std::vector<RolloutStart>& starts, const TileCounts& 
 
 // The opponent's leaves DeepBot would value the turn's candidates over
 // (DeepBot::opp_draws), `count` of them.
-std::vector<Rack> deal_leaves(const SampledTurn& t, const belief::AgentLeaveModel& model, int count,
+std::vector<Rack> deal_leaves(const SampledTurn& t, const belief::AgentRackModel& model, int count,
                               uint64_t seed) {
   if (t.turn == 0) return std::vector<Rack>(size_t(count));
   const belief::ChooserBelief b = belief::chooser_belief(t.query, model.predict, *model.table);
@@ -397,7 +397,7 @@ std::vector<Rack> deal_leaves(const SampledTurn& t, const belief::AgentLeaveMode
 }
 
 json::object spread_line(const SampledTurn& t, const Options& opt, LeafValues& leaf,
-                         const belief::AgentLeaveModel& model, uint64_t seed,
+                         const belief::AgentRackModel& model, uint64_t seed,
                          const Dictionary& dict) {
   const MoveRequest req = request_at(t.pos, dict);
   req.board.ensure_movegen_caches(dict);
@@ -432,9 +432,9 @@ json::object spread_line(const SampledTurn& t, const Options& opt, LeafValues& l
 
 void measure_spread(const std::vector<SampledTurn>& turns, const Options& opt,
                     const Dictionary& dict, std::ostream& out) {
-  const belief::AgentLeaveModel model =
-    belief::agent_leave_model(opt.leave_inference, HastyEquity::instance().leave_values());
-  RolloutBackend backend{.leaf_model = opt.leaf_model, .leaf_precision = opt.leaf_precision};
+  const belief::AgentRackModel model =
+    belief::agent_rack_model(opt.rack_inference, HastyEquity::instance().leave_values());
+  RolloutBackend backend{.value_model = opt.value_model, .value_precision = opt.value_precision};
   backend.validate();
   const std::unique_ptr<RolloutValues> leaf = backend.make(dict);
   for (size_t i = 0; i < turns.size(); ++i) {
@@ -453,7 +453,7 @@ using Seconds = std::chrono::duration<double>;
 // The greedy turn: every legal move's single belief-mode evaluation under
 // the mover's belief `q`, as DeepBot's greedy player values them.
 std::vector<CandidateValue> greedy_values(const MoveRequest& req, const belief::LeaveQuery& q,
-                                          const belief::AgentLeaveModel& model, LeafValues& leaf) {
+                                          const belief::AgentRackModel& model, LeafValues& leaf) {
   std::vector<Move> moves = generate_legal_plays(req);
   const std::vector<Move> exchanges = generate_legal_exchanges(req);
   moves.insert(moves.end(), exchanges.begin(), exchanges.end());
@@ -495,7 +495,7 @@ json::array candidates_json(const LabeledSearch& r, const Board& board) {
 }
 
 json::object search_line(const SampledTurn& t, const Options& opt, LeafValues& leaf,
-                         const belief::AgentLeaveModel& model, uint64_t seed,
+                         const belief::AgentRackModel& model, uint64_t seed,
                          const Dictionary& dict) {
   const MoveRequest req = request_at(t.pos, dict);
   req.board.ensure_movegen_caches(dict);
@@ -523,12 +523,12 @@ json::object search_line(const SampledTurn& t, const Options& opt, LeafValues& l
 
 void measure_search(const std::vector<SampledTurn>& turns, const Options& opt,
                     const Dictionary& dict, std::ostream& out) {
-  const belief::AgentLeaveModel model =
-    belief::agent_leave_model(opt.leave_inference, HastyEquity::instance().leave_values());
-  // Calls of a few hundred rows are the leaf's fastest per row
-  // (docs/deep_bot_phase0_results.md#leaf-throughput).
+  const belief::AgentRackModel model =
+    belief::agent_rack_model(opt.rack_inference, HastyEquity::instance().leave_values());
+  // Calls of a few hundred rows are the value network's fastest per row
+  // (docs/deep_bot_phase0_results.md#value-network-throughput).
   RolloutBackend backend{
-    .leaf_model = opt.leaf_model, .leaf_precision = opt.leaf_precision, .leaf_rows = 256};
+    .value_model = opt.value_model, .value_precision = opt.value_precision, .value_rows = 256};
   backend.validate();
   const std::unique_ptr<RolloutValues> leaf = backend.make(dict);
   for (size_t i = 0; i < turns.size(); ++i) {
@@ -565,12 +565,12 @@ std::vector<CpuLeaf> legal_move_leaves(const std::vector<SampledTurn>& turns,
   return out;
 }
 
-// The leaf's evaluations a second at `batch` rows a call, over `leaves` in
+// The value network's evaluations a second at `batch` rows a call, over `leaves` in
 // turn, for about `seconds`.
 json::object batch_throughput(const std::vector<const CpuLeaf*>& leaves, int batch,
                               const Options& opt, const Dictionary& dict) {
   RolloutBackend backend{
-    .leaf_model = opt.leaf_model, .leaf_precision = opt.leaf_precision, .leaf_rows = batch};
+    .value_model = opt.value_model, .value_precision = opt.value_precision, .value_rows = batch};
   backend.validate();
   const std::unique_ptr<RolloutValues> leaf = backend.make(dict);
   const size_t n = std::min(leaves.size(), size_t(batch));

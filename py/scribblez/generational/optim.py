@@ -29,12 +29,12 @@ The average also has to forget. With a constant rate, AdamWScheduleFree's
 average is uniform over the whole run, and on long open-ended runs the weights
 drift in directions the loss leaves free (a never-drawn draw logit pushed
 toward minus infinity, the scale of a conv kernel ahead of BatchNorm). At 250M
-rows a deep_bot_leaf_eval model's average had become a mix of weights from
+rows a value_net model's average had become a mix of weights from
 very different points of that drift, 0.0033 nats worse than the iterate it
 was trained at and 5 points biased on its mid-range win probabilities, while
 at 30M rows another run's average beat its iterate. WindowedAdamWScheduleFree
 therefore averages uniformly for the first `averaging_window_rows` rows and
-over the most recent that many after (docs/deep_bot_leaf_eval_results.md).
+over the most recent that many after (docs/value_net_results.md).
 
 The trainer brackets its phases with train_mode / eval_mode without knowing
 which arm needs them; under the scheduled arms they do nothing, because the live

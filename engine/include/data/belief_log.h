@@ -1,9 +1,9 @@
 #pragma once
 
-// The .belief sidecar: at every turn of the companion .slog that a leave
+// The .belief sidecar: at every turn of the companion .slog that a rack
 // inference row is made from, the mover's belief about the opponent's kept
-// leave under one leave inference model, with the summaries of it the leaf
-// network reads in belief mode (docs/plans/deep_bot_belief_leaf.md). A
+// leave under one rack inference model, with the summaries of it the value
+// network reads in belief mode (docs/plans/deep_bot_belief_value_net.md). A
 // summary takes a pass over every leave of the belief's length
 // (LeaveSampler::moments), about 21 ms at length 6, too slow to redo per row
 // per epoch, so the summaries are computed once and read back.
@@ -16,9 +16,9 @@
 //   [BeliefEntry entries                    91 B each]
 //   [draws × RACK_SIZE tile codes per entry          ]  when draws > 0
 //
-// Game g has one entry per turn of the leave inference rows' region,
+// Game g has one entry per turn of the rack inference rows' region,
 // [eligible_begin, eligible_end) of its metadata, in turn order. A turn that
-// begins with an empty bag has none, though the leaf's rows go on past it
+// begins with an empty bag has none, though the value network's rows go on past it
 // (BlockDecoder::row_turns): the opponent holds every unseen tile, so the
 // belief is certain and a belief-mode row reads that rack as known mode does.
 //
@@ -32,7 +32,7 @@
 #include "game/rack.h"
 #include "game/tile.h"
 #include "nn/onnx_metadata.h"
-#include "training/leave_inference_task.h"
+#include "training/rack_inference_task.h"
 
 #include <array>
 #include <cstdint>
@@ -59,7 +59,7 @@ struct BeliefFileHeader {
   uint16_t version;  // kBeliefVersion
   uint16_t draws;    // the leaves stored per entry; 0 outside the held-out set
   uint32_t num_games;
-  // The leave inference model's identity (nn::ModelIdentity).
+  // The rack inference model's identity (nn::ModelIdentity).
   char model_hash[kBeliefHashSize];
   char model_tag[kBeliefTagSize];
   int32_t model_generation;
@@ -98,7 +98,7 @@ struct LeaveBelief : belief::LeaveSummary {
 // The sidecar path of a .slog path.
 std::string belief_path_of(const std::string& slog_path);
 
-// The leave inference model a sidecar's beliefs are under.
+// The rack inference model a sidecar's beliefs are under.
 struct BeliefModel {
   belief::LeaveParamsFn predict;
   nn::ModelIdentity identity;

@@ -24,7 +24,7 @@ unseen pool (the bag plus the opponent's rack). One rollout:
 
 The task is `N` rollouts and their mean. This is the mechanical core of every
 simulation the project runs: SimRunner's rollouts, the policy-set labels, and
-SubtreeBot's subtrees (where the draws come from the leave inference model and the
+SubtreeBot's subtrees (where the draws come from the rack inference model and the
 rollout runs a few plies to a win table). The sampling and the leaf differ
 there; the per-ply work does not.
 
@@ -156,7 +156,7 @@ a few milliseconds.
 The position in the board's natural frame: squares, both views' cross-check
 masks and scores and anchors (the host's caches, copied), scores, bag size,
 our leave, the unseen pool as counts. The batch seed. Optionally, per-rollout
-inputs that replace a draw: the opponent's leave from the leave inference
+inputs that replace a draw: the opponent's leave from the rack inference
 model, which stays a host-side network; the device draws the rest.
 
 Precomputable here because the opponent's board is `S` for every rollout: the
@@ -302,11 +302,11 @@ tool keep their CPU path; a backend selector routes batches to the device.
    blank racks; exchanges and the endgame adjustments if PR 3 left them out.
 5. **Integration:** the backend selector in SimRunner and the survey tool.
    Batching across candidates and per-rollout opponent leaves are in place
-   (see [Batches of candidates](#batches-of-candidates)); host-side leave
+   (see [Batches of candidates](#batches-of-candidates)); host-side rack
    inference to supply those leaves is not.
 
 Deferred: the opponent-ply table. The rest of PR 5's integration, with the
-leaf network on the device instead of a `K`-ply horizon to the win table, is
+value network on the device instead of a `K`-ply horizon to the win table, is
 steps 9-11 of [subtree_bot_v0.md](subtree_bot_v0.md#build-order).
 
 ## Demo results
@@ -370,35 +370,35 @@ What the demo settled about the design:
   container (no performance-counter permission), so the kernel carries its
   own per-phase cycle counters and work counters, which the demo prints.
 
-### The leaf network on the device
+### The value network on the device
 
 The kernel leaves every rollout's end state (board, both players' leaves
 before their draws, cross-checks, scores, bag) in device memory
-(`rollout_abi::LeafState`). `GpuRolloutValues` (the demo's `--leaf-model`)
+(`rollout_abi::LeafState`). `GpuRolloutValues` (the demo's `--value-model`)
 evaluates every leaf with a
-[DeepBot leaf eval](../deep_bot_leaf_eval_results.md) export: a second kernel
-builds each leaf's `LeafEvalInputEncoder` row straight into the TensorRT
+[DeepBot value network](../value_net_results.md) export: a second kernel
+builds each leaf's `ValueNetInputEncoder` row straight into the TensorRT
 net's input buffers (`NeuralNet::device_ptr`, `predict_device_inputs`), in
 batches of the net's maximum rows, and nothing but the three win/draw/loss
 floats per leaf comes back to the host. The device-built rows are checked
 against the CPU encoder on the CPU reference's end states (`CpuLeaf`), and
 they are identical, join planes included. The model is the conv trunk from
 the `leaf-conv-nojoin` run (generation 77, exported by
-`python -m scribblez.deep_bot_leaf_eval.onnx_export`).
+`python -m scribblez.value_net.onnx_export`).
 
 Measured as above (65,536 rollouts, FP16):
 
-| Position | Rollout kernel | Leaf encoder | Leaf model | Rollouts + leaves |
-|----------|----------------|--------------|------------|-------------------|
-| seed 2   | 540K/s         | 3.0M rows/s  | 272K/s     | 171K/s            |
-| seed 1   | 138K/s         | 2.9M rows/s  | 267K/s     | 88K/s             |
+| Position | Rollout kernel | Leaf encoder | Value network | Rollouts + leaves |
+|----------|----------------|--------------|---------------|-------------------|
+| seed 2   | 540K/s         | 3.0M rows/s  | 272K/s        | 171K/s            |
+| seed 1   | 138K/s         | 2.9M rows/s  | 267K/s        | 88K/s             |
 
 The model, not the encoder, is the leaf's cost, near the 256K evals/s the
-[results](../deep_bot_leaf_eval_results.md) measured for this trunk. The same
+[results](../value_net_results.md) measured for this trunk. The same
 leaves through the host route, for comparison: the CPU encoder runs about 71K rows/s per thread (so about 1.5M/s over the machine),
 and `predict()` with the 85 KB rows uploaded from host memory manages 48K
 evals/s: the upload, not the network, bounds it. That is the case for keeping
-the leaf on the device: at parity on the rollouts alone, the leaf network
+the leaf on the device: at parity on the rollouts alone, the value network
 would already run 5-6x faster fed from the kernel than from the host.
 
 ### The sim maps on the device
@@ -424,7 +424,7 @@ them (`RolloutBatch::sum_maps`): SubtreeBot's raced launches run a few rollouts
 per start, so summing and downloading maps nobody reads would cost up to
 30% of a launch.
 
-What a rollout that stopped at a leaf left open, the leaf network completes
+What a rollout that stopped at a leaf left open, the value network completes
 (`GpuRolloutValues`): after each chunk of leaves, a kernel reads the
 network's continuation heads in place in its output buffers and adds, for
 each open square, the class probabilities and their squares, the points'
@@ -442,7 +442,7 @@ order, which brings the cost under the run-to-run noise of the leaf stage
 and keeps the device's sums repeatable. They match the CPU reference
 (`complete_sim_maps`) to rounding, not bit for bit (the grouping and the two
 sides' exp differ), which `gpu_kernel_tests` checks from stand-in heads;
-`gpu_rollout_demo --leaf-model` checks a real network's completed maps count
+`gpu_rollout_demo --value-model` checks a real network's completed maps count
 every rollout once.
 
 ### Batches of candidates
@@ -458,12 +458,12 @@ positions. An exchange's tiles go back into the bag after the chooser's
 refill (a start the opponent reached by exchanging returns its tiles after
 the opponent's refill), and a candidate that goes out with the bag empty ends the game at the
 start (exact, no plies). A rollout whose bag is empty after its two plies
-stops at a leaf like any other: the leaf network trains on every turn of
+stops at a leaf like any other: the value network trains on every turn of
 self-play whose endgames were solved, so it values such a leaf as the solved
 endgame would go, where a hasty playout would value it as HastyBot's greedy
-endgame. The leaf network values only the rollouts that did not finish,
+endgame. The value network values only the rollouts that did not finish,
 since a finished game's outcome is exact. `GpuRolloutValues` (`gpu/gpu_rollout_values.h`) runs a batch through
-the kernel, the device encoder and the leaf network and returns each task's
+the kernel, the device encoder and the value network and returns each task's
 win/draw/loss from the chooser's side (exact when the game ended);
 `CpuRolloutValues` is the same interface over the CPU reference, with a leaf
 function, for the test suites.
@@ -473,26 +473,26 @@ one group, and every other rollout seats a known opponent leave. Measured
 2026-10-23 on the dev laptop at 4,096 rollouts per candidate (65,536 tasks),
 with another process holding about 30% of the GPU, so the rates are a floor:
 
-| Position (rack) | CPU rollouts/s | Kernel rollouts/s | With the leaf network |
+| Position (rack) | CPU rollouts/s | Kernel rollouts/s | With the value network |
 |-----------------|----------------|-------------------|-----------------------|
 | seed 1 (AAGLNOR) | 41,000        | 249,000           | 116,000               |
 | seed 2 (AEILSTT) | 119,000       | 444,000           |                       |
 | seed 3 (AHILUVY) | 77,000        | 367,000           |                       |
 
 All 65,536 tasks matched the CPU reference on all three, and so did the
-device's leaf rows and win values on the first 2,048. Rows per leaf network
+device's leaf rows and win values on the first 2,048. Rows per value network
 call (512 to 8,192) made no difference beyond the contention's noise.
 
-`py/tools/gpu_parity.py` runs a leaf eval TensorRT-versus-PyTorch family
-(`test_leaf_eval_parity`) and the demo on 7 candidates x 256 rollouts with
+`py/tools/gpu_parity.py` runs a value network TensorRT-versus-PyTorch family
+(`test_value_net_parity`) and the demo on 7 candidates x 256 rollouts with
 that family's random model, rows and values compared.
 
 ### Tuning on the pool workload
 
 Measured 2026-10-23 on the idle dev laptop with `policy_set_pool_tool` over one
-`tilted2` chunk (100 pools, 1.7M raced rollouts, the leaf network after every
+`tilted2` chunk (100 pools, 1.7M raced rollouts, the value network after every
 rollout), where all the time is on the GPU: the rollout kernel 7.9 s and the
-leaf network 6.3 s before this section's change.
+value network 6.3 s before this section's change.
 
 - **A span and item equity bound** (kept): with tiles in the bag, a ply runs
   in two passes. Each span gets a score bound (the playthrough and cross-word
@@ -509,7 +509,7 @@ leaf network 6.3 s before this section's change.
   per ply fell 4-9x; the kernel ran 1.22-1.53x faster on the demo's three
   positions, and the chunk took 12.9 s instead of 14.6 s (the kernel 5.8 s).
   The first pass's margin (5 to 40 points) made no difference.
-- **Overlapping the kernel with the leaf network** (dropped): the kernel on its
+- **Overlapping the kernel with the value network** (dropped): the kernel on its
   own stream, chunked, so chunk k + 1 rolled out while chunk k's leaves were
   evaluated. The overlap happened, but the network slowed from 5.7 s to 10 s
   beside the kernel and the total did not move: the GPU is saturated, so only
@@ -520,21 +520,22 @@ leaf network 6.3 s before this section's change.
   KWG in one 36 MB arena under a persisting access window (this GPU persists up
   to 46 MB): no change, so they already stay resident.
 - **Launch size** (no lever): 8,192 to 131,072 tasks per launch within 3%.
-- **Leaf network size** (the next lever, needs training): the leaf is now the
+- **Value network size** (the next lever, needs training): the leaf is now the
   larger half. Random-weight conv exports, evaluated in the same pipeline:
 
   | Trunk | Evaluations/s |
   |-------|---------------|
-  | conv 64 x 4 (the current leaf) | 265,000 |
+  | conv 64 x 4 (the current value network) | 265,000 |
   | conv 48 x 4 | 330,000 |
   | conv 64 x 2 | 378,000 |
   | conv 32 x 4 | 540,000 |
   | conv 32 x 2 | 690,000 |
 
-  A conv 32 x 4 leaf would take the chunk to about 9 seconds (11 pools a
-  second), if it labels as well; the [leaf eval results](../deep_bot_leaf_eval_results.md)
-  found every arm tied, which suggests capacity is not what the leaf needs, but
-  only a training run says.
+  A conv 32 x 4 value network would take the chunk to about 9 seconds (11
+  pools a second), if it labels as well; the
+  [value network results](../value_net_results.md) found every arm tied,
+  which suggests capacity is not what the value network needs, but only a
+  training run says.
 
 Not done: the opponent-ply table; dropping the two-blank table (rare,
 ~200 MB) in favor of designation enumeration for those items, which matters

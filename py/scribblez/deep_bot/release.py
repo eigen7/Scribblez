@@ -1,8 +1,8 @@
 """A release (docs/plans/subtree_bot_generations.md, "Terms"): a tag's models'
 exports published together, under the tag at releases/release_<k>/<kind>.onnx,
 beside any files of the workload's own (a Layout names both), with a manifest
-written last. deep_bot's holds the leave inference model and the
-leaf network.
+written last. deep_bot's holds the rack inference model and the
+value network.
 A release exists once its manifest does, so a reader never takes two models
 of different releases. Release 0 is the seeds'; release k has trained
 through generation k - 1.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check that the engine's TensorRT inference matches PyTorch, for every model
-family: position evaluation, leave inference and the leaf eval.
+family: position evaluation, rack inference and the value network.
 
 py/tools/gpu_parity.py
 
@@ -31,8 +31,8 @@ from scribblez.paths import ENGINE_DIR  # noqa: E402
 # (test binary, fixture generator module and its flags)
 FAMILIES = [
     ("test_nn_inference_parity", ["scripts.position_eval.gen_parity_fixture", "--num-rows", "8"]),
-    ("test_leave_inference_parity", ["scripts.leave_inference.gen_parity_fixture"]),
-    ("test_leaf_eval_parity", ["scripts.deep_bot_leaf_eval.gen_parity_fixture"]),
+    ("test_rack_inference_parity", ["scripts.rack_inference.gen_parity_fixture"]),
+    ("test_value_net_parity", ["scripts.value_net.gen_parity_fixture"]),
 ]
 
 

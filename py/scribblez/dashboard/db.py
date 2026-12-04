@@ -22,12 +22,12 @@ Tables:
   control         live operator controls and their current values
   control_event   when each control change took effect, on the rows clock
   train_record    the ingest ledger: which trainer records have been written
-  leaf_value      deep_bot_leaf_eval's value of each move at each known
+  move_value      the value network's value of each move at each known
                   position, per analyzed generation, for a move's history
-  leaf_value_analysis  the analyses leaf_value holds, as their files were
-  opp_rack_chart  the leaf Positions tab's opponent-rack chart at each known
-                  position, under each leave inference model it was asked
-                  under (deep_bot: each release)
+  move_value_analysis  the analyses move_value holds, as their files were
+  opp_rack_chart  the opponent-rack chart of the value network's Positions
+                  tab at each known position, under each rack inference
+                  model it was asked under (deep_bot: each release)
 
 NumPy arrays are stored as ``np.save`` BLOBs (shape + dtype preserved).
 """
@@ -119,29 +119,29 @@ CREATE TABLE IF NOT EXISTS train_record (
   mtime_ns INTEGER,             -- the file as last ingested: its mtime ...
   size     INTEGER              -- ... and size, so a rewrite is ingested again
 );
-CREATE TABLE IF NOT EXISTS leaf_value_analysis (
-  generation INTEGER PRIMARY KEY, -- an analysis whose values leaf_value holds
+CREATE TABLE IF NOT EXISTS move_value_analysis (
+  generation INTEGER PRIMARY KEY, -- an analysis whose values move_value holds
   mtime_ns   INTEGER,             -- its file as last indexed: its mtime ...
   size       INTEGER              -- ... and size, so a rewrite is indexed again
 );
--- Superseded by leaf_value_analysis, which also records the file indexed.
+-- Superseded by move_value_analysis, which also records the file indexed.
 DROP TABLE IF EXISTS leaf_value_generation;
 -- Keyed generation first, so each generation's rows append. Keyed by
 -- (position, move) first, every generation's rows land beside the earlier
 -- ones' and each generation rewrites the whole table; a history instead looks
--- its move up once per generation (read_leaf_value_history).
-CREATE TABLE IF NOT EXISTS leaf_value (
+-- its move up once per generation (read_move_value_history).
+CREATE TABLE IF NOT EXISTS move_value (
   generation INTEGER,           -- the analyzed generation
   position   TEXT,              -- a known position's id
   move       TEXT,              -- a legal move there, as the pick tool writes it
-  value      REAL,              -- the leaf's value of it under that generation
+  value      REAL,              -- the value network's value of it under that generation
   PRIMARY KEY (generation, position, move)
 ) WITHOUT ROWID;
 -- Superseded by opp_rack_chart, which is keyed by the model too.
 DROP TABLE IF EXISTS opp_belief;
 CREATE TABLE IF NOT EXISTS opp_rack_chart (
   position TEXT,                -- a known position's id
-  model    TEXT,                -- the leave inference model's label (a workload's belief_model)
+  model    TEXT,                -- the rack inference model's label (a workload's belief_model)
   gcg_hash TEXT,                -- its GCG as charted, so an edited one is charted again
   chart    TEXT,                -- the chart (LeaveBeliefs.chart), as JSON
   PRIMARY KEY (position, model)
@@ -286,14 +286,14 @@ def write_record_ledger(conn: sqlite3.Connection, name: str, mtime_ns: int, size
     conn.commit()
 
 
-def read_leaf_value_stamps(conn: sqlite3.Connection) -> dict[int, tuple[int, int]]:
-    """The analyzed generations whose values leaf_value holds, each with its
+def read_move_value_stamps(conn: sqlite3.Connection) -> dict[int, tuple[int, int]]:
+    """The analyzed generations whose values move_value holds, each with its
     file's (mtime_ns, size) as indexed."""
-    rows = conn.execute("SELECT generation, mtime_ns, size FROM leaf_value_analysis")
+    rows = conn.execute("SELECT generation, mtime_ns, size FROM move_value_analysis")
     return {r[0]: (r[1], r[2]) for r in rows}
 
 
-def write_leaf_values(
+def write_move_values(
     conn: sqlite3.Connection,
     generation: int,
     stamp: tuple[int, int],
@@ -303,27 +303,27 @@ def write_leaf_values(
     in place of any held before, and its file's `stamp`, in one transaction:
     a sync cut short leaves no generation half held."""
     with conn:
-        conn.execute("DELETE FROM leaf_value WHERE generation = ?", (generation,))
+        conn.execute("DELETE FROM move_value WHERE generation = ?", (generation,))
         conn.executemany(
-            "INSERT OR REPLACE INTO leaf_value (generation, position, move, value) "
+            "INSERT OR REPLACE INTO move_value (generation, position, move, value) "
             "VALUES (?, ?, ?, ?)",
             ((generation, *v) for v in values),
         )
         conn.execute(
-            "INSERT OR REPLACE INTO leaf_value_analysis (generation, mtime_ns, size) "
+            "INSERT OR REPLACE INTO move_value_analysis (generation, mtime_ns, size) "
             "VALUES (?, ?, ?)",
             (generation, *stamp),
         )
 
 
-def read_leaf_value_history(conn: sqlite3.Connection, position: str, move: str) -> list[dict]:
-    """The leaf's value of `move` at `position` under each held generation,
-    ascending; null under one that did not value it."""
+def read_move_value_history(conn: sqlite3.Connection, position: str, move: str) -> list[dict]:
+    """The value network's value of `move` at `position` under each held
+    generation, ascending; null under one that did not value it."""
     return [
         dict(r)
         for r in conn.execute(
-            "SELECT g.generation, v.value FROM leaf_value_analysis g "
-            "LEFT JOIN leaf_value v "
+            "SELECT g.generation, v.value FROM move_value_analysis g "
+            "LEFT JOIN move_value v "
             "ON v.generation = g.generation AND v.position = ? AND v.move = ? "
             "ORDER BY g.generation",
             (position, move),

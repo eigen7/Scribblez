@@ -353,7 +353,7 @@ distribution is a posterior: the opponent's past plays, exchanges and passes
 say which racks they probably hold. Existing engines compute that posterior in
 a separate module and sample from it. Macondo's `SIMMING_INFER_BOT` does this,
 and so does the port in
-[belief/rack_inference.h](../../engine/include/belief/rack_inference.h).
+[belief/macondo_rack_inference.h](../../engine/include/belief/macondo_rack_inference.h).
 SupremeBot needs no such module, because inference falls to two parts it
 already has.
 
@@ -524,8 +524,8 @@ at the root, evaluated on counterfactual racks:
 
 - **To start:** the static-equity likelihood of the ported rack inference
   (`EquityLikelihood`, [belief/move_likelihood.h](../../engine/include/belief/move_likelihood.h)),
-  which computes exactly this. Its `RackPosterior`
-  ([belief/rack_inference.h](../../engine/include/belief/rack_inference.h))
+  which computes exactly this. Its `MacondoRackPosterior`
+  ([belief/macondo_rack_inference.h](../../engine/include/belief/macondo_rack_inference.h))
   samples the posterior directly, with a uniform variate for common random
   numbers, so our leaves in opponent contexts are drawn from it rather than
   from P₀. The chance step records both log-probabilities, as for any other
@@ -1068,7 +1068,7 @@ core has been shown to work.
   times the position count the noise-floor estimate asks for. If that is
   unaffordable, M3a cannot be funded, and the plan must know before M0.
 - **M0: the record.** Per-step probe logging, with the fields in
-  [Tokens](#tokens), tick ids, the prior and leaf-model versions, and the
+  [Tokens](#tokens), tick ids, the prior and value-model versions, and the
   lexicon and move-generator versions. Draws are deferred
   ([Face-up leaves: deferred draws](#face-up-leaves-deferred-draws)). This
   builds rack_conditional_evidence.md's layer 1, which was never built,
@@ -1114,7 +1114,7 @@ core has been shown to work.
   the opponent-history tokens, and it adds two arms: the reader with the
   history tokens ablated, and the similarity-weighted shift with draws from
   the ported posterior
-  ([belief/rack_inference.h](../../engine/include/belief/rack_inference.h)).
+  ([belief/macondo_rack_inference.h](../../engine/include/belief/macondo_rack_inference.h)).
   The full reader against the ablated one measures the implicit inference,
   and the posterior arm is what that inference has to match. If the reader
   passes, match play against BestBot.
@@ -1142,7 +1142,7 @@ core has been shown to work.
 - **How deep the opponent reasoning goes:** level one (the opponent models us
   as the prior) is planned; equilibrium over belief states is not.
 - **Opponent history:** every past opponent turn, or only the last few.
-  RackInferrer conditions on the last move only.
+  MacondoRackInferrer conditions on the last move only.
 - **The serving runtime:** TensorRT with dynamic KV bindings, or in-process
   PyTorch.
 - **Summary tokens:** whether causal revision needs them, and if so, their
@@ -1207,7 +1207,7 @@ design on codex, scope, integration).
 | The prototypes and microbenchmark are sized to the old 20,000-token context. | Revised: 85,000 tokens, concurrent turns, models resident, peak memory as a gate. |
 | The reply-searched label cost is never estimated. | Revised: added to the pre-M0 estimates, with its consequence for M3 stated. |
 | Split counterfactual probes out of M3's first slice. | Revised: M3 has two slices; the belief-drawn labels stay in the first, since without them the labels encode an omniscient opponent. |
-| Minor: counterfactual leaves drawn from P₀ waste probes. | Revised: drawn from `RackPosterior`. |
+| Minor: counterfactual leaves drawn from P₀ waste probes. | Revised: drawn from `MacondoRackPosterior`. |
 | Minor: the joint sampling order of a counterfactual world is unspecified. | Revised: order fixed, tile conservation asserted. |
 | Minor: containment is a dot product and a comparison, and blanks relax it. | Revised: tile count in the token; blank rule stated; tests added. |
 | Minor: regeneration needs lexicon and generator versions, and a loader-side engine call. | Revised. |

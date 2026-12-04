@@ -10,7 +10,7 @@ from scribblez.transformer_tower import RMSNorm
 
 class Toy(nn.Module):
     """Two linears feeding three kinds of norm, bracketing its forward with
-    the collector as the leaf model does."""
+    the collector as the value network does."""
 
     def __init__(self):
         super().__init__()

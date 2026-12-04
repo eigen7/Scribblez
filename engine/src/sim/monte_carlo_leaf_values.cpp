@@ -26,7 +26,7 @@ int playout(const CpuLeaf& leaf, const Dictionary& dict, Agent& a0, Agent& a1, u
 }
 
 // The self-play generator's agent (py/scribblez/selfplay.py's hastybot-endgame
-// at its defaults), so the playouts follow the policy the leaf's targets do.
+// at its defaults), so the playouts follow the policy the value network's targets do.
 EndgameAgent<HastyBot>::Params agent_params(size_t lane, const std::string& name) {
   EndgameAgent<HastyBot>::Params p;
   p.base.thread_id = int(lane);

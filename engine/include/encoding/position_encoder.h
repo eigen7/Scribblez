@@ -10,7 +10,7 @@
 #include "belief/leave_summary.h"
 #include "encoding/encode_context.h"
 #include "encoding/game_state_encoder.h"
-#include "encoding/leave_inference_input_encoder.h"
+#include "encoding/rack_inference_input_encoder.h"
 #include "encoding/square_fates.h"
 #include "game/game_log.h"
 #include "game/rack.h"
@@ -44,16 +44,16 @@ inline constexpr int kOppLeaveBelief = -2;  // the .belief sidecar's belief (bel
 
 struct RowAugment {
   bool transpose = false;  // encode the transposed position (Board::transpose)
-  // Leave inference: hide the observer's private history
+  // Rack inference: hide the observer's private history
   // (LeaveHistory::hide_private). Only tasks that record the history read it.
   bool hide_private = false;
-  // Leaf eval: which opponent's leave the row reads, kOppLeaveTrue,
+  // Value network: which opponent's leave the row reads, kOppLeaveTrue,
   // kOppLeaveBelief or a stored draw's index. The decoder resolves it into an
   // OppLeaveOverride.
   int opp_leave = kOppLeaveTrue;
 };
 
-// What a leaf eval row reads in place of the opponent's true leave: a belief
+// What a value network row reads in place of the opponent's true leave: a belief
 // (belief mode), or another leave (known mode). Both null reads the true one.
 struct OppLeaveOverride {
   const belief::LeaveSummary* belief = nullptr;

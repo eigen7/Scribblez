@@ -121,7 +121,7 @@ def search(
     threads: int,
 ) -> list[dict]:
     """The labeled-turn search (engine sim/labeled_turn_search.h) at each
-    position under leaf network `leaf` and leave inference model `leave`,
+    position under value network `leaf` and rack inference model `leave`,
     with the search's `options` (labeled_search_options' flags): the
     search_budget_tool's record of it (its "candidates", each with its
     "move", "greedy" value and "deals"' win values), in order."""
@@ -132,8 +132,8 @@ def search(
             str(ENGINE_DIR / "search_budget_tool"),
             "--measure", "search",
             "--positions", str(listed),
-            "--leaf-model", str(leaf),
-            "--leave-inference", str(leave),
+            "--value-model", str(leaf),
+            "--rack-inference", str(leave),
             "--out", str(out),
             "--threads", str(threads),
             *options,

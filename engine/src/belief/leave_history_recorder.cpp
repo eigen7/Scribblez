@@ -1,7 +1,7 @@
 #include "belief/leave_history_recorder.h"
 
 #include "agent/agent.h"
-#include "encoding/leave_inference_input_encoder.h"
+#include "encoding/rack_inference_input_encoder.h"
 #include "lexicon/dictionary.h"
 #include "util/assert.h"
 
@@ -91,10 +91,10 @@ LeaveQuery LeaveHistoryRecorder::own_query(const MoveRequest& req) {
   q.cause = own_cause(last, q.length);
   q.bag = req.bag_size;
   q.leave_pool = leave_pool(req.board.unseen_tiles(req.my_rack), h.observer_exchanges[0]);
-  const LeaveInferenceInput in{&req.board, req.my_rack, req.my_score - req.opp_score, req.bag_size,
-                               q.length,   &h,          LeaveInferenceView::kObserver};
-  q.input.resize(LeaveInferenceInputEncoder::kInputFloats);
-  LeaveInferenceInputEncoder::encode(in, req.dict, q.input.data());
+  const RackInferenceInput in{&req.board, req.my_rack, req.my_score - req.opp_score, req.bag_size,
+                              q.length,   &h,          RackInferenceView::kObserver};
+  q.input.resize(RackInferenceInputEncoder::kInputFloats);
+  RackInferenceInputEncoder::encode(in, req.dict, q.input.data());
   return q;
 }
 

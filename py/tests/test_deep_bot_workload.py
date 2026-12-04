@@ -10,13 +10,13 @@ from pathlib import Path
 import pytest
 from cloud.sinks import LocalSink
 from scribblez import workloads
-from scribblez.dashboard import api, db, deep_bot_leaf_eval_api, plots
+from scribblez.dashboard import api, db, plots, value_net_api
 from scribblez.dashboard.slot_files import LocalSlotFiles
 from scribblez.deep_bot import (
     KINDS,
     LAYOUT,
-    LEAF,
-    LEAVE,
+    RACK,
+    VALUE,
     known_positions,
     matches,
     measure,
@@ -25,20 +25,20 @@ from scribblez.deep_bot import (
     release,
     seeds,
 )
-from scribblez.deep_bot_leaf_eval import beliefs
-from scribblez.deep_bot_leaf_eval import positions as leaf_positions
 from scribblez.generational import lifecycle
-from scribblez.leave_inference import forgone
 from scribblez.match_eval import harness
 from scribblez.params import ParamsError
 from scribblez.paths import DONE_SUFFIX, TagPaths
+from scribblez.rack_inference import forgone
+from scribblez.value_net import beliefs
+from scribblez.value_net import positions as value_positions
 from scribblez.workloads import deep_bot, selfplay_gen
 from scribblez.workloads.base import WorkerContext
 from scribblez.workloads.deep_bot import DeepBotParams
 
 SPEC = workloads.get("deep_bot")
 PARAMS = DeepBotParams(
-    seed_leave_tag="i", seed_leaf_tag="l", match_games=4, match_seed=7, match_every_generations=2
+    seed_rack_tag="i", seed_value_tag="l", match_games=4, match_seed=7, match_every_generations=2
 )
 
 
@@ -58,10 +58,10 @@ def _publish(paths: TagPaths, number: int):
 
 def test_a_tag_takes_one_kind_of_seed():
     with pytest.raises(ParamsError, match="not both"):
-        DeepBotParams(seed_tag="g1", seed_leaf_tag="l")
+        DeepBotParams(seed_tag="g1", seed_value_tag="l")
     with pytest.raises(ParamsError, match="even"):
         replace(PARAMS, match_games=3)
-    assert replace(PARAMS, leave_window=2, leaf_window=5).window == 5
+    assert replace(PARAMS, rack_window=2, value_window=5).window == 5
 
 
 def test_creating_a_tag_copies_the_standalone_seeds(tmp_path):
@@ -76,8 +76,8 @@ def test_creating_a_tag_copies_the_standalone_seeds(tmp_path):
         assert seeds.seed_path(paths, kind).read_text() == kind
     assert SPEC.role("train").tag_files
     assert workloads.resolve(SPEC.role("train").tag_files)(paths, PARAMS) == [
-        "seeds/leave.pt",
-        "seeds/leaf.pt",
+        "seeds/rack.pt",
+        "seeds/value.pt",
     ]
 
 
@@ -92,13 +92,13 @@ def test_a_tag_seeded_from_the_previous_generation_copies_its_checkpoint_for_bot
 
 
 def test_a_missing_seed_refuses_the_tag_before_anything_is_copied(tmp_path):
-    _checkpoint(TagPaths("i", seeds.WORKLOADS[LEAVE], tmp_path), LEAVE)
+    _checkpoint(TagPaths("i", seeds.WORKLOADS[RACK], tmp_path), RACK)
     paths = SPEC.paths("t", tmp_path)
-    with pytest.raises(ParamsError, match="deep_bot_leaf_eval tag 'l' has no checkpoint"):
+    with pytest.raises(ParamsError, match="value_net tag 'l' has no checkpoint"):
         deep_bot.finalize(SPEC, paths, PARAMS)
     with pytest.raises(ParamsError, match="deep_bot tag 'g0' has no checkpoint"):
         deep_bot.finalize(SPEC, paths, DeepBotParams(seed_tag="g0"))
-    assert not seeds.seed_path(paths, LEAVE).exists()
+    assert not seeds.seed_path(paths, RACK).exists()
 
 
 def _ctx(tmp_path, role: str, max_cycles: int = 1, worker_id: str = "local-0") -> WorkerContext:
@@ -154,9 +154,9 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
     assert deep_bot.run_generate(_ctx(tmp_path, "generate", max_cycles=2)) == 0
 
     def spec(number):
-        leaf, leave = (release.export_path(paths, number, kind) for kind in (LEAF, LEAVE))
+        leaf, leave = (release.export_path(paths, number, kind) for kind in (VALUE, RACK))
         return (
-            f"--type=deepbot-endgame --leaf-model={leaf} --leave-inference={leave} "
+            f"--type=deepbot-endgame --value-model={leaf} --rack-inference={leave} "
             "--candidates=50 --opp-leaves=16 --explore-moves=5 --explore-temperature=0.02 "
             "--belief-mode --prefilter-probability=0.048 --prefilter-keep-k=50"
         )
@@ -165,7 +165,7 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
     # Self-play opens each game with DeepBot's exploratory plies.
     assert openings == [PARAMS.explore_plies_mean] * 2
     # The first chunk's misses get their sidecars under the same release.
-    leaves = [release.export_path(paths, n, LEAVE) for n in (0, 1)]
+    leaves = [release.export_path(paths, n, RACK) for n in (0, 1)]
     assert sidecar_models == [leaves[0], leaves[0], leaves[1]]
     staged = sorted(p.suffix for p in (paths.data_dir / "staging").iterdir())
     assert staged == [".belief", ".belief", ".forgone", ".forgone", ".prefilter", ".slog", ".slog"]
@@ -174,8 +174,8 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
     assert kept == [".belief", ".forgone", ".prefilter", ".slog"]
     tag_files = workloads.resolve(SPEC.role("generate").tag_files)
     assert tag_files(paths, PARAMS) == [
-        "releases/release_000001/leave.onnx",
-        "releases/release_000001/leaf.onnx",
+        "releases/release_000001/rack.onnx",
+        "releases/release_000001/value.onnx",
         "releases/release_000001/manifest.json",
     ]
 
@@ -188,11 +188,11 @@ def test_a_generator_without_a_release_fails(tmp_path):
 
 def test_the_policy_params_name_deepbots_options(tmp_path):
     known = replace(PARAMS, candidates=10, belief_mode=False, opp_leaves=8)
-    spec = deep_bot.deepbot_spec(Path("leaf.onnx"), Path("leave.onnx"), known)
+    spec = deep_bot.deepbot_spec(Path("value.onnx"), Path("rack.onnx"), known)
     assert spec.endswith(
         "--candidates=10 --opp-leaves=8 --explore-moves=5 --explore-temperature=0.02"
     )
-    greedy = deep_bot.deepbot_spec(Path("leaf.onnx"), Path("leave.onnx"), PARAMS)
+    greedy = deep_bot.deepbot_spec(Path("value.onnx"), Path("rack.onnx"), PARAMS)
     assert greedy.endswith("--belief-mode")
     with pytest.raises(ParamsError, match="games_per_chunk"):
         replace(PARAMS, games_per_chunk=0)
@@ -371,7 +371,7 @@ def test_the_worker_plays_its_match_and_analyzes_with_hastybots(paths, tmp_path,
 
     inbox = paths.match_inbox_dir("local-0")
     (player0, player1, pairs, seed, slog_dir) = played[0]
-    assert f"--leaf-model={inbox / release.export_rel(2, LEAF)}" in player0
+    assert f"--value-model={inbox / release.export_rel(2, VALUE)}" in player0
     assert (
         "--candidates=50 --opp-leaves=16 --explore-moves=5 --explore-temperature=0.02 --belief-mode"
         in player0
@@ -379,15 +379,15 @@ def test_the_worker_plays_its_match_and_analyzes_with_hastybots(paths, tmp_path,
     assert player1 == matches.HASTYBOT_SPEC
     assert (pairs, seed, slog_dir) == (2, 7, None)  # the games are not kept
     (spec,) = analyzed
-    assert f"--leave-inference={inbox / release.export_rel(2, LEAVE)}" in spec
+    assert f"--rack-inference={inbox / release.export_rel(2, RACK)}" in spec
     assert "--opp-leaves=128" in spec
-    analysis = json.loads((paths.data_dir / leaf_positions.rel(2)).read_text())
+    analysis = json.loads((paths.data_dir / value_positions.rel(2)).read_text())
     assert analysis["generation"] == 2
     # The search at each position, under the release's own models, with the
     # self-play's settings and the analysis's deals.
     ((leaf, leave, options),) = searched
-    assert leaf == inbox / release.export_rel(2, LEAF)
-    assert leave == inbox / release.export_rel(2, LEAVE)
+    assert leaf == inbox / release.export_rel(2, VALUE)
+    assert leave == inbox / release.export_rel(2, RACK)
     assert "--search-deals=64" in options and "--search-candidates=50" in options
     assert analysis["search"]["deals"] == 64
     assert all(e["search"] == {"8H AB": pytest.approx(0.6)} for e in analysis["positions"].values())
@@ -395,7 +395,7 @@ def test_the_worker_plays_its_match_and_analyzes_with_hastybots(paths, tmp_path,
 
     _tick(paths, [slot])
     # The Positions tab's slider reads the release's match against HastyBot.
-    (entry,) = deep_bot_leaf_eval_api.generation_list(paths)
+    (entry,) = value_net_api.generation_list(paths)
     assert (entry["generation"], entry["rows_trained"], entry["score"]) == (2, None, 0.75)
     assert _assigned(paths, slot) == ["release_000002-release_0.json"]
 
@@ -417,17 +417,17 @@ def test_the_match_against_release_0_plays_its_leafbot(paths, tmp_path, monkeypa
 
     inbox = paths.match_inbox_dir("local-1")
     assert played == [
-        f"--type=deepbot-endgame --leaf-model={inbox / release.export_rel(0, LEAF)} "
-        f"--leave-inference={inbox / release.export_rel(0, LEAVE)} "
+        f"--type=deepbot-endgame --value-model={inbox / release.export_rel(0, VALUE)} "
+        f"--rack-inference={inbox / release.export_rel(0, RACK)} "
         "--candidates=50 --opp-leaves=16 --explore-moves=5 --explore-temperature=0.02 "
         "--belief-mode"
     ]
-    assert not (paths.data_dir / leaf_positions.rel(2)).exists()  # analyzed with HastyBot's
+    assert not (paths.data_dir / value_positions.rel(2)).exists()  # analyzed with HastyBot's
 
 
 def test_the_training_tab_draws_each_model_beside_release_0(paths):
     keys = {k for group in plots.DEEP_BOT_QUALITY for k in group[1]}
-    assert {"leave_eval_nll_vs_uniform", "r0_leaf_eval_wld_nll", "loss_leaf"} <= keys
+    assert {"rack_eval_nll_vs_uniform", "r0_value_eval_wld_nll", "loss_value"} <= keys
     conn = db.connect(paths.dashboard_db)
     assert api.FIGURES["deep_bot_metrics"](conn, {}, str(paths.mount_root)) is None
     db.write_metrics(conn, 0, {"positions": 1, **dict.fromkeys(keys, 0.5)})

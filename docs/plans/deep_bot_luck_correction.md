@@ -3,7 +3,7 @@
 **Status: proposed 2026-12-04, not built.** This is the follow-up that
 [deep_bot_cheap_self_play.md](deep_bot_cheap_self_play.md) names, and it
 replaces that plan's sketch, which valued the drawer's next decision with the
-leaf. What each phase measures shapes the next one. No pass or kill
+value network. What each phase measures shapes the next one. No pass or kill
 thresholds are fixed in advance.
 
 **Decision.** At every draw, the generator scores how lucky the draw was:
@@ -12,7 +12,7 @@ thresholds are fixed in advance.
 - the draw's luck is the difference between that rating and the samples'
   mean.
 
-The leaf's value target becomes the game's result minus the luck of every
+The value network's target becomes the game's result minus the luck of every
 draw its row could not see. Two value functions do the rating:
 - **a baseline from the win table and the leave table**, which needs no
   training;
@@ -23,13 +23,13 @@ The network has to beat the baseline.
 
 ## Why
 
-Cheap self-play trains the leaf on game results. A close game's result varies
-by about 0.45 around its expected value, and most of that is the tiles drawn
-after the row's position. Subtracting what the draws contributed leaves the
-targets' mean unchanged, because each luck term has mean zero. It cuts their
-variance by however much of the outcome the value function attributes to the
-draws. This is the idea of AIVAT (Burch et al., 2018), applied to Scrabble's
-only chance events, the draws.
+Cheap self-play trains the value network on game results. A close game's result
+varies by about 0.45 around its expected value, and most of that is the tiles
+drawn after the row's position. Subtracting what the draws contributed leaves
+the targets' mean unchanged, because each luck term has mean zero. It cuts
+their variance by however much of the outcome the value function attributes to
+the draws. This is the idea of AIVAT (Burch et al., 2018), applied to
+Scrabble's only chance events, the draws.
 
 The correction costs no leaf evaluations, and cheap games stay cheap.
 
@@ -60,7 +60,7 @@ Each luck term has mean zero, for any `V`, under four conditions:
 3. **`V` was not trained on the game it corrects.** A network fit to a game's
    outcome partly memorizes that game's luck, and would then cancel some of
    the game's real signal along with it. A release's network trains only on
-   generations before the ones it plays, as the leaf already does.
+   generations before the ones it plays, as the value network already does.
 
 4. **One function rates the actual draw and every sample.** Nothing may
    reach the actual draw's rating that a sample's doesn't get computed the
@@ -71,9 +71,9 @@ Each luck term has mean zero, for any `V`, under four conditions:
 `V`'s quality only changes how much variance goes. Randomness that is never
 corrected, such as an exploratory move, just stays in the target.
 
-**A row's correction.** The leaf's row for turn `t` is the position after
-`t`'s move, from the mover's side. It holds both players' leaves but neither
-refill, so the draws it cannot see are:
+**A row's correction.** The value network's row for turn `t` is the position
+after `t`'s move, from the mover's side. It holds both players' leaves but
+neither refill, so the draws it cannot see are:
 - the mover's refill after `t`'s move;
 - the opponent's refill after turn `t − 1`, or their opening rack at turn 0;
 - every refill after those.
@@ -101,7 +101,7 @@ The `Game` computes each refill's luck as it happens, because:
 
 Agents never see the bag, so this sits in the game loop, not in an agent. Its
 value functions are process singletons (`nn::SharedRegistry`), like the
-leaf's service.
+value network's service.
 
 **The `.luck` sidecar** files the terms beside each `.slog`, as `.belief` and
 `.prefilter` do:
@@ -168,10 +168,10 @@ actual draw is just one more row of the head's batch.
 
 **Serving:** a new model family on `NeuralNet<Spec>` and TensorRT, with its
 ONNX export and a case in `py/tools/gpu_parity.py`. It has a shared batching
-service like the leaf's, so concurrent games' refills batch together.
+service like the value network's, so concurrent games' refills batch together.
 
-**Training:** a third unit in the `deep_bot` trainer, beside the leaf and the
-leave model.
+**Training:** a third unit in the `deep_bot` trainer, beside the value network
+and the rack model.
 - Rows: one per refill event in the window, the actual draw only.
 - Target: the drawer's game result.
 - It is released with the others, so generation `g`'s network trained only on
@@ -184,9 +184,9 @@ leave model.
 **The loss.** A corrected target is an expected score that can fall outside
 [0, 1]: a player who won despite poor draws scores above 1. Win/draw/loss
 cross-entropy can't take that.
-- **Mean squared error** on the leaf's expected score, P(W) + ½P(D), has the
-  corrected target's mean as its minimizer for any real target. The value
-  loss becomes this when the correction is on.
+- **Mean squared error** on the value network's expected score, P(W) + ½P(D),
+  has the corrected target's mean as its minimizer for any real target. The
+  value loss becomes this when the correction is on.
 - **Binary cross-entropy** has the same minimizer but no lower bound on a
   target outside [0, 1], so one extreme row could saturate its prediction.
 - **Draws** are rare, so the head trains through its expected-score
@@ -194,8 +194,8 @@ cross-entropy can't take that.
   stay, to shape the draw probability, is an open question.
 
 **The params:**
-- `leaf_luck`: none, baseline or network;
-- `leaf_luck_weight`: `w`.
+- `value_luck`: none, baseline or network;
+- `value_luck_weight`: `w`.
 
 If the network is asked for but a chunk only has baseline terms, the loader
 falls back to the baseline. A chunk with no `.luck` trains uncorrected.
@@ -216,9 +216,9 @@ it per generation, in the generation record, over the window's eligible rows:
 The network has to come in below the baseline. Their gap shows how much the
 board and the opponent's rack add beyond rack quality.
 
-Lower target variance is the means; a stronger leaf is the end. A match run
-between leaves trained with and without the correction, at equal games, is
-what answers that.
+Lower target variance is the means; a stronger value network is the end. A
+match run between value networks trained with and without the correction, at
+equal games, is what answers that.
 
 ## Phases
 
@@ -234,7 +234,7 @@ what answers that.
 2. **The draw network:** the model family, its export and parity, the
    batched service in the generators, and its trainer unit. Generators write
    both functions' terms, and the variance metrics compare them.
-3. **Training on it:** a run with `leaf_luck=network`, compared against one
+3. **Training on it:** a run with `value_luck=network`, compared against one
    without the correction at equal games.
 
 ## Open questions

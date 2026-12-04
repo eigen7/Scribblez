@@ -52,7 +52,7 @@ std::string describe_mismatch(const RolloutBatch& batch, size_t k,
                               const rollout_abi::RolloutResult& cpu,
                               const rollout_abi::RolloutResult& gpu);
 
-// The CPU encoder's leaf eval rows for `leaves`, kInputFloats each.
+// The CPU encoder's value network rows for `leaves`, kInputFloats each.
 std::vector<float> cpu_leaf_rows(const std::vector<CpuLeaf>& leaves, const Dictionary& dict);
 
 // The device encoder's rows for the leaves of the last run's tasks [0, n),

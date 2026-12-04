@@ -1,4 +1,4 @@
-"""Tests for the win-table fit (scribblez.leave_inference.win_table), with
+"""Tests for the win-table fit (scribblez.rack_inference.win_table), with
 the engine writing and evaluating the tables it fits."""
 
 import subprocess
@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from scribblez import ffi
-from scribblez.leave_inference import win_table as wt
+from scribblez.rack_inference import win_table as wt
 
 # This checkout's own binaries, not the primary checkout's -- see the note in
 # test_dataloader.py.

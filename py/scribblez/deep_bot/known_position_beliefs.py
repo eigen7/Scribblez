@@ -1,5 +1,5 @@
 """The mover's belief about the opponent's rack at a known position
-(deep_bot/known_positions.py), under a leave inference model
+(deep_bot/known_positions.py), under a rack inference model
 (LeaveBeliefs). The known positions replay from one .slog, game i the i-th
 position, with its .forgone sidecar (KnownPositionsReplay).
 """
@@ -8,8 +8,8 @@ import tempfile
 from pathlib import Path
 
 from scribblez.deep_bot import known_positions
-from scribblez.leave_inference import forgone
-from scribblez.leave_inference.beliefs import LeaveBeliefs, RackBelief, unseen_pool
+from scribblez.rack_inference import forgone
+from scribblez.rack_inference.beliefs import LeaveBeliefs, RackBelief, unseen_pool
 
 
 class KnownPositionsReplay:

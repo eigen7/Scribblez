@@ -33,8 +33,8 @@ Stats are generic and come from the task view itself.
 |---|---|
 | position_eval | Loss · Positions · Match · Training · Controls · Info |
 | match_arms | Arms · Info |
-| leave_inference | Loss · Training · Controls · Info |
-| deep_bot_leaf_eval | Loss · Training · Match · Positions · Controls · Info |
+| rack_inference | Loss · Training · Controls · Info |
+| value_net | Loss · Training · Match · Positions · Controls · Info |
 | deep_bot | Loss · Training · Matches · Positions · Controls · Info |
 
 Loss, Match, Matches, Training and Arms embed API figures and re-fetch when a cheap
@@ -61,7 +61,7 @@ ground truth over a GCG dataset
   - `monte-carlo-sim-results.face-up-leaves.json`: the leave is seated in
     every rollout.
   - `monte-carlo-sim-results.hidden-leaves.json`: the leave is inferred from
-    the opponent's last move with `belief::RackInferrer` and sampled per
+    the opponent's last move with `belief::MacondoRackInferrer` and sampled per
     rollout (uniform after a bingo).
 
   A tag is measured against the truth matching its `face_up_leaves` param.

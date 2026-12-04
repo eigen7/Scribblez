@@ -1,7 +1,7 @@
 #pragma once
 
-// The rollout backend DeepBot's leaf network runs on: the CUDA kernel with a
-// leaf network (gpu/gpu_rollout_values.h), or the CPU reference with the
+// The rollout backend DeepBot's value network runs on: the CUDA kernel with a
+// value network (gpu/gpu_rollout_values.h), or the CPU reference with the
 // synthetic leaf, for the test suites, which hide the GPU.
 
 #include "nn/model_specs.h"
@@ -18,9 +18,9 @@ struct RolloutBackend {
   static constexpr const char* kSyntheticLeaf = "synthetic";
 
   std::string backend = "gpu";
-  std::string leaf_model;  // an ONNX path, or kSyntheticLeaf with the cpu backend
-  std::string leaf_precision = "fp16";
-  int leaf_rows = nn::LeafEvalSpec::kDefaultMaxRows;
+  std::string value_model;  // an ONNX path, or kSyntheticLeaf with the cpu backend
+  std::string value_precision = "fp16";
+  int value_rows = nn::ValueNetSpec::kDefaultMaxRows;
 
   bool operator==(const RolloutBackend&) const = default;
 
@@ -29,8 +29,8 @@ struct RolloutBackend {
   // Throws util::CleanException for an inconsistent combination.
   void validate() const;
   // The process-wide backend for these settings, shared by every caller that
-  // asks while one holds it (SharedRegistry): the GPU one carries a leaf
-  // engine and the lexicon tables on the device. Game threads may call it
+  // asks while one holds it (SharedRegistry): the GPU one carries a value
+  // network engine and the lexicon tables on the device. Game threads may call it
   // concurrently: its run() calls are serialized, and its predictions of
   // concurrent callers are gathered into one network call. `dict` is not part
   // of the key, so every caller must pass the same (process-lifetime)

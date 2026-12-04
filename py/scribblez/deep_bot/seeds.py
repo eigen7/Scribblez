@@ -13,12 +13,12 @@ Importable without torch: the dashboard installs the seeds at task creation.
 import shutil
 from pathlib import Path
 
-from scribblez.deep_bot import LEAF, LEAVE
+from scribblez.deep_bot import RACK, VALUE
 from scribblez.params import ParamsError
 from scribblez.paths import TagPaths
 
 # The standalone workload each model's seed is a tag of.
-WORKLOADS = {LEAVE: "leave_inference", LEAF: "deep_bot_leaf_eval"}
+WORKLOADS = {RACK: "rack_inference", VALUE: "value_net"}
 
 
 def seed_path(paths: TagPaths, kind: str) -> Path:

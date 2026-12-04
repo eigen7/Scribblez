@@ -1625,13 +1625,13 @@ h1 {
   background: rgb(var(--survey-tint));
 }
 
-/* ---- the leaf Positions tab (LeafEvalPositions.tsx) ---------------------- */
+/* ---- the value network's Positions tab (ValueNetPositions.tsx) ----------- */
 .dbp-header { font-size: 14px; color: #2c3540; margin: 4px 2px 10px; }
 .dbp-pending { color: #445063; margin-left: 8px; }
 .dbp-error { color: #c0392b; font-size: 13px; margin: 6px 2px; }
 .dbp-board { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .dbp-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-/* The leaf tab's side panels below its answers: the unseen tiles and the
+/* The Positions tab's side panels below its answers: the unseen tiles and the
    move's history in one column, the opponent's rack beside them. */
 .dbp-side-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
 .dbp-side-row > .dbp-side-column { display: flex; flex-direction: column; gap: 12px; width: 320px; }

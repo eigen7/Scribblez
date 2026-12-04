@@ -31,13 +31,13 @@ add_library(scribblez_core STATIC
   src/lexicon/word_map.cpp
   src/training/training_task.cpp
   src/encoding/position_encoder.cpp
-  src/encoding/leaf_eval_input_encoder.cpp
-  src/encoding/leave_inference_input_encoder.cpp
+  src/encoding/value_net_input_encoder.cpp
+  src/encoding/rack_inference_input_encoder.cpp
   src/encoding/square_fates.cpp
-  src/training/leaf_eval_task.cpp
+  src/training/value_net_task.cpp
   src/training/square_fate_targets.cpp
   src/training/game_end_targets.cpp
-  src/training/leave_inference_task.cpp
+  src/training/rack_inference_task.cpp
   src/data/block_decoder.cpp
   src/serve/position_json.cpp
   src/serve/client_message.cpp
@@ -90,7 +90,7 @@ add_library(scribblez_core STATIC
   src/belief/slog_leave_beliefs.cpp
   src/lexicon/leave_value_arrays.cpp
   src/belief/move_likelihood.cpp
-  src/belief/rack_inference.cpp
+  src/belief/macondo_rack_inference.cpp
   src/data/forgone_play_log.cpp
   src/data/belief_log.cpp
   src/data/prefilter_log.cpp
@@ -179,9 +179,9 @@ add_library(scribblez_nn STATIC
   src/nn/onnx_metadata.cpp
   src/nn/neural_net.cpp
   src/nn/trt_eval_service.cpp
-  # The leave inference model's runtime (docs/plans/subtree_bot_v0.md, "Serving").
-  src/belief/leave_inference_net.cpp
-  src/belief/served_leave_model.cpp)
+  # The rack inference model's runtime (docs/plans/subtree_bot_v0.md, "Serving").
+  src/belief/rack_inference_net.cpp
+  src/belief/served_rack_model.cpp)
 set_target_properties(scribblez_nn PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(scribblez_nn
   PUBLIC include ${CMAKE_CURRENT_SOURCE_DIR}
@@ -275,7 +275,7 @@ target_link_libraries(endgame_tool PRIVATE
 # (docs/endgame_bench_results.md). CPU-only.
 # --- GPU rollouts (CUDA) -----------------------------------------------------
 # The CUDA kernels: the hasty rollouts (docs/plans/gpu_hasty_rollouts.md), with
-# the leaf network's rows encoded on the device. nvcc 12.9 refuses gcc 16 as its host compiler, so
+# the value network's rows encoded on the device. nvcc 12.9 refuses gcc 16 as its host compiler, so
 # it compiles through the image's gcc 13; the engine's C++26-only flags are
 # scoped to CXX in the root CMakeLists.txt for the same reason. Built for every
 # GPU a generator may rent (Ampere A100/A10G, Ada L4/RTX, Hopper), with Hopper's
@@ -296,7 +296,7 @@ set_target_properties(scribblez_gpu_kernels PROPERTIES
   INTERPROCEDURAL_OPTIMIZATION OFF
   CUDA_RUNTIME_LIBRARY Shared)
 target_link_libraries(scribblez_gpu_kernels PUBLIC scribblez_core ${CUDA_CUDART})
-# The rollouts valued by the leaf network on the device.
+# The rollouts valued by the value network on the device.
 add_library(scribblez_gpu_rollouts STATIC
   src/gpu/gpu_rollout_values.cpp
   src/gpu/rollout_backend.cpp)
@@ -332,7 +332,7 @@ target_link_libraries(gcg_to_slog PRIVATE
   Boost::program_options
   Threads::Threads)
 
-# Forgone-play (.forgone) sidecars for .slog data, the leave inference model's
+# Forgone-play (.forgone) sidecars for .slog data, the rack inference model's
 # lexical input (docs/plans/subtree_bot_v0.md).
 add_executable(forgone_play_tool apps/forgone_play_tool.cpp)
 target_link_libraries(forgone_play_tool PRIVATE
@@ -340,8 +340,8 @@ target_link_libraries(forgone_play_tool PRIVATE
   Boost::program_options
   Threads::Threads)
 
-# Belief (.belief) sidecars for .slog data, the leaf network's belief-mode
-# input (docs/plans/deep_bot_belief_leaf.md). Serves the leave inference model
+# Belief (.belief) sidecars for .slog data, the value network's belief-mode
+# input (docs/plans/deep_bot_belief_value_net.md). Serves the rack inference model
 # through TensorRT.
 add_executable(belief_sidecar_tool apps/belief_sidecar_tool.cpp)
 target_link_libraries(belief_sidecar_tool PRIVATE
@@ -351,7 +351,7 @@ target_link_libraries(belief_sidecar_tool PRIVATE
   Threads::Threads)
 
 # Measurements for DeepBot's labeled-turn search (docs/plans/deep_bot.md): phase 0's
-# legal-move counts, cutoff value spread across deals and leaf throughput, and the
+# legal-move counts, cutoff value spread across deals and value network throughput, and the
 # search itself at recorded turns.
 add_executable(search_budget_tool apps/search_budget_tool.cpp)
 target_link_libraries(search_budget_tool PRIVATE
@@ -372,7 +372,7 @@ target_link_libraries(slog_migrate_v11 PRIVATE
 add_executable(sim_candidate_survey_tool apps/sim_candidate_survey_tool.cpp)
 target_link_libraries(sim_candidate_survey_tool PRIVATE
   scribblez_core
-  # --leave-inference serves the leave inference model through TensorRT.
+  # --rack-inference serves the rack inference model through TensorRT.
   scribblez_nn
   Boost::program_options
   Boost::json
@@ -445,7 +445,7 @@ if(SCRIBBLEZ_BUILD_TESTS)
     tests/test_belief_log.cpp
     tests/test_prefilter_log.cpp
     tests/test_leave_value_arrays.cpp
-    tests/test_rack_inference.cpp
+    tests/test_macondo_rack_inference.cpp
     tests/test_square_fates.cpp
     tests/test_web_server.cpp
     tests/test_work_pool.cpp
@@ -533,10 +533,10 @@ if(SCRIBBLEZ_BUILD_TESTS)
   endfunction()
   # The position evaluation model.
   add_parity_binary(test_nn_inference_parity)
-  # The leave inference model, and its leave values and format version gates.
-  add_parity_binary(test_leave_inference_parity)
-  # The DeepBot leaf eval model, and its leave values gate.
-  add_parity_binary(test_leaf_eval_parity)
+  # The rack inference model, and its leave values and format version gates.
+  add_parity_binary(test_rack_inference_parity)
+  # The DeepBot value network, and its leave values gate.
+  add_parity_binary(test_value_net_parity)
 
   # The suite's one TensorRT test: that this machine can build and run a
   # TensorRT plan at all, on the smallest model.

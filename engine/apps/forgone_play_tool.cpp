@@ -1,6 +1,6 @@
 // forgone_play_tool: writes the .forgone sidecar (data/forgone_play_log.h)
-// beside each .slog, the forgone plays the leave inference model reads. The
-// leave_inference workload's generators run it over each chunk they play,
+// beside each .slog, the forgone plays the rack inference model reads. The
+// rack_inference workload's generators run it over each chunk they play,
 // and its trainer over the held-out games.
 //
 //   forgone_play_tool --slog-dir chunk/ --threads 16

@@ -5,10 +5,10 @@ every analysis made before. The backfill analyzes what each one lacks under
 that generation's own exports, newest generation first, and rewrites the
 file with the entries already there unchanged.
 
-It is the `backfill` role of deep_bot_leaf_eval and of deep_bot,
+It is the `backfill` role of value_net and of deep_bot,
 which the operator adds, pauses and resumes in the dashboard, and whose
 slot finishes once every analysis holds every position.
-py/scripts/deep_bot_leaf_eval/backfill_positions.py runs the same runner on
+py/scripts/value_net/backfill_positions.py runs the same runner on
 chosen generations without the dashboard. The slot is local only: it reads
 the tag's exports and analyses where the controller keeps them.
 """
@@ -19,8 +19,8 @@ from pathlib import Path
 
 from scribblez.deep_bot import known_positions
 from scribblez.deep_bot.known_positions import Position
-from scribblez.deep_bot_leaf_eval import positions as leaf_positions
 from scribblez.paths import TagPaths
+from scribblez.value_net import positions as value_positions
 from scribblez.workloads.base import StatsSpec, WorkerContext
 from scribblez.workloads.worker import WorkerStats, WorkerStopped
 
@@ -28,7 +28,7 @@ ROLE = "backfill"
 STATS = StatsSpec(unit="positions", phases={"positions_s": "known positions"})
 
 # A workload's exports of one analyzed generation: (paths, params,
-# generation) -> (its leaf network, the leave inference model its analysis
+# generation) -> (its value network, the rack inference model its analysis
 # draws the opponent's leaves from).
 Exports = Callable[[TagPaths, object, int], tuple[Path, Path]]
 
@@ -45,14 +45,14 @@ def backfill(
     """Generation `generation`'s analysis with the `positions` it lacks
     added, written under `work`, and how many were added; None when it lacks
     none."""
-    doc = leaf_positions.read(paths, generation)
-    lacking = leaf_positions.missing(doc, positions)
+    doc = value_positions.read(paths, generation)
+    lacking = value_positions.missing(doc, positions)
     if not lacking:
         return None
     leaf, leave = exports(paths, params, generation)
-    doc = leaf_positions.extend(doc, lacking, leaf, leave, work / "positions", threads)
+    doc = value_positions.extend(doc, lacking, leaf, leave, work / "positions", threads)
     out = work / f"gen_{generation:06d}.json"
-    leaf_positions.write(doc, out)
+    value_positions.write(doc, out)
     return out, len(lacking)
 
 
@@ -67,7 +67,7 @@ def backfill_all(
     work = paths.work_dir(ctx.worker_id) / ROLE
     due = [
         g
-        for g in reversed(leaf_positions.analyzed(paths))
+        for g in reversed(value_positions.analyzed(paths))
         if generations is None or g in generations
     ]
     print(f"worker {ctx.worker_id}: checking {len(due)} analyses of tag '{ctx.tag}'")
@@ -81,7 +81,7 @@ def backfill_all(
             continue
         cycles += 1
         path, added = result
-        ctx.sink.deliver(path, leaf_positions.rel(g))
+        ctx.sink.deliver(path, value_positions.rel(g))
         print(f"[generation {g}] added {added} positions")
         yield g, added, time.monotonic() - began
 

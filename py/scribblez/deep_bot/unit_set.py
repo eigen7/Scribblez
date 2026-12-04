@@ -10,7 +10,7 @@ from dataclasses import asdict
 
 from torch import nn
 
-from scribblez.deep_bot import LEAF, release, units
+from scribblez.deep_bot import VALUE, release, units
 from scribblez.generational import checkpoint, lifecycle
 from scribblez.paths import TagPaths
 from scribblez.train_common import timed_print
@@ -72,7 +72,7 @@ def resume(by_kind: dict, paths: TagPaths, device, state_cls: type):
 
 
 def _epoch_loss(kind: str, result) -> float:
-    return result.losses["total"] if kind == LEAF else result.loss
+    return result.losses["total"] if kind == VALUE else result.loss
 
 
 def train(by_kind: dict, paths: TagPaths, params, state, cpu) -> dict:

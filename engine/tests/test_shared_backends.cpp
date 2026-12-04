@@ -16,11 +16,11 @@ using namespace scribblez;
 
 namespace {
 
-RolloutBackend cpu_backend(int leaf_rows = RolloutBackend{}.leaf_rows) {
+RolloutBackend cpu_backend(int value_rows = RolloutBackend{}.value_rows) {
   RolloutBackend b;
   b.backend = "cpu";
-  b.leaf_model = RolloutBackend::kSyntheticLeaf;
-  b.leaf_rows = leaf_rows;
+  b.value_model = RolloutBackend::kSyntheticLeaf;
+  b.value_rows = value_rows;
   return b;
 }
 
@@ -39,7 +39,7 @@ class SharedRolloutBackend : public ::testing::Test {
 TEST_F(SharedRolloutBackend, IsSharedForEqualSettings) {
   const std::shared_ptr<RolloutValues> a = cpu_backend().shared(*dict_);
   EXPECT_EQ(a, cpu_backend().shared(*dict_));
-  EXPECT_NE(a, cpu_backend(cpu_backend().leaf_rows + 1).shared(*dict_));
+  EXPECT_NE(a, cpu_backend(cpu_backend().value_rows + 1).shared(*dict_));
 }
 
 TEST_F(SharedRolloutBackend, IsRebuiltOnceEveryHolderDropsIt) {

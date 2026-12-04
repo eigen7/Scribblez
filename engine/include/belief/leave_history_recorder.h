@@ -1,6 +1,6 @@
 #pragma once
 
-// The leave inference queries a player can make live, from what the game shows
+// The rack inference queries a player can make live, from what the game shows
 // them: every move, both seats' (Agent::observe_move), and their own rack at
 // each of their turns (Agent::make_move). It is the agent's mirror of what
 // PositionEncoder's replay records from a .slog, so a query made in play is the

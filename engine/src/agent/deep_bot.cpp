@@ -107,7 +107,7 @@ DeepBot::DeepBot(const Params& params, Backend backend)
   if (!backend_.values || !backend_.table)
     throw util::Exception("deepbot: the backend needs a leaf and a leave table");
   if (params_.belief_mode && backend_.values->noisy())
-    throw util::Exception("deepbot: belief mode needs a leaf network, not playouts of leaves");
+    throw util::Exception("deepbot: belief mode needs a value network, not playouts of leaves");
 }
 
 void DeepBot::begin_game(const BeginGameRequest&) {
@@ -221,7 +221,7 @@ std::vector<WeightedLeave> DeepBot::opp_leaves(const belief::LeaveQuery& q) cons
 }
 
 std::vector<Rack> DeepBot::opp_draws(const belief::LeaveQuery& q) const {
-  // Before the opponent's first move the leave is empty, as the leaf's
+  // Before the opponent's first move the leave is empty, as the value network's
   // training rows have it. It is still drawn opp_leaves times: a noisy leaf
   // plays each draw out apart.
   if (ply_ == 0) return std::vector<Rack>(size_t(params_.opp_leaves));

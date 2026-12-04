@@ -1,6 +1,6 @@
 #pragma once
 
-// The prior half of Bayesian rack inference (docs/roadmap.md, track B): what
+// The prior half of Macondo's Bayesian rack inference (docs/roadmap.md, track B): what
 // the opponent's kept tiles look like before their move tells us anything.
 // Whatever they kept is a draw from the pool of tiles unseen to us, so the
 // prior over leaves is multivariate hypergeometric.

@@ -1,7 +1,7 @@
 // encoding/square_fates.h on a hand-built game log: each later play's squares
 // take its placer's class (a bingo iff it places 7 tiles) and its signed score,
 // non-plays are skipped, and a transposed board gets the same fates mirrored.
-// The self-play row tests (py/tests/test_leaf_eval_rows.py) cover real games,
+// The self-play row tests (py/tests/test_value_net_rows.py) cover real games,
 // whose short continuations rarely hold a bingo.
 
 #include "encoding/square_fates.h"

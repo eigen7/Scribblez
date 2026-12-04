@@ -3,22 +3,23 @@
 **Status: phases 0-6 built; self-play's labeled turns superseded
 2026-12-04** by [deep_bot_cheap_self_play.md](deep_bot_cheap_self_play.md):
 normal turns at static equity's top 50, no search in self-play, exploration
-before the first training row, and game-result targets. The belief-input leaf,
-continuous training, the prefilter research and the Positions tab stand.
+before the first training row, and game-result targets. The belief-input
+value network, continuous training, the prefilter research and the Positions
+tab stand.
 
 **Decision.** Replace deep_bot_generation's recipe with an AlphaZero-like one,
 in four parts:
 
-- **The leaf takes the opponent's leave as a belief**, the leave inference
-  model's output, as well as a concrete leave. Half its training rows hide the
-  concrete leave, so one network serves both uses.
+- **The value network takes the opponent's leave as a belief**, the rack
+  inference model's output, as well as a concrete leave. Half its training rows
+  hide the concrete leave, so one network serves both uses.
 - **Self-play plays a cheap greedy move** (the best move under the belief-input
-  leaf) at most turns. With probability `p` a turn is instead a **labeled
-  turn**: a search values the turn's candidates, the search's best is played,
-  and every valued candidate becomes a training row.
+  value network) at most turns. With probability `p` a turn is instead a
+  **labeled turn**: a search values the turn's candidates, the search's best is
+  played, and every valued candidate becomes a training row.
 - **A search plays each candidate a few plies on with the greedy policy**,
-  over sampled opponent racks, and stops at the leaf's value. There are no
-  HastyBot plies anywhere.
+  over sampled opponent racks, and stops at the value network's estimate. There
+  are no HastyBot plies anywhere.
 - **Generators play the newest release**, as SubtreeBot's generations workload's did. The
   training window spans many releases.
 
@@ -30,31 +31,32 @@ generation's own models.
 
 - **Self-play is slow.** Every self-play turn values static equity's top 10
   candidates over 16 drawn opponent leaves each, so it costs 160 leaf
-  evaluations. The leaf in release1 is the width-64 transformer, about 62K
-  evaluations a second on the laptop GPU (TensorRT FP16, batch 1K). A
-  generation is 20,000 games of about 22 turns that use the leaf, so roughly
-  70M evaluations, or 20 minutes of one GPU if it ran at that rate.
+  evaluations. The value network in release1 is the width-64 transformer, about
+  62K evaluations a second on the laptop GPU (TensorRT FP16, batch 1K). A
+  generation is 20,000 games of about 22 turns that use the value network, so
+  roughly 70M evaluations, or 20 minutes of one GPU if it ran at that rate.
 - **Most of that buys noise.** Each row's target is its game's result, a 0
   or a 1. Every turn of a game shares it. A generation yields about 400K such
   rows, about 175 evaluations each.
-- **The prefilter hides the leaf's answers.** In release1's generation 70
-  analysis, the leaf's best move is outside static equity's top 10 in 7 of
-  the 19 known positions: 75th at Q(I), 66th at DINER. The positions were
-  picked as hard cases, so this overstates ordinary play. Still, today's
+- **The prefilter hides the value network's answers.** In release1's generation
+  70 analysis, the value network's best move is outside static equity's top 10
+  in 7 of the 19 known positions: 75th at Q(I), 66th at DINER. The positions
+  were picked as hard cases, so this overstates ordinary play. Still, today's
   self-play can never play those moves.
-- **The leaf never sees what it ranks.** DeepBot uses the leaf to rank a
+- **The value network never sees what it ranks.** DeepBot uses it to rank a
   turn's candidates. It trains only on positions after moves that were
   actually played, which are good moves.
 - **The Positions tab's rollout columns measure a different target.**
-  They are HastyBot played out to the game's end, not what the leaf trains on,
-  so the table cannot say whether the leaf learned its training data.
+  They are HastyBot played out to the game's end, not what the value network
+  trains on, so the table cannot say whether the value network learned its
+  training data.
 
-## The belief-input leaf
+## The belief-input value network
 
-The leaf's input (engine/include/encoding/leaf_eval_input_encoder.h, format
-version 2) assumes both leaves are known. When Bob values his candidates,
-the hidden leave is Alice's. His belief about it is the same for every
-candidate, so a ply costs one leave inference call and one leaf evaluation
+The value network's input (engine/include/encoding/value_net_input_encoder.h,
+format version 2) assumes both leaves are known. When Bob values his
+candidates, the hidden leave is Alice's. His belief about it is the same for
+every candidate, so a ply costs one rack inference call and one leaf evaluation
 per candidate, instead of 16 per candidate.
 
 **Which inputs depend on the opponent's leave:**
@@ -73,7 +75,7 @@ length, which a player knows, so they stay.
 |---|---|---|
 | The opponent's per-tile counts (27) | the leave's counts | their expected counts under the belief |
 | The opponent's static leave value: mean and SD (2) | the leave's value; SD 0 | the exact mean and SD under the belief |
-| The belief's 29 parameters: the 27 per-tile tilts, `a` and `b` (`engine/include/belief/leave_params.h`) | zeros | the leave inference model's output |
+| The belief's 29 parameters: the 27 per-tile tilts, `a` and `b` (`engine/include/belief/leave_params.h`) | zeros | the rack inference model's output |
 | The **unseen tiles from my side**: every tile not on the board or my leave. Their counts replace the pool's. | set | set |
 | The opponent's leave length, and a **mode flag** | set | set |
 
@@ -110,14 +112,14 @@ belief at every hook square.
 The trainer draws the two modes half and half. The belief comes from a
 `.belief` sidecar beside each `.slog` (decided 2026-11-25), since its summaries
 cost a pass over every leave, too much to repeat per row per epoch. For
-HastyBot's games the trainer writes it under the tag's pinned leave model. For
+HastyBot's games the trainer writes it under the tag's pinned rack model. For
 DeepBot's own games DeepBot records the belief it acted on, so a row carries
 its own release's belief rather than the newest. The details are in
-[deep_bot_belief_leaf.md](deep_bot_belief_leaf.md#1-the-belief-sidecar).
+[deep_bot_belief_value_net.md](deep_bot_belief_value_net.md#1-the-belief-sidecar).
 
 **Before any search exists,** the encoder change can be trained on
 today's game-result targets, which suit both modes. That checks that the
-dual-mode leaf works before anything depends on it.
+dual-mode value network works before anything depends on it.
 
 ## Self-play
 
@@ -131,8 +133,8 @@ of turns, which alone make training rows, and cheap play everywhere else.
 SubtreeBot's generations workload did a version of this for its policy data
 (`pool_positions_per_game`).
 
-**A greedy turn** values every legal move under the belief-input leaf and
-plays the best. That costs about as many evaluations as there are legal
+**A greedy turn** values every legal move under the belief-input value network
+and plays the best. That costs about as many evaluations as there are legal
 moves:
 - the known positions' median is about 550;
 - a rack with a blank has thousands.
@@ -142,23 +144,23 @@ cost below).
 
 **Where a prefilter applies:**
 - **The game's greedy turns:** no prefilter.
-- **A labeled turn's root:** no prefilter. Every legal move gets the leaf's
-  single evaluation.
+- **A labeled turn's root:** no prefilter. Every legal move gets the value
+  network's single evaluation.
 
   These two places are where the prefilter research gets its data.
 - **Inside the search's plies:** static equity's top `K`, with `K` of 50 to
   100, as a stopgap until the research replaces it. Without it, a row would
   cost about ten times as much (see the cost below). The search's
   continuation then differs from the game's policy only where static equity's
-  top `K` misses the leaf's best, and the counts below measure how often that
-  happens.
+  top `K` misses the value network's best, and the counts below measure how
+  often that happens.
 
 ### The prefilter as research
 
 **The goal** is a set of fast, independent decision stumps S1, S2, …, Sn
 over different inputs, so that their misses are largely unrelated. Each stump
 picks a subset of the legal moves, and the union of those subsets should
-almost always hold the leaf's best. Static equity's top `K` is S1.
+almost always hold the value network's best. Static equity's top `K` is S1.
 
 **The stumps are non-neural.** A stump runs on every legal move of every turn,
 so it must cost far less than the leaf evaluations it saves. A network, even a
@@ -173,11 +175,11 @@ positions.
 the data:
 - **Counts, at every greedy turn and every labeled turn's root**, since both
   value every legal move anyway:
-  - A, the static equity rank of the leaf's best;
+  - A, the static equity rank of the value network's best;
   - B, the number of tiles in the bag;
   - the count of turns at each (A, B);
-  - at each of a few `K` (5, 10, 20, 50, 100), how far the leaf's best
-    within static equity's top `K` falls short of the overall best.
+  - at each of a few `K` (5, 10, 20, 50, 100), how far the value network's
+    best within static equity's top `K` falls short of the overall best.
 
   The shortfall is the cost of a miss: missing the best by 0.001 of win
   probability doesn't matter, so rank alone overstates the misses. Choosing
@@ -186,8 +188,8 @@ the data:
   `K_keep`, a parameter defaulting to 10.
   - A miss at any larger `K` is a subset of these.
   - Each is kept as its game's record, the turn index and the release that
-    played it, since inputs are rebuilt by replay. A later leaf or stump can
-    then be scored on them.
+    played it, since inputs are rebuilt by replay. A later value network or
+    stump can then be scored on them.
   - They go in a directory under the tag that the window's eviction never
     touches.
   - They are the conditional set the recall identity needs.
@@ -198,12 +200,12 @@ the data:
    same rack and bag order for every candidate. This is the pairing that
    engine/include/sim/hasty_rollout_task.h's batches already use.
 2. **Play the plies.** Each draw plays `k` plies of greedy turns. Each player
-   values candidates with the leaf in belief mode, because a player who sees
-   the other's actual rack would not be playing the self-play policy.
+   values candidates with the value network in belief mode, because a player
+   who sees the other's actual rack would not be playing the self-play policy.
 3. **Stop at the cutoff.** After the `k` plies, the simulator knows both
-   leaves, so it values the position with the leaf in known mode. A game that
-   ends within the plies takes its exact result. Turns with the bag empty
-   still go to the endgame solver, as they do today.
+   leaves, so it values the position with the value network in known mode. A
+   game that ends within the plies takes its exact result. Turns with the bag
+   empty still go to the endgame solver, as they do today.
 4. **Race.** The search runs in rounds and drops candidates once they are
    clearly behind. The policy-set pool labeler did this; it was deleted, and
    sim/pool_labeler.h is in git history. A dropped candidate keeps a rough
@@ -214,7 +216,7 @@ the data:
 - a belief-mode row per valued candidate;
 - known-mode rows from the samples.
 
-The sibling rows teach the ranking that DeepBot uses the leaf for.
+The sibling rows teach the ranking that DeepBot uses the value network for.
 
 **Cost.** A row costs about `R × (k × K + 1)` leaf evaluations, where `R` is
 the average number of draws per candidate after racing and `K` is the plies'
@@ -227,7 +229,7 @@ prefilter. A game's greedy turns value every legal move, about 22 × 500.
 | no prefilter in the plies, `R` ≈ 6, `k` = 2 | ~6K | ~11K |
 
 **How many candidates enter the search** is a knob. Every root move already
-has the leaf's single evaluation, so the race can start from the leaf's
+has the value network's single evaluation, so the race can start from its
 ranking and take its best few. That is not a static-equity prefilter, so it
 does not bias the counts above.
 - Searching 50 candidates costs about 30K evaluations at `k` = 2. At one
@@ -255,8 +257,8 @@ gives roughly 1,700 games and 85K rows a generation. What it buys:
 `p`, `R`, `K` and the number of candidates per search trade rows against
 positions within any budget.
 
-**Bias.** A target that stops at the leaf's own value inherits the leaf's
-errors where it stopped. AlphaZero avoids this by training value on game
+**Bias.** A target that stops at the value network's own estimate inherits
+its errors where it stopped. AlphaZero avoids this by training value on game
 results. Here three things anchor the targets:
 - games that end within the plies take exact results;
 - the endgame solver's turns are exact;
@@ -266,13 +268,13 @@ results. Here three things anchor the targets:
 The mixing weight is a knob to measure, not a fixed choice.
 
 **Other levers on speed:**
-- **The leaf's size.** A 32×4 conv leaf runs at about 540K evaluations a
-  second against the transformer's 62K. deep_bot_leaf_eval's 2×2 comparison
-  found the arms tied on loss.
+- **The value network's size.** A 32×4 conv value net runs at about 540K
+  evaluations a second against the transformer's 62K. value_net's 2×2
+  comparison found the arms tied on loss.
 - **Where encoding runs.** Once a turn is one evaluation per candidate, the
   CPU encoder (about 71K rows a second per thread) needs several threads to
-  keep a faster leaf fed. The GPU encoder from the GPU hasty rollouts (about
-  3M rows a second) is the alternative.
+  keep a faster value network fed. The GPU encoder from the GPU hasty rollouts
+  (about 3M rows a second) is the alternative.
 
 ## Continuous training
 
@@ -285,14 +287,14 @@ them, and each row records its release.
 This is the `deep_bot` workload (workloads/deep_bot.py), which was
 deep_bot_generation, one hand-taken step with a fixed policy, until its
 generators followed releases. It runs before the search exists: the
-greedy player's self-play on game-result targets, the leaf in belief mode
-from the .belief sidecars each generator writes under the release that
-played its chunk (which also records the chunk's release, in the
-sidecar's header).
+greedy player's self-play on game-result targets, the value network in belief
+mode from the .belief sidecars each generator writes under the release that
+played its chunk (which also records the chunk's release, in the sidecar's
+header).
 
 ## The Positions tab
 
-**The opponent's rack panel** shows generation `N` under release `N`'s leave
+**The opponent's rack panel** shows generation `N` under release `N`'s rack
 inference model, because that model is what played generation `N`'s games.
 The charts go in `dashboard.db` keyed by (generation, position).
 - scz#544 charts the fixed release 0 model. That is right for
@@ -301,7 +303,8 @@ The charts go in `dashboard.db` keyed by (generation, position).
 
 **The value table's rollout columns** become the labeled-turn search run at
 the known positions under release `N`. It is the same engine code with more
-draws, and it answers whether the leaf learned what its training data says.
+draws, and it answers whether the value network learned what its training data
+says.
 - The measure role computes it with each analysis. That role already has any
   number of slots and already delivers files into the tag.
 - The controller indexes the delivered files into `dashboard.db`.
@@ -317,8 +320,8 @@ legal moves. With 16 first-round draws, `K` = 50 and `k` = 2, that is about
 is about twice that. Racing adds a little for the contenders.
 
 **Unchanged:**
-- deep_bot_leaf_eval keeps its hasty rollouts, which are its leaf's exact
-  target: that leaf trains on HastyBot's self-play.
+- value_net keeps its hasty rollouts, which are its value network's exact
+  target: that value network trains on HastyBot's self-play.
 - Moving its `hasty_rollouts.json` from the repo into the tag is optional
   cleanup.
 
@@ -328,16 +331,16 @@ represent any distribution of positions.
 
 ## Phases
 
-0. **Measurements**, on the version 3 leaf of phase 2's runs (release1 was
-   deleted); done, in
+0. **Measurements**, on the version 3 value network of phase 2's runs (release1
+   was deleted); done, in
    [deep_bot_phase0_results.md](../deep_bot_phase0_results.md). Measure:
    - the spread of the cutoff value from one draw to the next, at `k` = 2 and
      4;
    - the distribution of legal-move counts;
-   - leaf throughput at the batch sizes the greedy turns make.
+   - value network throughput at the batch sizes the greedy turns make.
 1. **Small changes now:** remove THAN (scz#546); merge scz#544 (done).
-2. **The belief-input leaf**, sliced in
-   [deep_bot_belief_leaf.md](deep_bot_belief_leaf.md):
+2. **The belief-input value network**, sliced in
+   [deep_bot_belief_value_net.md](deep_bot_belief_value_net.md):
    - the format version 3 encoder, with the belief's summaries from
      `LeaveSampler`'s pass;
    - the trainer's two modes on game-result targets;
@@ -347,8 +350,8 @@ represent any distribution of positions.
    candidate. Measure its speed and its strength against today's DeepBot.
    Built as `--type=deepbot --belief-mode --candidates=0` (every legal
    move). Its speed is measured: about 7.8 games a second against
-   EndgameHastyBot, where today's DeepBot plays 28 (39 at 256-row leaf
-   calls) and belief mode over static equity's top 10 plays 62. Its
+   EndgameHastyBot, where today's DeepBot plays 28 (39 at 256-row value
+   network calls) and belief mode over static equity's top 10 plays 62. Its
    strength is a match_arms experiment.
 4. **The labeled-turn search** in the engine: paired draws, racing, `k`
    greedy plies, a known-mode cutoff. It emits belief-mode and known-mode
@@ -383,10 +386,10 @@ represent any distribution of positions.
    - `deep_bot` labels `label_probability` of its self-play turns, default
      0.045 (about one a game). The matches play the release's own player,
      which labels nothing.
-   - The leaf trains `leaf_rows_per_labeled_turn` searched rows (default 16)
-     of each labeled turn beside its game rows. The played move's
-     belief-mode target mixes in `leaf_result_mix` of the game result
-     (default 0.25).
+   - The value network trains `leaf_rows_per_labeled_turn` searched rows
+     (default 16) of each labeled turn beside its game rows. The played move's
+     belief-mode target mixes in `leaf_result_mix` of the game result (default
+     0.25).
    - On searched rows only the value head trains, against the search's soft
      target. The other heads read the game's future, which a candidate the
      game did not play has none of.
@@ -400,13 +403,13 @@ represent any distribution of positions.
      `prefilter_keep_k` under `data/prefilter_misses/`
      (`deep_bot/prefilter.py`).
    - **First reading:** 200 greedy self-play games of release 32, 4,219
-     turns. The leaf's best falls outside static equity's top 5 at 10.4% of
-     turns, the top 10 at 6.2%, the top 20 at 3.4%, the top 50 at 1.4% and
-     the top 100 at 0.8%. The mean shortfall is 0.0012 at `K` = 5 and 0.0007
-     at `K` = 10, and the largest at `K` = 50 is 0.067.
+     turns. The value network's best falls outside static equity's top 5 at
+     10.4% of turns, the top 10 at 6.2%, the top 20 at 3.4%, the top 50 at 1.4%
+     and the top 100 at 0.8%. The mean shortfall is 0.0012 at `K` = 5 and
+     0.0007 at `K` = 10, and the largest at `K` = 50 is 0.067.
 6. **The Positions tab:**
    - the opponent's rack per release: built. The panel charts the
-     generation shown under its own release's leave inference model, and
+     generation shown under its own release's rack inference model, and
      the charts are kept per model (`opp_rack_chart`);
    - the search columns from the measure role: built. With each analysis
      the measure role runs the labeled-turn search at the known positions
@@ -425,5 +428,5 @@ represent any distribution of positions.
 - **The prefilter stumps** beyond S1, all non-neural, and the `K` for S1
   inside the search's plies, chosen from the counts and the kept misses.
 - **The weight of the game result** in the played candidate's target.
-- **The leaf's architecture:** whether the speed of a conv leaf outweighs
-  the transformer's quality once evaluations are the whole cost.
+- **The value network's architecture:** whether the speed of a conv value net
+  outweighs the transformer's quality once evaluations are the whole cost.

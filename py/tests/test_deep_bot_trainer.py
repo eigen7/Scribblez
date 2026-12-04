@@ -24,8 +24,8 @@ from scribblez import workloads  # noqa: E402
 from scribblez.deep_bot import (  # noqa: E402
     KINDS,
     LAYOUT,
-    LEAF,
-    LEAVE,
+    RACK,
+    VALUE,
     prefilter,
     release,
     seeds,
@@ -35,27 +35,27 @@ from scribblez.deep_bot import (  # noqa: E402
 )
 from scribblez.generational import lifecycle  # noqa: E402
 from scribblez.generational.records import TrainRecorder  # noqa: E402
-from scribblez.leave_inference import forgone  # noqa: E402
 from scribblez.paths import TagPaths  # noqa: E402
 from scribblez.position_eval.trainer import OutputDeliverer  # noqa: E402
+from scribblez.rack_inference import forgone  # noqa: E402
 from scribblez.selfplay import run_games  # noqa: E402
 from scribblez.workloads import deep_bot  # noqa: E402
 from scribblez.workloads.deep_bot import DeepBotParams  # noqa: E402
-from scribblez.workloads.deep_bot_leaf_eval import DeepBotLeafEvalParams  # noqa: E402
-from scribblez.workloads.leave_inference import LeaveInferenceParams  # noqa: E402
+from scribblez.workloads.rack_inference import RackInferenceParams  # noqa: E402
+from scribblez.workloads.value_net import ValueNetParams  # noqa: E402
 
 CPU = torch.device("cpu")
 SPEC = workloads.get("deep_bot")
 # The smallest seeds, and a tag whose generation is the tests' one game.
 SEED_PARAMS = {
-    LEAVE: LeaveInferenceParams(trunk_channels=8, num_blocks=1, batch_size=2),
-    LEAF: DeepBotLeafEvalParams(trunk="conv", width=8, depth=1, batch_size=2),
+    RACK: RackInferenceParams(trunk_channels=8, num_blocks=1, batch_size=2),
+    VALUE: ValueNetParams(trunk="conv", width=8, depth=1, batch_size=2),
 }
-# The leaf in known mode: the chunk has no .belief sidecars, which need a GPU
-# to serve the leave inference model (test_leaf_eval_rows.py covers the
+# The value network in known mode: the chunk has no .belief sidecars, which need a GPU
+# to serve the rack inference model (test_value_net_rows.py covers the
 # belief-mode rows).
 PARAMS = DeepBotParams(
-    games_per_generation=1, leave_window=1, leaf_window=1, leaf_belief_fraction=0.0
+    games_per_generation=1, rack_window=1, value_window=1, value_belief_fraction=0.0
 )
 
 
@@ -138,18 +138,18 @@ def test_a_generation_is_scored_trained_and_published_and_seeds_the_next_tag(
     ctx["deliverer"].drain()
 
     assert (state.generation_index, state.rows_trained) == (1, 1)
-    assert state.leave_rows > 0 and state.leaf_rows > 0
+    assert state.rack_rows > 0 and state.value_rows > 0
     names = sorted(p.name for p in release.release_dir(tag, 1).iterdir())
-    assert names == ["leaf.onnx", "leave.onnx", "manifest.json"]
+    assert names == ["manifest.json", "rack.onnx", "value.onnx"]
     assert release.read_manifest(tag, 1)["rows_trained"] == {
-        LEAVE: state.leave_rows,
-        LEAF: state.leaf_rows,
+        RACK: state.rack_rows,
+        VALUE: state.value_rows,
     }
     (record,) = [s.record["metrics"] for s in staged]
-    for key in ("leave_eval_nll_vs_uniform", "leaf_eval_model_logloss", "leaf_activation_peak"):
+    for key in ("rack_eval_nll_vs_uniform", "value_eval_model_logloss", "value_activation_peak"):
         # Before any training the newest release is release 0.
         assert record[key] == record[f"r0_{key}"], key
-    assert record["loss_leave"] > 0 and record["loss_leaf"] > 0
+    assert record["loss_rack"] > 0 and record["loss_value"] > 0
     # HastyBot's games make no prefilter records: an empty summary.
     assert record["prefilter_turns"] == 0
     summary = json.loads((tag.root / prefilter.summary_rel(0)).read_text())
@@ -158,17 +158,17 @@ def test_a_generation_is_scored_trained_and_published_and_seeds_the_next_tag(
     resumed = units.build_units(tag, PARAMS, CPU, KINDS)
     assert unit_set.resume(resumed, tag, CPU, trainer.DeepBotState) == state
     assert all(_equal_weights(resumed[k].model, by_kind[k].model) for k in KINDS)
-    assert not _equal_weights(baseline[LEAVE].model, by_kind[LEAVE].model)
+    assert not _equal_weights(baseline[RACK].model, by_kind[RACK].model)
 
     # The next generation's tag starts from this one's trained models, with
     # this tag's architecture and its own clocks.
     following = SPEC.paths("g2", tag.mount_root)
-    params = DeepBotParams(seed_tag="g1", leave_window=3)
+    params = DeepBotParams(seed_tag="g1", rack_window=3)
     deep_bot.finalize(SPEC, following, params)
     seeded = units.build_units(following, params, CPU, KINDS)
     assert all(_equal_weights(seeded[k].model, by_kind[k].model) for k in KINDS)
-    assert seeded[LEAF].params.width == SEED_PARAMS[LEAF].width
-    assert seeded[LEAVE].params.window == 3
+    assert seeded[VALUE].params.width == SEED_PARAMS[VALUE].width
+    assert seeded[RACK].params.window == 3
 
 
 def test_a_remote_trainers_release_reaches_the_controller(tag, monkeypatch):
@@ -184,10 +184,10 @@ def test_a_remote_trainers_release_reaches_the_controller(tag, monkeypatch):
     assert [(home.root / rel).is_file() for rel in LAYOUT.files(0)] == [True] * 3
 
 
-def test_the_leaf_trains_the_tags_share_of_belief_mode_rows():
-    seed = asdict(SEED_PARAMS[LEAF])
-    params = replace(PARAMS, leaf_belief_fraction=0.25)
-    assert units.unit_params(LEAF, seed, params).belief_fraction == 0.25
+def test_the_value_network_trains_the_tags_share_of_belief_mode_rows():
+    seed = asdict(SEED_PARAMS[VALUE])
+    params = replace(PARAMS, value_belief_fraction=0.25)
+    assert units.unit_params(VALUE, seed, params).belief_fraction == 0.25
 
 
 def test_a_generation_is_scored_on_a_seeded_sample_of_whole_chunks(chunk, tmp_path):

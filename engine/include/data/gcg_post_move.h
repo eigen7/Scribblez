@@ -11,7 +11,7 @@
 // read_gcg_endgame read a file differently: the position before the side to
 // move acts, with its rack from a #RackN pragma.
 
-#include "belief/rack_inference.h"
+#include "belief/macondo_rack_inference.h"
 #include "data/gcg_reader.h"
 #include "game/board.h"
 #include "game/rack.h"

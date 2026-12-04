@@ -23,7 +23,7 @@ struct EncodeContext {
   const Rack* pov_rack = nullptr;
   Rack opp_known_leave{};
   // A belief-mode row's: the POV player's belief about that leave, read in
-  // its place by a task that has a belief mode (LeafEvalTask). Null in known
+  // its place by a task that has a belief mode (ValueNetTask). Null in known
   // mode.
   const belief::LeaveSummary* opp_belief = nullptr;
   int active_player = 0;

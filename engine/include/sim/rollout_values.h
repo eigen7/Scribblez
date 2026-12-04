@@ -1,13 +1,13 @@
 #pragma once
 
 // Rollout batches (sim/hasty_rollout_task.h) valued from the chooser's side:
-// each task's win/draw/loss probabilities, from the leaf at its end state, or
-// exact when the game ended inside the rollout, and each start's rollouts
-// summed into its maps (rollout_abi::SimMaps), with what a rollout that
-// stopped at a leaf left open completed from the leaf's prediction. One
-// interface over the backends: the CUDA kernel with the leaf network on the
-// device (gpu/gpu_rollout_values.h), and the CPU reference with a leaf
-// function, which the test suites use since they hide the GPU.
+// each task's win/draw/loss probabilities, from the value network at its end
+// state, or exact when the game ended inside the rollout, and each start's
+// rollouts summed into its maps (rollout_abi::SimMaps), with what a rollout
+// that stopped at a leaf left open completed from the value network's
+// prediction. One interface over the backends: the CUDA kernel with the value
+// network on the device (gpu/gpu_rollout_values.h), and the CPU reference with
+// a leaf function, which the test suites use since they hide the GPU.
 
 #include "gpu/rollout_abi.h"
 #include "sim/hasty_rollout_task.h"
@@ -67,7 +67,7 @@ class LeafValues {
 class RolloutValues : public LeafValues {
  public:
   virtual BatchValues run(const RolloutBatch& batch) = 0;
-  // The leaf's prediction at each of `leaves`, as the sims' leaf would be
+  // The value network's prediction at each of `leaves`, as the sims' leaf would be
   // valued there: a candidate's value with no rollout at all
   // (agent/deep_bot.h).
   std::vector<LeafPrediction> predict(const std::vector<CpuLeaf>& leaves);
@@ -79,7 +79,7 @@ class RolloutValues : public LeafValues {
   std::vector<Wld> predict_wld(std::span<const CpuLeaf* const> leaves) override;
 };
 
-// A leaf network's prediction at a rollout's leaf, from player 0's side (the
+// A value network's prediction at a rollout's leaf, from player 0's side (the
 // player who moved last): the value, and the continuation heads as one row of
 // the network's outputs.
 struct LeafPrediction {

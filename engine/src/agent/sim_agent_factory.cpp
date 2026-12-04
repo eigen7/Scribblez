@@ -1,4 +1,4 @@
-// SimAgent's command-line construction. --leaf-model loads the concrete
+// SimAgent's command-line construction. --value-model loads the concrete
 // TensorRT-backed leaf service, so keeping this out of sim_agent.cpp leaves
 // the agent's unit tests (stub leaf, or terminal rollouts) free of
 // CUDA/TensorRT.
@@ -30,7 +30,7 @@ struct SimOptions {
   int top_k = 10;
   int rollouts = 400;
   int sim_horizon = 0;
-  std::string leaf_model;
+  std::string value_model;
   std::string objective = "winrate";
   uint64_t seed = 0;
   EndgameSolver::Params endgame;
@@ -45,9 +45,9 @@ po::options_description make_options_description(SimOptions& o) {
      "rollouts per candidate; every candidate shares the same rollout seeds, so "
      "rack and draw luck cancels when they are compared")  //
     ("sim-horizon", po::value<int>(&o.sim_horizon)->default_value(o.sim_horizon),
-     "value truncation: rollouts stop after this many plies and --leaf-model scores the "
+     "value truncation: rollouts stop after this many plies and --value-model scores the "
      "horizon; 0 rolls out to a natural game end")  //
-    ("leaf-model", po::value<std::string>(&o.leaf_model),
+    ("value-model", po::value<std::string>(&o.value_model),
      "position evaluation model (.onnx) scoring rollout horizons; required with, and only "
      "with, --sim-horizon")  //
     ("objective", po::value<std::string>(&o.objective)->default_value(o.objective),
@@ -75,7 +75,7 @@ std::unique_ptr<SimAgent> SimAgent::from_spec(const std::vector<std::string>& to
     throw util::CleanException("bad --type=sim options: {}", e.what());
   }
   // Fail on bad truncation flags before seconds go into the engine build.
-  SimRunner::validate_horizon("sim agent", opts.sim_horizon, !opts.leaf_model.empty());
+  SimRunner::validate_horizon("sim agent", opts.sim_horizon, !opts.value_model.empty());
 
   HastyEquity::ensure_initialized(Lexicon::instance().name());
 
@@ -90,7 +90,7 @@ std::unique_ptr<SimAgent> SimAgent::from_spec(const std::vector<std::string>& to
   params.seed = have_seed ? opts.seed : SeedProducer::instance().next();
   params.endgame = opts.endgame;
 
-  std::shared_ptr<nn::PositionEvalService> leaf = nn::load_leaf_position_service(opts.leaf_model);
+  std::shared_ptr<nn::PositionEvalService> leaf = nn::load_value_position_service(opts.value_model);
   return std::make_unique<SimAgent>(params, std::move(leaf));
 }
 

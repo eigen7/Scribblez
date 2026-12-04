@@ -1,5 +1,5 @@
-"""A known position as the leaf Positions tab draws it
-(dashboard/deep_bot_leaf_eval_api.py): the board before the move made there,
+"""A known position as the value network's Positions tab draws it
+(dashboard/value_net_api.py): the board before the move made there,
 with the manifest's answer, and a move as the tab names and draws it.
 """
 
