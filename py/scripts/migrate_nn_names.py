@@ -122,11 +122,27 @@ def alive_processes(mount: Path) -> list[str]:
 
 
 def _tag_files(tag: Path):
-    """Every file of `tag` outside the directories that hold no names."""
+    """Every file of `tag` outside the directories that hold no names, but no
+    symlink: a measure slot's inbox links to the tag's own files, which are
+    migrated where they live."""
     for dirpath, dirnames, filenames in os.walk(tag):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for f in filenames:
-            yield Path(dirpath) / f
+            if not (Path(dirpath) / f).is_symlink():
+                yield Path(dirpath) / f
+
+
+def repoint(link: Path, dry_run: bool):
+    """Point symlink `link` at its target's new name, which may also lie under
+    a renamed workload's directory."""
+    target = os.readlink(link)
+    new = rename(target)
+    if new != target:
+        if not dry_run:
+            tmp = link.with_name(link.name + ".migrating")
+            os.symlink(new, tmp)
+            os.replace(tmp, link)
+        note("symlink")
 
 
 def _write_atomic(path: Path, data: bytes, dry_run: bool):
@@ -252,6 +268,8 @@ def rename_paths(tag: Path, dry_run: bool):
         if set(Path(dirpath).relative_to(tag).parts) & SKIP_DIRS:
             continue
         for name in [*filenames, *dirnames]:
+            if (Path(dirpath) / name).is_symlink():
+                repoint(Path(dirpath) / name, dry_run)
             new = rename(name)
             if new != name:
                 if not dry_run:
