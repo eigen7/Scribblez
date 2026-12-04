@@ -1,6 +1,7 @@
 #include "data/binary_log.h"
 
 #include "data/forgone_play_log.h"
+#include "data/luck_log.h"
 #include "data/prefilter_log.h"
 #include "game/bag.h"
 #include "game/game_log.h"
@@ -189,8 +190,10 @@ struct PreparedBatch {
   std::vector<int> sampled_turn;
   std::vector<EligibleSpan> eligible;
   std::vector<GameLog> games;
-  // Each written game's prefilter records, parallel to `games`.
+  // Each written game's prefilter records and refills' luck, parallel to
+  // `games`.
   std::vector<const std::vector<PrefilteredTurn>*> prefilter;
+  std::vector<const std::vector<RefillLuck>*> luck;
 };
 
 // Drops any game whose eligible region is empty: one that ended during its
@@ -219,6 +222,7 @@ PreparedBatch prepare_batch(const std::vector<GameLogStorage>& games) {
     p.eligible.push_back(span);
     p.games.push_back(g);
     p.prefilter.push_back(&gs.prefilter);
+    p.luck.push_back(&gs.luck);
   }
   return p;
 }
@@ -302,7 +306,26 @@ void write_prefilter(const std::filesystem::path& path, const PreparedBatch& p,
                           forgone_slog_binding(meta.data(), uint32_t(meta.size())), entries);
 }
 
-// `games`, those prepare_batch keeps, as the .slog `path`, its .prefilter
+// The .luck sidecar of the .slog at `path`, if any of its games rated a
+// refill.
+void write_luck(const std::filesystem::path& path, const PreparedBatch& p,
+                const std::vector<GameMetadata>& meta) {
+  std::vector<LuckEntry> entries;
+  for (size_t g = 0; g < p.luck.size(); ++g) {
+    for (const RefillLuck& r : *p.luck[g]) {
+      entries.push_back({.game = uint32_t(g),
+                         .turn = int32_t(r.turn),
+                         .drawer = uint32_t(r.drawer),
+                         .drawn = uint32_t(r.drawn),
+                         .baseline = r.baseline});
+    }
+  }
+  if (entries.empty()) return;
+  write_luck_sidecar(luck_path_of(path.string()), uint32_t(meta.size()),
+                     forgone_slog_binding(meta.data(), uint32_t(meta.size())), entries);
+}
+
+// `games`, those prepare_batch keeps, as the .slog `path`, its sidecars
 // first.
 void write_games(const std::filesystem::path& path, const std::vector<GameLogStorage>& games,
                  uint16_t flags) {
@@ -310,6 +333,7 @@ void write_games(const std::filesystem::path& path, const std::vector<GameLogSto
   if (prepared.games.empty()) return;
   const std::vector<GameMetadata> meta = build_metadata_table(prepared);
   write_prefilter(path, prepared, meta);
+  write_luck(path, prepared, meta);
   write_slog_file(path, prepared, meta, flags);
 }
 

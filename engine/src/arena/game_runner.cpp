@@ -154,6 +154,9 @@ void GameRunner::Params::add_options(boost::program_options::options_description
      "play face-up-leaves Scrabble: the tiles each player retains from their "
      "move are public until they move again, with only their replenishment "
      "draws hidden (docs/roadmap.md)")  //
+    ("luck-samples", po::value<int>(&luck_samples)->default_value(luck_samples),
+     "if > 0, rate each refill's luck against this many draws from the true bag, "
+     "filed in the .slog's .luck sidecar (docs/plans/deep_bot_luck_correction.md)")  //
     ("paired", po::bool_switch(&paired),
      "play games in mirrored pairs: games 2k and 2k+1 share one game seed "
      "with the seats swapped, so per-seed tile luck cancels out of paired "
@@ -191,7 +194,7 @@ GameRunner::GameRunner(const Params& params, const PlayerFactory::Params& player
       seed_(SeedProducer::instance().next()),
       engine_(GameEngine::Params{params.threads, seed_, params.random_handicap_max,
                                  params.random_opening_mean, params.respect_projections,
-                                 params.face_up_leaves},
+                                 params.face_up_leaves, params.luck_samples},
               player_params) {
   if (params_.games < 1) throw util::CleanException("--games must be >= 1");
   if (params_.paired && params_.games % 2 != 0) {

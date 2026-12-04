@@ -231,6 +231,18 @@ equal games, is what answers that.
    It checks the whole pipeline before any new model exists. The first
    reading: the baseline's variance against the raw targets', on a few
    hundred games.
+   - **Engine side built:** `Game::set_draw_luck` with the baseline rater
+     (`sim/win_table_draw_luck.h`), the `.luck` sidecar (`data/luck_log.h`),
+     `play_game --luck-samples`, and the loader's per-row `luck` target, the
+     signed sum of the refills a row cannot see (`luck_of_row`). Rating the
+     refills costs about 4% of self-play's speed at 64 samples.
+   - **First reading**, 3,000 self-play games of `deep_bot` v2's release 27
+     at its self-play settings, 60,503 value network rows: the expected-score
+     target's variance falls from 0.249 to 0.225 at `w` = 1, 9.7% removed.
+     The luck's mean is 0.0000 (standard error 0.0005). The weight that
+     minimizes the variance is 1.22, which removes 10.1%. A row's luck has
+     an SD of 0.13 (median magnitude 0.06, 90th percentile 0.23), and 32% of
+     the corrected targets fall outside [0, 1].
 2. **The draw network:** the model family, its export and parity, the
    batched service in the generators, and its trainer unit. Generators write
    both functions' terms, and the variance metrics compare them.

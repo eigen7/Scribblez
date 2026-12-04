@@ -1,6 +1,7 @@
 #pragma once
 
 #include "agent/prefilter_turn.h"
+#include "game/draw_luck.h"
 #include "game/move.h"
 #include "game/rack.h"
 
@@ -74,6 +75,9 @@ struct GameLogStorage {
   // The turns with a prefilter record, in turn order. Not part of the view:
   // the .slog writer files them beside the game (binlog::BinaryLogWriter).
   std::vector<PrefilteredTurn> prefilter;
+  // Each refill's luck, in draw order, when the game rated them
+  // (Game::set_draw_luck); filed like `prefilter`.
+  std::vector<RefillLuck> luck;
 
   GameLog view() const;
 };

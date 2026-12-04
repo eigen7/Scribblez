@@ -18,6 +18,8 @@ void ValueNetTask::encode_row(const EncodeContext& ctx, float* out_row) {
   SquarePointsTarget::encode(ctx, labels + kSquarePointsOffset);
   GoingOutTarget::encode(ctx, labels + kGoingOutOffset);
   EndPointsTarget::encode(ctx, labels + kEndPointsOffset);
+  // The DataLoader fills in the row's luck from its .slog's .luck.
+  labels[kLuckOffset] = 0.0f;
 }
 
 }  // namespace scribblez

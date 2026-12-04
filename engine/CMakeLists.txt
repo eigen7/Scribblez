@@ -62,6 +62,7 @@ add_library(scribblez_core STATIC
   src/sim/setup_plays.cpp
   src/sim/rollout_report.cpp
   src/sim/win_pct_table.cpp
+  src/sim/win_table_draw_luck.cpp
   src/sim/win_table_feature.cpp
   src/sim/macondo_autostopper.cpp
   src/sim/macondo_simmer.cpp
@@ -94,6 +95,7 @@ add_library(scribblez_core STATIC
   src/data/forgone_play_log.cpp
   src/data/belief_log.cpp
   src/data/prefilter_log.cpp
+  src/data/luck_log.cpp
   src/data/sidecar_io.cpp
   src/data/slog_sampling.cpp
   src/data/format_layout.cpp
@@ -444,6 +446,7 @@ if(SCRIBBLEZ_BUILD_TESTS)
     tests/test_leave_sampler.cpp
     tests/test_belief_log.cpp
     tests/test_prefilter_log.cpp
+    tests/test_luck_log.cpp
     tests/test_leave_value_arrays.cpp
     tests/test_macondo_rack_inference.cpp
     tests/test_square_fates.cpp

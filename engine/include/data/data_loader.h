@@ -31,6 +31,7 @@
 #include "data/belief_log.h"
 #include "data/block_decoder.h"
 #include "data/forgone_play_log.h"
+#include "data/luck_log.h"
 #include "encoding/input_encoder.h"
 
 #include <condition_variable>
@@ -138,6 +139,9 @@ class DataLoader {
   struct SidecarKeys {
     const std::string* forgone_lexicon = nullptr;      // a Dictionary::content_hash
     const std::string* belief_leave_values = nullptr;  // a LeaveValues::content_hash
+    // A value network row's luck target reads the .slog's .luck sidecar where
+    // there is one, and is 0 where there is none.
+    bool luck = false;
   };
 
   class DataFile {
@@ -152,7 +156,7 @@ class DataLoader {
     const std::string& path() const { return path_; }
     int64_t num_positions() const { return num_positions_; }
     // Bytes resident while loaded: the body and its sidecars.
-    int64_t resident_size() const { return file_size_ + forgone_size_ + belief_size_; }
+    int64_t resident_size() const { return file_size_ + forgone_size_ + belief_size_ + luck_size_; }
     bool is_loaded() const;
 
     // Blocking.
@@ -167,7 +171,7 @@ class DataLoader {
 
     // The loaded sidecars, null where rows do not read one. Valid while
     // buffer() is non-null.
-    Sidecars sidecars() const { return {forgone_.get(), belief_.get()}; }
+    Sidecars sidecars() const { return {forgone_.get(), belief_.get(), luck_.get()}; }
 
     GameTurn sample_to_game_turn(int64_t sample_index) const;
 
@@ -191,8 +195,10 @@ class DataLoader {
     SidecarKeys keys_;
     int64_t forgone_size_ = 0;
     int64_t belief_size_ = 0;
+    int64_t luck_size_ = 0;  // 0 without a .luck to read
     std::unique_ptr<ForgoneSidecar> forgone_;
     std::unique_ptr<BeliefSidecar> belief_;
+    std::unique_ptr<LuckSidecar> luck_;
 
     // cumulative_turns_[g] is game g's first row index; the extra last entry is
     // num_positions_.

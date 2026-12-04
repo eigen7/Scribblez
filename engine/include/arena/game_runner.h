@@ -47,6 +47,8 @@ class GameRunner : public GameSink {
                                        // self-play generation turns this on
     bool face_up_leaves = false;       // play the face-up-leaves variant, in which each
                                        // player's retained tiles are public
+    int luck_samples = 0;              // if > 0, rate each refill's luck against this
+                                       // many draws, for the .luck sidecar
     bool paired = false;               // games 2k and 2k+1 share one game seed with the
                                        // seats swapped, so per-seed tile luck cancels
                                        // out of paired comparisons; needs an even --games

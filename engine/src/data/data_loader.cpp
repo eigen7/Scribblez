@@ -107,6 +107,7 @@ DataLoader::SidecarKeys sidecar_keys(const DataLoader::Params& params) {
                    "read_beliefs for a task without one");
     keys.belief_leave_values = &HastyEquity::instance().leave_values().content_hash();
   }
+  keys.luck = params.task == DecodeTask::kValueNet;
   return keys;
 }
 
@@ -127,6 +128,9 @@ DataLoader::DataFile::DataFile(const std::string& path, int64_t num_games, int64
 }
 
 void DataLoader::DataFile::check_sidecars(const std::vector<GameMetadata>& metas) {
+  // An optional sidecar, checked against its .slog as it loads.
+  if (keys_.luck && std::filesystem::exists(luck_path_of(path_)))
+    luck_size_ = int64_t(std::filesystem::file_size(luck_path_of(path_)));
   if (!keys_.forgone_lexicon && !keys_.belief_leave_values) return;
   if (metas.size() != size_t(num_games_)) {
     throw util::Exception("DataLoader: cannot read the game table of {}", path_);
@@ -184,6 +188,7 @@ bool DataLoader::DataFile::load_sidecars() {
       belief_ =
         std::make_unique<BeliefSidecar>(belief_path_of(path_), buffer_, *keys_.belief_leave_values);
     }
+    if (luck_size_ > 0) luck_ = std::make_unique<LuckSidecar>(luck_path_of(path_), buffer_);
     return true;
   } catch (const std::exception& e) {
     std::cerr << "DataLoader: " << e.what() << "\n";
@@ -198,6 +203,7 @@ int64_t DataLoader::DataFile::unload() {
   buffer_ = nullptr;
   forgone_.reset();
   belief_.reset();
+  luck_.reset();
   lock.unlock();
   cv_.notify_all();
   return resident_size();

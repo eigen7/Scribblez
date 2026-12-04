@@ -8,9 +8,11 @@
 #include "agent/agent.h"
 #include "agent/player_factory.h"
 #include "arena/game_sink.h"
+#include "game/draw_luck.h"
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +36,9 @@ class GameEngine {
     // Play face-up-leaves Scrabble, in which each player's retained tiles are
     // public until they move again (docs/roadmap.md).
     bool face_up_leaves = false;
+    // If > 0, rate each refill's luck against this many draws from the true
+    // bag (sim/win_table_draw_luck.h), for the .luck sidecar.
+    int luck_samples = 0;
   };
 
   // Builds `params.threads` agent pairs, downgrading to 1 (with a warning) if
@@ -60,6 +65,7 @@ class GameEngine {
  private:
   Params params_;
   std::vector<PlayerFactory::Players> agents_;
+  std::unique_ptr<DrawLuckRater> draw_luck_;  // shared by every game; null without luck
 };
 
 }  // namespace scribblez
