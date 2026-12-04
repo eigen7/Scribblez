@@ -256,18 +256,6 @@ what answers that.
   the head is cheap, so N can be large. A short draw (one to three tiles)
   could instead enumerate its distinct draws exactly, with hypergeometric
   weights.
-- **A placement-aware rating.** The best move's score needs a move
-  generation per draw, about 67 µs on HastyBot's word-map path. At N = 64 that is about 90 ms of CPU a
-  game, likely more than the rest of a cheap game. Condition 4 rules out
-  giving it to the actual draw alone, but two ratings can split the
-  samples:
-
-      luck = [V₁(d) − mean over N of V₁] + [(V₂ − V₁)(d) − mean over M of (V₂ − V₁)]
-
-  `V₁` is the network without move generation, over N samples. `V₂` adds the
-  best move's score, over a few `M`. Each bracket has mean zero, and the
-  second has little variance when `V₂` is close to `V₁`. Worth trying only if
-  the lexical facts leave a clear gap.
 - **`w`**, and whether to ramp it up as the network improves.
 - **The network's target:** the raw result, or the result corrected by the
   previous release's terms. The latter is still unbiased and has less noise
