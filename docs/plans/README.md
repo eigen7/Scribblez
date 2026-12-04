@@ -138,8 +138,7 @@ moved on. New plans go here, not in `docs/` proper.
   result minus the luck of the draws its row could not see, with a
   mean-squared-error value loss. A baseline, the win table over the rack's
   leave value, comes first; a draw network, a trunk per refill and a head per
-  draw with word-map bingo facts per draw, has to beat it on the corrected
-  targets' variance.
+  draw, has to beat it on the corrected targets' variance.
 
 ## Cloud compute
 

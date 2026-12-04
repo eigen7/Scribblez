@@ -154,19 +154,6 @@ removes.
   the opponent to move;
 - **the draw:** the drawn tiles' 27 counts. The rack is the leave plus these,
   and the bag after the draw is the bag before minus these.
-- **the draw's lexical facts**, computed the same way for the actual draw and
-  every sample (condition 4). Whether a rack bingos is a discrete lexical
-  fact that a network won't infer from 27 counts, and it is worth about 50
-  points. The word map (`lexicon/word_map.h`) answers it with hash lookups
-  on the rack's letter multiset, no move generation:
-  - whether the rack anagrams to a 7-letter word;
-  - whether the rack plus some letter on the board anagrams to an 8-letter
-    word, ignoring whether it fits there;
-  - a blank expands to each of the 26 letters.
-
-  That is a few dozen lookups per draw without a blank and about a thousand
-  with one: microseconds. Placement is left to the trunk, which sees the
-  board's open lanes.
 
 **Its shape: a trunk over the context and a head over each draw.** The trunk
 never sees the actual draw (condition 4): it is the context alone, and the
