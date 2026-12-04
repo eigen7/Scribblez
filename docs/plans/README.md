@@ -131,6 +131,14 @@ moved on. New plans go here, not in `docs/` proper.
   observation-only test on a random share of turns, with missed games kept as
   their own `.slog`. A follow-up corrects game results for the luck of the
   draw.
+- **[deep_bot_luck_correction.md](deep_bot_luck_correction.md)**: *proposed,
+  not built.* AIVAT-style variance reduction of the leaf's game-result
+  targets. The generator rates each draw against draws sampled from the true
+  bag and files the difference in a `.luck` sidecar. The leaf trains on the
+  result minus the luck of the draws its row could not see, with a
+  mean-squared-error value loss. A baseline, the win table over the rack's
+  leave value, comes first; a draw network, a trunk per refill and a head per
+  draw, has to beat it on the corrected targets' variance.
 
 ## Cloud compute
 
