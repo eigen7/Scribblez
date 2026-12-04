@@ -66,6 +66,10 @@ Move pick_uniform_random_play(const MoveRequest& req, std::mt19937_64& rng) {
   return candidates[d(rng)];
 }
 
+MoveDecision Agent::exploratory_move(const MoveRequest& req, std::mt19937_64& rng) {
+  return pick_uniform_random_play(req, rng);
+}
+
 MoveDecision::MoveDecision(const Move& m, std::vector<Move> projected)
     : move(m), projected_remaining_moves(std::move(projected)) {}
 

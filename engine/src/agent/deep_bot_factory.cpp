@@ -44,6 +44,11 @@ po::options_description deepbot_options(DeepBot::Params& p) {
      "the opponent's leave, rather than over --opp-leaves drawn leaves")  //
     ("opp-leaves", po::value<int>(&p.opp_leaves)->default_value(p.opp_leaves),
      "the opponent's leaves each candidate is valued over, outside belief mode")  //
+    ("explore-moves", po::value<int>(&p.explore_moves)->default_value(p.explore_moves),
+     "a random opening's exploratory move: among this many of the best values")  //
+    ("explore-temperature",
+     po::value<double>(&p.explore_temperature)->default_value(p.explore_temperature),
+     "a random opening's exploratory move: the temperature, in win probability")  //
     ("seed", po::value<uint64_t>(&p.seed), "the leaves' quantile jitter (default: SeedProducer)");
   return desc;
 }
@@ -54,6 +59,9 @@ void validate(const DeepBot::Params& p) {
     throw util::CleanException("deepbot: --leave-inference is required");
   if (p.candidates < 0) throw util::CleanException("deepbot: --candidates must be 0 or more");
   if (p.opp_leaves < 1) throw util::CleanException("deepbot: --opp-leaves must be positive");
+  if (p.explore_moves < 1) throw util::CleanException("deepbot: --explore-moves must be positive");
+  if (!(p.explore_temperature > 0))
+    throw util::CleanException("deepbot: --explore-temperature must be positive");
 }
 
 // The leaf network the factory serves, or the playouts that stand in for it.

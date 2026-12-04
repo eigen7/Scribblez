@@ -21,9 +21,13 @@
 //     is the greedy player of docs/plans/deep_bot.md's self-play.
 // It plays the best value, the earlier candidate (the better static equity)
 // on ties, and its decision reports the candidates' values
-// (MoveDecision::values). With every legal move as a candidate, each
-// turn's decision also reports its prefilter record (MoveDecision::prefilter,
-// agent/prefilter_turn.h) for the .prefilter sidecar. A candidate that empties
+// (MoveDecision::values). At a random opening's turn its exploratory move
+// draws among its `explore_moves` best values instead, each with probability
+// proportional to exp(value / `explore_temperature`)
+// (docs/plans/deep_bot_cheap_self_play.md, "Exploration"). With every legal
+// move as a candidate, each turn's decision also reports its prefilter record
+// (MoveDecision::prefilter, agent/prefilter_turn.h) for the .prefilter
+// sidecar. A candidate that empties
 // the bag is valued like any other, since the leaf trains on every turn the
 // game did not end at. Hidden leaves only, before the endgame:
 // EndgameAgent<DeepBot> solves the turns with the bag empty.
@@ -92,6 +96,10 @@ class DeepBot : public Agent {
     // draws in known mode. Needs a leaf network, not a noisy leaf.
     bool belief_mode = false;
     int opp_leaves = 16;  // the opponent's leaves each candidate is valued over
+    // An exploratory move's draw: among the best `explore_moves` values, at
+    // this temperature in win probability.
+    int explore_moves = 5;
+    double explore_temperature = 0.02;
     uint64_t seed = 0;
   };
 
@@ -112,6 +120,7 @@ class DeepBot : public Agent {
   DeepBot(const Params& params, Backend backend);
 
   MoveDecision make_move(const MoveRequest& req) override;
+  MoveDecision exploratory_move(const MoveRequest& req, std::mt19937_64& rng) override;
   void begin_game(const BeginGameRequest& req) override;
   void observe_turn(const MoveRequest& req) override;
   void observe_move(const Move& move) override;
@@ -169,5 +178,11 @@ size_t best_value(const std::vector<CandidateValue>& values);
 // The prefilter record of a turn whose every legal move `values` holds, in
 // static equity's order.
 PrefilterTurn prefilter_turn(const std::vector<CandidateValue>& values);
+
+// An exploratory draw's index into `values`: one of the `moves` best (the
+// earlier on ties), with probability proportional to
+// exp(value / `temperature`).
+size_t explore_pick(const std::vector<CandidateValue>& values, int moves, double temperature,
+                    std::mt19937_64& rng);
 
 }  // namespace scribblez

@@ -31,8 +31,9 @@ class Game {
   // so interactive play and strength benchmarks always exercise the agents.
   void set_respect_projections(bool on);
 
-  // Play the first `plies` turns uniformly at random instead of asking the
-  // agents, to reach off-policy positions (especially unusual leaves) that
+  // Play the first `plies` turns as the agents' exploratory moves
+  // (Agent::exploratory_move, uniformly random by default) instead of their
+  // own, to reach off-policy positions (especially unusual leaves) that
   // self-play would never visit. Agents still see these moves via
   // observe_move().
   void set_random_opening(int plies);

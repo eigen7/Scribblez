@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <span>
 #include <utility>
 
@@ -43,6 +44,22 @@ size_t best_value(const std::vector<CandidateValue>& values) {
   for (size_t i = 1; i < values.size(); ++i)
     if (values[i].value > values[best].value) best = i;
   return best;
+}
+
+size_t explore_pick(const std::vector<CandidateValue>& values, int moves, double temperature,
+                    std::mt19937_64& rng) {
+  // (-value, index) sorts best first, the earlier index on ties.
+  std::vector<std::pair<double, size_t>> ranked;
+  ranked.reserve(values.size());
+  for (size_t i = 0; i < values.size(); ++i) ranked.emplace_back(-values[i].value, i);
+  const size_t n = std::min(ranked.size(), size_t(moves));
+  std::partial_sort(ranked.begin(), ranked.begin() + ptrdiff_t(n), ranked.end());
+  std::vector<double> weights(n);
+  // Relative to the best, so no weight overflows at a low temperature.
+  for (size_t i = 0; i < n; ++i)
+    weights[i] = std::exp((ranked[0].first - ranked[i].first) / temperature);
+  std::discrete_distribution<size_t> pick(weights.begin(), weights.end());
+  return ranked[pick(rng)].second;
 }
 
 PrefilterTurn prefilter_turn(const std::vector<CandidateValue>& values) {
@@ -107,6 +124,16 @@ MoveDecision DeepBot::make_move(const MoveRequest& req) {
   decision.values = valued(req, moves, q);
   decision.move = decision.values[best_value(decision.values)].move;
   if (params_.candidates == 0) decision.prefilter = prefilter_turn(decision.values);
+  return decision;
+}
+
+MoveDecision DeepBot::exploratory_move(const MoveRequest& req, std::mt19937_64& rng) {
+  MoveDecision decision = make_move(req);
+  if (decision.values.size() > 1) {
+    const size_t i =
+      explore_pick(decision.values, params_.explore_moves, params_.explore_temperature, rng);
+    decision.move = decision.values[i].move;
+  }
   return decision;
 }
 
