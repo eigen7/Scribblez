@@ -1,7 +1,10 @@
 # DeepBot: continuous training on searched labels
 
-**Status: proposed 2026-11-24, not built.** What each phase measures shapes
-the next one. No pass or kill thresholds are fixed in advance.
+**Status: phases 0-6 built; self-play's labeled turns superseded
+2026-12-04** by [deep_bot_cheap_self_play.md](deep_bot_cheap_self_play.md):
+normal turns at static equity's top 50, no search in self-play, exploration
+before the first training row, and game-result targets. The belief-input leaf,
+continuous training, the prefilter research and the Positions tab stand.
 
 **Decision.** Replace deep_bot_generation's recipe with an AlphaZero-like one,
 in four parts:
