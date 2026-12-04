@@ -480,13 +480,6 @@ TEST(DeepBot, BeliefModeRefusesANoisyLeaf) {
 
 namespace {
 
-DeepBot::Params labeling_params(double p) {
-  DeepBot::Params params = belief_params(4);
-  params.label_probability = p;
-  params.search = {.candidates = 3, .deals = 2, .first_deals = 2, .plies = 2, .ply_moves = 3};
-  return params;
-}
-
 // A game of `bot`, in seat 0, against HastyBot from a fixed deal.
 GameLogStorage play_log(Agent& bot) {
   HastyBot hasty({.thread_id = 0, .name = "HastyBot"});
@@ -495,62 +488,14 @@ GameLogStorage play_log(Agent& bot) {
   return g.extract_log();
 }
 
-// Seat 0's turns with tiles in the bag and a choice among DeepBot's
-// candidates: the turns a labeling DeepBot can search.
-int searchable_turns(const GameLogStorage& log) {
+// Seat 0's turns with tiles in the bag: the turns DeepBot values.
+int valued_turns(const GameLogStorage& log) {
   int n = 0;
   for (const TurnRecord& t : log.turns) n += t.player == 0 && t.bag_size_before > 0 ? 1 : 0;
   return n;
 }
 
 }  // namespace
-
-TEST(DeepBot, ALabeledTurnPlaysTheSearchsBestAndTheGameRecordsIt) {
-  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
-  DeepBot bot(labeling_params(1.0),
-              backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
-  const GameLogStorage log = play_log(bot);
-  ASSERT_GT(log.labels.size(), 5u);
-  // Every turn with a choice is labeled; one with a lone move is not.
-  EXPECT_LE(int(log.labels.size()), searchable_turns(log));
-  EXPECT_GE(int(log.labels.size()), searchable_turns(log) - 2);
-  for (const LabeledTurn& t : log.labels) {
-    const TurnRecord& rec = log.turns[size_t(t.turn)];
-    EXPECT_EQ(rec.player, 0);
-    EXPECT_GT(rec.bag_size_before, 0);
-    EXPECT_EQ(rec.move, t.search->candidates[t.search->best].move);
-    EXPECT_EQ(t.search->params.candidates, 3);
-  }
-}
-
-TEST(DeepBot, LabelsNoTurnByDefault) {
-  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
-  DeepBot bot(belief_params(4),
-              backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
-  EXPECT_TRUE(play_log(bot).labels.empty());
-}
-
-TEST(DeepBot, LabelsTheShareOfTurnsItsSeedDraws) {
-  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
-  std::vector<int> turns[2];
-  for (std::vector<int>& out : turns) {
-    DeepBot bot(labeling_params(0.5),
-                backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
-    const GameLogStorage log = play_log(bot);
-    for (const LabeledTurn& t : log.labels) out.push_back(t.turn);
-    EXPECT_GT(int(out.size()), 0);
-    EXPECT_LT(int(out.size()), searchable_turns(log));
-  }
-  EXPECT_EQ(turns[0], turns[1]);
-}
-
-TEST(DeepBot, LabeledTurnsNeedBeliefMode) {
-  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
-  DeepBot::Params p = labeling_params(0.5);
-  p.belief_mode = false;
-  EXPECT_THROW(DeepBot(p, backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf()))),
-               util::Exception);
-}
 
 // The values in static equity's order: the best at rank 30, the best of the
 // top 5 at rank 2, of the top 20 at rank 12.
@@ -572,7 +517,7 @@ TEST(DeepBot, AGreedyPlayerRecordsEveryTurnsPrefilterAndACappedOneNone) {
   DeepBot greedy(belief_params(0),
                  backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
   const GameLogStorage log = play_log(greedy);
-  ASSERT_EQ(int(log.prefilter.size()), searchable_turns(log));
+  ASSERT_EQ(int(log.prefilter.size()), valued_turns(log));
   for (const PrefilteredTurn& t : log.prefilter) {
     EXPECT_EQ(log.turns[size_t(t.turn)].player, 0);
     EXPECT_GE(t.record.best_rank, 1);

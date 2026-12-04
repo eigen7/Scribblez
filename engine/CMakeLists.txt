@@ -93,7 +93,6 @@ add_library(scribblez_core STATIC
   src/belief/rack_inference.cpp
   src/data/forgone_play_log.cpp
   src/data/belief_log.cpp
-  src/data/label_log.cpp
   src/data/prefilter_log.cpp
   src/data/sidecar_io.cpp
   src/data/slog_sampling.cpp
@@ -444,7 +443,7 @@ if(SCRIBBLEZ_BUILD_TESTS)
     tests/test_hasty_rollout_task.cpp
     tests/test_leave_sampler.cpp
     tests/test_belief_log.cpp
-    tests/test_label_log.cpp
+    tests/test_prefilter_log.cpp
     tests/test_leave_value_arrays.cpp
     tests/test_rack_inference.cpp
     tests/test_square_fates.cpp

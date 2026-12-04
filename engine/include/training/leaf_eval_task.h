@@ -22,28 +22,18 @@
 
 namespace scribblez {
 
-// 1 for a searched row (data/label_log.h), whose value target is a labeled
-// turn's search of a candidate the game may not have played, so the targets
-// read from the game's future do not hold for it; 0 for a row of the game's
-// own move.
-struct SearchedTarget {
-  static constexpr const char* kName = "searched";
-  static constexpr int kDims[] = {1};
-};
-
 struct LeafEvalTask {
   static constexpr bool kRecordsSquareFates = true;
   static constexpr int kInputFloats = LeafEvalInputEncoder::kInputFloats;
   // WldTarget, ScoreDiffTarget, OwnershipTarget, SquarePointsTarget,
-  // GoingOutTarget, EndPointsTarget, then SearchedTarget.
+  // GoingOutTarget, then EndPointsTarget.
   static constexpr int kWldOffset = 0;
   static constexpr int kScoreDiffOffset = kWldOffset + WldTarget::kDims[0];
   static constexpr int kOwnershipOffset = kScoreDiffOffset + ScoreDiffTarget::kDims[0];
   static constexpr int kSquarePointsOffset = kOwnershipOffset + kBoardCells;
   static constexpr int kGoingOutOffset = kSquarePointsOffset + kBoardCells;
   static constexpr int kEndPointsOffset = kGoingOutOffset + GoingOutTarget::kDims[0];
-  static constexpr int kSearchedOffset = kEndPointsOffset + EndPointsTarget::kDims[0];
-  static constexpr int kLabelFloats = kSearchedOffset + SearchedTarget::kDims[0];
+  static constexpr int kLabelFloats = kEndPointsOffset + EndPointsTarget::kDims[0];
   static constexpr int kRowFloats = kInputFloats + kLabelFloats;
 
   // Reads HastyEquity's leave values, which must be initialized.

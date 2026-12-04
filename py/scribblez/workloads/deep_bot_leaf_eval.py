@@ -93,14 +93,6 @@ class DeepBotLeafEvalParams:
         "the fraction of training rows in belief mode, reading the opponent's leave as the "
         "mover's belief about it (the generation's .belief sidecars) instead of the true leave",
     )
-    rows_per_labeled_turn: int = param(
-        0,
-        "searched rows trained per labeled turn per generation, from the generations' .labels "
-        "sidecars (engine data/label_log.h), besides the game rows; 0 = none",
-    )
-    result_mix: float = param(
-        0.0, "the game result's share of the played move's searched belief-mode target"
-    )
     # Optimization.
     batch_size: int = param(256, "minibatch size")
     optimizer: str = param(

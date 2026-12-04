@@ -39,17 +39,11 @@ mover's side (engine training/game_end_targets.h). docs/plans/subtree_bot.md
 ("The search network") gives their purpose: sims complete their maps and
 end-of-game outcomes with them, and residuals against them are evidence.
 
-A searched row (engine data/label_log.h) values a candidate of a labeled turn
-by the turn's search, and the game may not have played the candidate, so only
-its wld target holds: the other heads' losses skip it (its `searched` target
-is 1).
-
 In training mode the model also outputs norm_input, the mean square of its
 normalization layers' inputs (norm_inputs.py), which the loss holds down so
 the engine can serve the leaf in FP16.
 """
 
-import functools
 from dataclasses import dataclass
 
 import torch
@@ -59,7 +53,6 @@ import torch.nn.functional as F
 from scribblez.ffi import format_layout
 from scribblez.norm_inputs import NormInputSquares
 from scribblez.position_eval.model import (
-    MAD_TO_STD,
     Head,
     HeadedModel,
     HeadLoss,
@@ -222,48 +215,13 @@ def _masked_mean(values: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     return (values * mask).sum() / mask.sum().clamp(min=1)
 
 
-def game_rows(targets: dict[str, torch.Tensor]) -> torch.Tensor:
-    """(B,) 1.0 for a row of the game's own move, 0.0 for a searched row."""
-    return 1.0 - targets["searched"][:, 0]
-
-
-def game_row_targets(targets: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    """`targets` with each searched row's squares filled and its game
-    unfinished, so the per-square and end-of-game losses, which skip those,
-    skip the row."""
-    searched = targets["searched"][:, 0] == 1
-    ownership = targets["ownership"].masked_fill(searched[:, None, None], FILLED)
-    going_out = targets["going_out"].masked_fill(searched[:, None], UNLABELLED)
-    return {**targets, "ownership": ownership, "going_out": going_out}
-
-
 class SoftWldHead(WldHead):
-    """WldHead trained by cross-entropy against the target's probabilities: a
-    game row's one-hot outcome, or a searched row's search value."""
+    """WldHead trained by cross-entropy against the target's probabilities,
+    which for a game row's one-hot outcome is WldHead's own loss."""
 
     def loss(self, outputs, targets, cfg):
         ce = F.cross_entropy(outputs["wld"], targets["wld"])
         return HeadLoss(cfg.lambda_wld * ce, {"wld": ce})
-
-
-class GameScoreDiffHead(ScoreDiffHead):
-    """ScoreDiffHead on the game rows alone: a searched row's final score is
-    the game's, which may not have played its candidate."""
-
-    target_keys = ("score_diff", "searched")
-
-    def loss(self, outputs, targets, cfg):
-        mean = outputs["score_diff"][:, 0]
-        std = outputs["score_diff"][:, 1]
-        target = targets["score_diff"].squeeze(1)
-        game = game_rows(targets).to(mean.dtype)
-        huber = functools.partial(F.huber_loss, reduction="none")
-        loss_mean = _masked_mean(huber(mean, target, delta=cfg.huber_delta_mean), game)
-        std_target = (mean.detach() - target).abs() * MAD_TO_STD
-        loss_std = _masked_mean(huber(std, std_target, delta=cfg.huber_delta_std), game)
-        total = loss_mean + loss_std
-        reported = {"score_diff": total, "score_diff_mean": loss_mean, "score_diff_std": loss_std}
-        return HeadLoss(cfg.lambda_sd * total, reported)
 
 
 def moment_losses(
@@ -402,7 +360,7 @@ class LeafEvalModel(HeadedModel):
         value_in = 3 * shape.width
         heads = (
             SoftWldHead(value_in),
-            GameScoreDiffHead(value_in),
+            ScoreDiffHead(value_in),
             OwnershipHead(shape.width),
             SquarePointsHead(shape.width),
             GoingOutHead(value_in),
@@ -432,9 +390,8 @@ class LeafEvalModel(HeadedModel):
         cfg: LeafLossConfig,
     ) -> dict[str, torch.Tensor]:
         """The heads' losses plus the norm-input penalty, of a training-mode
-        forward's outputs. The heads that read the game's future skip the
-        searched rows."""
-        losses = super().compute_loss(outputs, game_row_targets(targets), cfg)
+        forward's outputs."""
+        losses = super().compute_loss(outputs, targets, cfg)
         losses["total"] = losses["total"] + cfg.lambda_norm_input * outputs[NORM_INPUT]
         losses[NORM_INPUT] = outputs[NORM_INPUT]
         return losses
