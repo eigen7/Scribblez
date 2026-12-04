@@ -401,6 +401,7 @@ TASK_CODES = {
     "rack_inference": 1,
     "public_rack_inference": 2,
     "value_net": 3,
+    "draw_value": 4,
 }
 
 

@@ -42,7 +42,16 @@ struct Sidecars {
 //   kValueNet       -- ValueNetTask rows; one per turn from the eligible
 //                      region's start that the game did not end at, always
 //                      post-move. Its labels are the game's outcome.
-enum class DecodeTask { kPositionEval, kRackInference, kPublicRackInference, kValueNet };
+//   kDrawValue      -- DrawValueTask rows; one per eligible turn, for the
+//                      refill after its move. Its labels are the game's
+//                      outcome from the drawer's side.
+enum class DecodeTask {
+  kPositionEval,
+  kRackInference,
+  kPublicRackInference,
+  kValueNet,
+  kDrawValue
+};
 
 class BlockDecoder {
  public:
@@ -122,6 +131,10 @@ class BlockDecoder {
   OppLeaveOverride opp_leave_override(const char* buf, const std::string& path, uint32_t game_idx,
                                       uint32_t turn_idx, int opp_leave,
                                       const BeliefSidecar* belief);
+  // The draw network's row of the refill after `g`'s turn `turn_idx`
+  // (training/draw_value_task.h), written to `out`.
+  void decode_draw_row(const GameLog& g, uint32_t game_idx, uint32_t turn_idx, bool transpose,
+                       float* out);
 
   DecodeTask task_;
   int row_floats_;
@@ -130,6 +143,7 @@ class BlockDecoder {
   // What the last opp_leave_override pointed into.
   LeaveBelief opp_belief_;
   Rack opp_draw_;
+  std::vector<float> context_;  // a draw row's context, as a value network row
 };
 
 }  // namespace binlog

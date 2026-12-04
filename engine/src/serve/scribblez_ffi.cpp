@@ -20,6 +20,7 @@
 #include "sim/sim_runner.h"
 #include "sim/win_pct_table.h"
 #include "sim/win_table_feature.h"
+#include "training/draw_value_task.h"
 #include "training/footprint_collapse.h"
 #include "training/position_eval_analysis.h"
 #include "training/rack_inference_task.h"
@@ -181,6 +182,23 @@ const ScribblezShape kValueNetInputShapes[] = {
   {nullptr, nullptr, 0, 0},
 };
 
+constexpr int kDrawDims[1] = {scribblez::DrawInput::kDims[0]};
+
+const ScribblezShape kDrawValueInputShapes[] = {
+  {"input_spatial", kValueNetSpatialDims, 3, -1},
+  {"input_scalar", kValueNetScalarDims, 1, -1},
+  {scribblez::DrawInput::kName, kDrawDims, 1, -1},
+  {nullptr, nullptr, 0, 0},
+};
+
+const ScribblezShape kDrawValueTargetShapes[] = {
+  {scribblez::WldTarget::kName, scribblez::WldTarget::kDims, 1, 0},
+  {scribblez::BagTarget::kName, scribblez::BagTarget::kDims, 1, 1},
+  {scribblez::DrewTarget::kName, scribblez::DrewTarget::kDims, 1, 2},
+  {scribblez::EventTarget::kName, scribblez::EventTarget::kDims, 1, 3},
+  {nullptr, nullptr, 0, 0},
+};
+
 const ScribblezShape kValueNetTargetShapes[] = {
   {scribblez::WldTarget::kName, scribblez::WldTarget::kDims, 1, 0},
   {scribblez::ScoreDiffTarget::kName, scribblez::ScoreDiffTarget::kDims, 1, 1},
@@ -204,6 +222,8 @@ std::optional<scribblez::binlog::DecodeTask> decode_task(int code) {
       return DecodeTask::kPublicRackInference;
     case 3:
       return DecodeTask::kValueNet;
+    case 4:
+      return DecodeTask::kDrawValue;
   }
   return std::nullopt;
 }
@@ -211,7 +231,8 @@ std::optional<scribblez::binlog::DecodeTask> decode_task(int code) {
 // Loads what a task's rows read beyond the session: HastyBot's leave values for
 // the value network task. Throws if they cannot load.
 void prepare_task(scribblez::binlog::DecodeTask task) {
-  if (task == scribblez::binlog::DecodeTask::kValueNet) {
+  if (task == scribblez::binlog::DecodeTask::kValueNet ||
+      task == scribblez::binlog::DecodeTask::kDrawValue) {
     scribblez::HastyEquity::ensure_initialized(scribblez::Lexicon::instance().name());
   }
 }
@@ -236,6 +257,8 @@ TaskShapes task_shapes(const ScribblezSession* s, int code) {
       return {kRackInferenceInputShapes, kRackInferenceTargetShapes};
     case DecodeTask::kValueNet:
       return {kValueNetInputShapes, kValueNetTargetShapes};
+    case DecodeTask::kDrawValue:
+      return {kDrawValueInputShapes, kDrawValueTargetShapes};
   }
   return {nullptr, nullptr};
 }
