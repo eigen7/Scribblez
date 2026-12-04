@@ -5,9 +5,10 @@ It starts both units from the tag's seeds (deep_bot/units.py) and publishes
 them as release 0, which every generator plays. Per generation `g`, once
 self-play has completed it:
 
-1. it scores the newest release's models and release 0's on generation `g`,
-   which none of them has trained on, and summarizes its prefilter records
-   (deep_bot/prefilter.py);
+1. it scores the newest release's models on a sample of generation `g`'s
+   games (`score_games`), which no release has trained on, and release 0's
+   every `baseline_every_generations` generations, and it summarizes the
+   generation's prefilter records (deep_bot/prefilter.py);
 2. it trains each unit one epoch over its own window ending at `g`;
 3. it publishes release `g + 1`, the two exports then the manifest, then the
    rolling checkpoint of both models and optimizers, the cursor, the
@@ -22,15 +23,18 @@ later tag of this workload seeds from (deep_bot/unit_set.py).
 
 import functools
 import os
+import random
 import sys
 import time
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import torch
 
 from scribblez import params as params_mod
 from scribblez.deep_bot import KINDS, LAYOUT, LEAF, LEAVE, prefilter, release, unit_set, units
 from scribblez.deep_bot.seeds import seed_path
+from scribblez.ffi import read_file_header
 from scribblez.generational import data_home, lifecycle, state_pair
 from scribblez.generational.checkpoint import GenerationalState
 from scribblez.generational.controls import CpuController, default_controls
@@ -57,12 +61,29 @@ class DeepBotState(GenerationalState):
     leaf_rows: int = 0
 
 
-def evaluate_generation(by_kind: dict, gen_dir, cpu) -> dict:
-    """Each model's metrics on the games of `gen_dir`, under its name."""
+def evaluate_generation(by_kind: dict, slogs: list[Path], cpu) -> dict:
+    """Each model's metrics on the games of `slogs`, under its name."""
     return {
-        **unit_set.prefixed(f"{LEAVE}_", by_kind[LEAVE].evaluate(gen_dir, cpu)),
-        **unit_set.prefixed(f"{LEAF}_", by_kind[LEAF].evaluate(gen_dir, cpu)),
+        **unit_set.prefixed(f"{LEAVE}_", by_kind[LEAVE].evaluate(slogs, cpu)),
+        **unit_set.prefixed(f"{LEAF}_", by_kind[LEAF].evaluate(slogs, cpu)),
     }
+
+
+def scoring_sample(gen_dir: Path, games: int, generation: int) -> list[Path]:
+    """The chunks a generation is scored on: whole chunks of `gen_dir`, in an
+    order `generation` seeds, until they hold `games` games; every chunk at
+    `games` 0."""
+    chunks = sorted(gen_dir.glob("*.slog"))
+    if games <= 0:
+        return chunks
+    random.Random(generation).shuffle(chunks)
+    sample, held = [], 0
+    for chunk in chunks:
+        if held >= games:
+            break
+        sample.append(chunk)
+        held += read_file_header(chunk)[0]
+    return sorted(sample)
 
 
 def export_provenance(kind: str, tag: str, number: int) -> dict:
@@ -135,8 +156,13 @@ def run_one_generation(by_kind, baseline, recorder, paths, params, state, ctx):
     gen = state.generation_index
     gen_dir = paths.generation_dir(gen)
     t0 = time.time()
-    record = {"epoch": gen, **evaluate_generation(by_kind, gen_dir, ctx["cpu"])}
-    record |= unit_set.prefixed(BASELINE, evaluate_generation(baseline, gen_dir, ctx["cpu"]))
+    sample = scoring_sample(gen_dir, params.score_games, gen)
+    newest = evaluate_generation(by_kind, sample, ctx["cpu"])
+    record = {"epoch": gen, **newest}
+    if gen == 0:
+        record |= unit_set.prefixed(BASELINE, newest)  # release 0 is the newest
+    elif gen % params.baseline_every_generations == 0:
+        record |= unit_set.prefixed(BASELINE, evaluate_generation(baseline, sample, ctx["cpu"]))
     summary = prefilter.summary(prefilter.entries(gen_dir))
     record |= prefilter.metrics(summary)
     t_train = time.time()
