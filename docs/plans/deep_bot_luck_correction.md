@@ -243,6 +243,20 @@ equal games, is what answers that.
      minimizes the variance is 1.22, which removes 10.1%. A row's luck has
      an SD of 0.13 (median magnitude 0.06, 90th percentile 0.23), and 32% of
      the corrected targets fall outside [0, 1].
+   - **Training side built:** the value network's `wld_loss` (`cross_entropy`,
+     or `expected_score_mse`, which the correction needs) and `luck_weight`,
+     two params so a comparison can change the targets alone; `deep_bot`'s
+     `luck_samples` (default 64, so chunks carry `.luck` from now on),
+     `value_wld_loss` and `value_luck_weight` (default 0, the correction
+     off); and the trainer's held-out `value_eval_target_var_raw`,
+     `value_eval_target_var_luck` and `value_eval_luck_noise_cut_min`.
+   - **The noise it removes:** the model's squared error against the raw
+     results bounds their noise variance from above, and the correction
+     lowers it by exactly the noise variance it removes, so the two errors'
+     relative gap is a lower bound on the share of the noise removed. On
+     3,000 fresh games scored by v2's value network at release 27: 0.128
+     raw, 0.106 corrected, at least 17% of the noise removed, against 3.6%
+     more time per game.
 2. **The draw network:** the model family, its export and parity, the
    batched service in the generators, and its trainer unit. Generators write
    both functions' terms, and the variance metrics compare them.
