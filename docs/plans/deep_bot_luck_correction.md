@@ -278,6 +278,16 @@ equal games, is what answers that.
      10.5%. The network's training loss flattens (0.424, 0.414, then 0.410
      by the sixth epoch), so it is not short of epochs: on this data it
      reads the draw less well than the leave table does.
+   - **Two changes, on the same data, 4 epochs each:**
+     - *Residual:* the head learns a correction to the baseline's logit
+       (`draw_net/baseline.py`, the engine's rater in numpy, whose luck
+       correlates with the engine's at 0.984 per refill, the two sampling
+       different draws), its last layer starting at zero. It removes at
+       least **24.3%** of the noise against the baseline's 18.8%.
+     - *Tile tokens:* each drawn tile also reads its kind's register token
+       from the transformer trunk's final layer, so a draw's
+       representation depends on the board. On top of the residual: 24.3%
+       again, nothing added.
 3. **Training on it:** a run with `value_luck=network`, compared against one
    without the correction at equal games.
 
