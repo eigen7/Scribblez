@@ -134,6 +134,7 @@ def _model_rows(model, raw: dict, device) -> dict[str, np.ndarray]:
             out["score_diff"][:, 0].float().cpu().numpy() - raw["score_diff"][:, 0].numpy()
         ),
         "outcome": wld[:, 0] + 0.5 * wld[:, 1],
+        "luck": raw["luck"].numpy()[:, 0],
         "pool": _seat_sizes(raw["input_scalar"].numpy())[2],
         "bag_empty": refills_empty_bag(raw["input_scalar"].numpy()),
         "features": win_table_features(raw["input_scalar"].numpy()),
@@ -177,6 +178,31 @@ def _row_subsets(rows: dict[str, np.ndarray]) -> list[tuple[str, np.ndarray]]:
     return out
 
 
+def luck_metrics(rows: dict[str, np.ndarray]) -> dict[str, float]:
+    """Where the rows read luck (the .luck sidecars, data/luck_log.h): the
+    expected-score target's variance, raw and corrected at full weight, and the
+    model's squared error against each. The corrected error is lower by the
+    noise variance the correction removes, as the luck is uncorrelated with
+    the model's error, and the raw error bounds the noise variance from above,
+    so the two errors' relative gap, `eval_luck_noise_cut_min`, is a lower
+    bound on the share of the targets' noise the correction removes.
+    Empty for rows without luck."""
+    luck = rows["luck"]
+    if not luck.any():
+        return {}
+    outcome, expected = rows["outcome"], rows["expected"]
+    corrected = outcome - luck
+    raw_err = float(np.mean((expected - outcome) ** 2))
+    luck_err = float(np.mean((expected - corrected) ** 2))
+    return {
+        "eval_target_var_raw": float(outcome.var()),
+        "eval_target_var_luck": float(corrected.var()),
+        "eval_model_mse_raw": raw_err,
+        "eval_model_mse_luck": luck_err,
+        "eval_luck_noise_cut_min": (raw_err - luck_err) / max(raw_err, 1e-9),
+    }
+
+
 def eval_metrics(rows: dict[str, np.ndarray], expected: dict[str, np.ndarray]) -> dict[str, float]:
     squares = max(float(rows["empty_squares"].sum()), 1.0)
     sq_err = float(rows["points_sq_err_sum"].sum())
@@ -193,6 +219,7 @@ def eval_metrics(rows: dict[str, np.ndarray], expected: dict[str, np.ndarray]) -
         "eval_end_points_rmse": (end_sq_err / ends) ** 0.5,
         "eval_end_points_var_ratio": float(rows["end_var"].sum()) / max(end_sq_err, 1e-9),
     }
+    m |= luck_metrics(rows)
     subsets = _row_subsets(rows)
     for subset, sel in subsets:
         if (labelled & sel).any():

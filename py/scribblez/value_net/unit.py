@@ -65,6 +65,8 @@ def loss_config(params) -> ValueLossConfig:
         lambda_going_out=params.lambda_going_out,
         lambda_end_points=params.lambda_end_points,
         lambda_norm_input=params.lambda_norm_input,
+        wld_loss=params.wld_loss,
+        luck_weight=params.luck_weight,
     )
 
 

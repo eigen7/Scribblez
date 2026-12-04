@@ -63,6 +63,7 @@ from scribblez.position_eval.model import (
 from scribblez.spatial_trunk import SpatialTrunk, mean_max_pool
 from scribblez.supply_registers import N_TILES, TILE_COUNTS
 from scribblez.trunk_arms import TRUNK_TRANSFORMER
+from scribblez.value_net.wld_loss import CROSS_ENTROPY
 
 LAYOUT = format_layout()["constants"]["value_net"]
 BOARD_CELLS = 15 * 15
@@ -201,13 +202,15 @@ class ConvTrunk(nn.Module):
 @dataclass
 class ValueLossConfig(LossConfig):
     """position_eval's loss config plus the per-square and end-of-game heads'
-    weights."""
+    weights, and the value head's loss and luck correction (SoftWldHead)."""
 
     lambda_ownership: float
     lambda_points: float
     lambda_going_out: float
     lambda_end_points: float
     lambda_norm_input: float
+    wld_loss: str = CROSS_ENTROPY
+    luck_weight: float = 0.0
 
 
 def _masked_mean(values: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
@@ -216,12 +219,26 @@ def _masked_mean(values: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
 
 
 class SoftWldHead(WldHead):
-    """WldHead trained by cross-entropy against the target's probabilities,
-    which for a game row's one-hot outcome is WldHead's own loss."""
+    """WldHead trained, by `cfg.wld_loss`, either by cross-entropy against the
+    target's probabilities, which for a game row's one-hot outcome is WldHead's
+    own loss, or by the squared error of its expected score, P(W) + P(D)/2,
+    against the result's less `cfg.luck_weight` times the row's luck: the luck
+    correction (docs/plans/deep_bot_luck_correction.md). A corrected target
+    can leave [0, 1], which cross-entropy cannot take; the squared error's
+    minimizer is still the target's mean."""
+
+    target_keys = ("wld", "luck")
 
     def loss(self, outputs, targets, cfg):
-        ce = F.cross_entropy(outputs["wld"], targets["wld"])
-        return HeadLoss(cfg.lambda_wld * ce, {"wld": ce})
+        if cfg.wld_loss == CROSS_ENTROPY:
+            loss = F.cross_entropy(outputs["wld"], targets["wld"])
+        else:
+            probs = torch.softmax(outputs["wld"].float(), dim=1)
+            expected = probs[:, 0] + 0.5 * probs[:, 1]
+            wld = targets["wld"].float()
+            target = wld[:, 0] + 0.5 * wld[:, 1] - cfg.luck_weight * targets["luck"][:, 0].float()
+            loss = F.mse_loss(expected, target)
+        return HeadLoss(cfg.lambda_wld * loss, {"wld": loss})
 
 
 def moment_losses(

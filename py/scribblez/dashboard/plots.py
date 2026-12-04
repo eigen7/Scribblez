@@ -317,6 +317,13 @@ VALUE_NET_SCORES = [
     _beside_release_0(
         "Value network: ownership cross-entropy per empty square", "value_eval_ownership_nll"
     ),
+    # The luck correction (value_net/evaluation.py's luck_metrics), where the
+    # generation's games rated their draws.
+    (
+        "Value target variance: raw and luck-corrected",
+        ["value_eval_target_var_raw", "value_eval_target_var_luck"],
+    ),
+    ("Luck correction: lower bound on the noise removed", ["value_eval_luck_noise_cut_min"]),
 ]
 
 
