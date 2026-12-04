@@ -88,18 +88,17 @@ def _deliver_chunk_dir(
     chunk_dir: Path,
     sidecar_suffixes: tuple[str, ...],
     optional_suffixes: tuple[str, ...] = (),
+    dest: str = STAGING_DIR,
 ) -> tuple[int, int]:
-    """Deliver every .slog in `chunk_dir` to staging, with a -<worker_id> stem
-    suffix for global uniqueness, each preceded by its `sidecar_suffixes`
-    sidecars and those of its `optional_suffixes` sidecars it has. Returns
-    (chunks, bytes)."""
+    """Deliver every .slog in `chunk_dir` to `dest` under the data dir, with a
+    -<worker_id> stem suffix for global uniqueness, each preceded by its
+    `sidecar_suffixes` sidecars and those of its `optional_suffixes` sidecars
+    it has. Returns (chunks, bytes)."""
     chunks, nbytes = 0, 0
     for f in sorted(chunk_dir.glob("*.slog")):
         optional = [s for s in optional_suffixes if f.with_suffix(s).exists()]
         for suffix in [*sidecar_suffixes, *optional, ".slog"]:
-            nbytes += sink.deliver(
-                f.with_suffix(suffix), f"{STAGING_DIR}/{f.stem}-{worker_id}{suffix}"
-            )
+            nbytes += sink.deliver(f.with_suffix(suffix), f"{dest}/{f.stem}-{worker_id}{suffix}")
         chunks += 1
     return chunks, nbytes
 
@@ -133,11 +132,13 @@ class Deliverer:
         worker_id: str,
         sidecar_suffixes: tuple[str, ...] = (),
         optional_suffixes: tuple[str, ...] = (),
+        side_dirs: tuple[str, ...] = (),
     ):
         self._sink = sink
         self._worker_id = worker_id
         self._sidecar_suffixes = sidecar_suffixes
         self._optional_suffixes = optional_suffixes
+        self._side_dirs = side_dirs
         self._pending = queue.Queue()
         self._done = queue.Queue()
         self._error: Exception | None = None
@@ -185,12 +186,30 @@ class Deliverer:
                     self._sidecar_suffixes,
                     self._optional_suffixes,
                 )
+                nbytes += self._deliver_side_dirs(chunk_dir)
                 self._done.put(DeliveryResult(gen_seconds, time.monotonic() - t0, chunks, nbytes))
             except Exception as e:  # noqa: BLE001 -- re-raised by collect()/drain(), not lost
                 self._error = e
                 return
             finally:
                 shutil.rmtree(chunk_dir, ignore_errors=True)
+
+    def _deliver_side_dirs(self, chunk_dir: Path) -> int:
+        """Deliver the .slog files of each of the chunk's side dirs, with
+        their sidecars, to the same-named dir under the data dir rather than
+        to staging; returns the bytes delivered."""
+        nbytes = 0
+        for side in self._side_dirs:
+            if (chunk_dir / side).is_dir():
+                nbytes += _deliver_chunk_dir(
+                    self._sink,
+                    self._worker_id,
+                    chunk_dir / side,
+                    self._sidecar_suffixes,
+                    self._optional_suffixes,
+                    dest=side,
+                )[1]
+        return nbytes
 
 
 def _publish(stats: WorkerStats, results: list[DeliveryResult], games_per_chunk: int):
@@ -246,10 +265,14 @@ def generate_cycles(
     random_opening_mean: float,
     games_per_chunk: int = GAMES_PER_CHUNK,
     optional_suffixes: tuple[str, ...] = (),
+    side_dirs: tuple[str, ...] = (),
 ) -> int:
     """`generate` with each cycle's player and sidecar writer asked of
     `next_cycle` as the cycle starts. Every chunk carries `sidecar_suffixes`,
-    whichever cycle wrote it, and those of `optional_suffixes` it has."""
+    whichever cycle wrote it, and those of `optional_suffixes` it has. The
+    .slog files of a chunk's `side_dirs`, subdirectories play_game or the
+    sidecar writer made, go with the same sidecars to the same-named dir under
+    the data dir, outside the generations."""
     if not 0 < games_per_chunk <= GAMES_PER_CHUNK:
         raise ValueError(f"games_per_chunk must be in 1..{GAMES_PER_CHUNK}, got {games_per_chunk}")
     p = ctx.params
@@ -259,7 +282,7 @@ def generate_cycles(
     stats = WorkerStats(ctx)
     print(f"worker {ctx.worker_id} ({ctx.sink.kind}): generating tag '{ctx.tag}' with {p}")
 
-    deliverer = Deliverer(ctx.sink, ctx.worker_id, sidecar_suffixes, optional_suffixes)
+    deliverer = Deliverer(ctx.sink, ctx.worker_id, sidecar_suffixes, optional_suffixes, side_dirs)
     cycle = 0
     try:
         while ctx.max_cycles == 0 or cycle < ctx.max_cycles:
