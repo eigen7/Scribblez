@@ -46,7 +46,8 @@ def rows_per_generation(params, kind: str) -> int:
 def unit_params(kind: str, seed_config: dict, params):
     """`kind`'s unit params: the seed's, with this tag's window, turns per
     game, learning rate and rows-clocks, and for the value network its share
-    of belief-mode rows, which read the .belief sidecars the generators write."""
+    of belief-mode rows, which read the .belief sidecars the generators write,
+    and its value loss and luck correction, which read the .luck sidecars."""
     cls = PARAMS_CLASSES[kind]
     seed = cls(**{f.name: seed_config[f.name] for f in fields(cls) if f.name in seed_config})
     rows = rows_per_generation(params, kind)
@@ -60,6 +61,8 @@ def unit_params(kind: str, seed_config: dict, params):
     }
     if kind == VALUE:
         changes["belief_fraction"] = params.value_belief_fraction
+        changes["wld_loss"] = params.value_wld_loss
+        changes["luck_weight"] = params.value_luck_weight
     return replace(seed, **changes)
 
 

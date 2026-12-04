@@ -122,7 +122,7 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
 
     def run_games(out_dir, player_spec, **kwargs):
         played.append(player_spec)
-        openings.append(kwargs["random_opening_mean"])
+        openings.append((kwargs["random_opening_mean"], kwargs["luck_samples"]))
         (out_dir / f"{out_dir.name}.slog").write_bytes(b"x")
         if len(played) == 1:
             # Only the first chunk's games made prefilter records, one a miss,
@@ -162,8 +162,9 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
         )
 
     assert played == [spec(0), spec(1)]
-    # Self-play opens each game with DeepBot's exploratory plies.
-    assert openings == [PARAMS.explore_plies_mean] * 2
+    # Self-play opens each game with DeepBot's exploratory plies and rates its
+    # refills' luck.
+    assert openings == [(PARAMS.explore_plies_mean, PARAMS.luck_samples)] * 2
     # The first chunk's misses get their sidecars under the same release.
     leaves = [release.export_path(paths, n, RACK) for n in (0, 1)]
     assert sidecar_models == [leaves[0], leaves[0], leaves[1]]
@@ -198,6 +199,10 @@ def test_the_policy_params_name_deepbots_options(tmp_path):
         replace(PARAMS, games_per_chunk=0)
     with pytest.raises(ParamsError, match="explore_temperature"):
         replace(PARAMS, explore_temperature=0.0)
+    with pytest.raises(ParamsError, match="value_luck_weight needs"):
+        replace(PARAMS, value_luck_weight=1.0)
+    with pytest.raises(ParamsError, match="value_luck_weight needs"):
+        replace(PARAMS, value_luck_weight=1.0, value_wld_loss="expected_score_mse", luck_samples=0)
     with pytest.raises(ParamsError, match="search_first_deals"):
         replace(PARAMS, search_first_deals=0)
 

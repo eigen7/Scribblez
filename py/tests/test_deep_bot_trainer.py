@@ -184,10 +184,20 @@ def test_a_remote_trainers_release_reaches_the_controller(tag, monkeypatch):
     assert [(home.root / rel).is_file() for rel in LAYOUT.files(0)] == [True] * 3
 
 
-def test_the_value_network_trains_the_tags_share_of_belief_mode_rows():
+def test_the_value_network_trains_the_tags_share_of_belief_mode_rows_and_its_luck():
     seed = asdict(SEED_PARAMS[VALUE])
-    params = replace(PARAMS, value_belief_fraction=0.25)
-    assert units.unit_params(VALUE, seed, params).belief_fraction == 0.25
+    params = replace(
+        PARAMS,
+        value_belief_fraction=0.25,
+        value_wld_loss="expected_score_mse",
+        value_luck_weight=0.5,
+    )
+    value = units.unit_params(VALUE, seed, params)
+    assert (value.belief_fraction, value.wld_loss, value.luck_weight) == (
+        0.25,
+        "expected_score_mse",
+        0.5,
+    )
 
 
 def test_a_generation_is_scored_on_a_seeded_sample_of_whole_chunks(chunk, tmp_path):

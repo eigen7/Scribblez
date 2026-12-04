@@ -79,9 +79,11 @@ from scribblez.workloads.selfplay_gen import (
 # The sidecars every chunk carries (write_chunk_sidecars).
 CHUNK_SIDECARS = (forgone.SUFFIX, beliefs.SUFFIX)
 # The sidecars a chunk carries where its games made what they hold, which the
-# .slog writer files beside the .slog: the greedy turns' prefilter records
-# (engine data/prefilter_log.h).
-OPTIONAL_CHUNK_SIDECARS = (prefilter.SUFFIX,)
+# .slog writer files beside the .slog: the test turns' prefilter records
+# (engine data/prefilter_log.h) and the refills' luck (engine
+# data/luck_log.h).
+LUCK_SUFFIX = ".luck"
+OPTIONAL_CHUNK_SIDECARS = (prefilter.SUFFIX, LUCK_SUFFIX)
 
 
 @dataclass(frozen=True)
@@ -159,6 +161,20 @@ class DeepBotParams:
         0.5,
         "the share of the value network's rows that read the belief rather than the true leave",
     )
+    # The luck correction (docs/plans/deep_bot_luck_correction.md): self-play
+    # rates each refill's luck, and the value network may train on its results
+    # less the luck.
+    luck_samples: int = param(
+        64, "self-play rates each refill's luck against this many draws (.luck); 0 = none"
+    )
+    value_wld_loss: str = param(
+        "cross_entropy",
+        "the value network's value loss: 'cross_entropy', or 'expected_score_mse', which "
+        "value_luck_weight needs",
+    )
+    value_luck_weight: float = param(
+        0.0, "the share of each row's luck subtracted from its result; 0 = none"
+    )
     # The prefilter research (deep_bot/prefilter.py), in self-play only:
     # about one test turn a game.
     prefilter_probability: float = param(
@@ -230,6 +246,14 @@ class DeepBotParams:
         for name in ("value_belief_fraction", "prefilter_probability"):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 raise ParamsError(f"{name} must be in [0, 1], got {getattr(self, name)}")
+        if self.luck_samples < 0 or self.value_luck_weight < 0:
+            raise ParamsError("luck_samples and value_luck_weight must be >= 0")
+        if self.value_luck_weight > 0 and (
+            self.value_wld_loss != "expected_score_mse" or self.luck_samples == 0
+        ):
+            raise ParamsError(
+                "value_luck_weight needs value_wld_loss=expected_score_mse and luck_samples > 0"
+            )
         for name in (
             "search_candidates",
             "search_ply_moves",
@@ -328,6 +352,7 @@ def run_generate(ctx: WorkerContext) -> int:
         games_per_chunk=ctx.params.games_per_chunk,
         optional_suffixes=OPTIONAL_CHUNK_SIDECARS,
         side_dirs=(prefilter.MISSES_DIR,),
+        luck_samples=ctx.params.luck_samples,
     )
 
 
