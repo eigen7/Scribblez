@@ -1,6 +1,6 @@
 #pragma once
 
-#include "belief/rack_inference.h"
+#include "belief/macondo_rack_inference.h"
 #include "data/gcg_post_move.h"
 #include "game/board.h"
 #include "game/move.h"
@@ -21,7 +21,7 @@ namespace scribblez {
 enum class LeaveCondition {
   // The leave is public: every rollout seats the opponent with it.
   kFaceUp,
-  // Each rollout samples the leave from the posterior belief::RackInferrer
+  // Each rollout samples the leave from the posterior belief::MacondoRackInferrer
   // infers from the opponent's last move. When that move carries no
   // information (a bingo, a pass, or no recorded move), the whole rack is a
   // uniform draw from the unseen pool.
@@ -79,6 +79,6 @@ struct MonteCarloResult {
 // how the rollouts spread over threads.
 MonteCarloResult run_monte_carlo(const ParsedGcgPostMove& pos, const Dictionary& dict, int n,
                                  LeaveCondition condition,
-                                 const belief::RackInferrer::Params& infer = {});
+                                 const belief::MacondoRackInferrer::Params& infer = {});
 
 }  // namespace scribblez

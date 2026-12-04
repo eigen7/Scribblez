@@ -1,4 +1,4 @@
-#include "belief/rack_inference.h"
+#include "belief/macondo_rack_inference.h"
 
 #include "belief/leave_prior.h"
 #include "util/assert.h"
@@ -23,7 +23,7 @@ Rack combine(const Rack& revealed, const Rack& hidden) {
 // Folds scored explanations into a normalized posterior. Duplicates are summed,
 // since several racks can keep the same tiles, and entries are ordered by leave
 // so a repeated inference reproduces exactly.
-RackPosterior build_posterior(const std::vector<ScoredLeave>& scored, bool exhaustive) {
+MacondoRackPosterior build_posterior(const std::vector<ScoredLeave>& scored, bool exhaustive) {
   double max_log = -std::numeric_limits<double>::infinity();
   for (const ScoredLeave& s : scored) max_log = std::max(max_log, s.log_weight);
   if (!std::isfinite(max_log)) return {};
@@ -33,13 +33,14 @@ RackPosterior build_posterior(const std::vector<ScoredLeave>& scored, bool exhau
   double total = 0.0;
   for (const auto& [leave, weight] : merged) total += weight;
 
-  std::vector<RackPosterior::Entry> entries;
+  std::vector<MacondoRackPosterior::Entry> entries;
   entries.reserve(merged.size());
   for (const auto& [leave, weight] : merged) entries.push_back({leave, weight / total});
-  std::sort(
-    entries.begin(), entries.end(),
-    [](const RackPosterior::Entry& a, const RackPosterior::Entry& b) { return a.leave < b.leave; });
-  return RackPosterior(std::move(entries), exhaustive);
+  std::sort(entries.begin(), entries.end(),
+            [](const MacondoRackPosterior::Entry& a, const MacondoRackPosterior::Entry& b) {
+              return a.leave < b.leave;
+            });
+  return MacondoRackPosterior(std::move(entries), exhaustive);
 }
 
 // Appends the readings of one hypothesis, adding `log_prior` to each reading's
@@ -73,10 +74,10 @@ std::vector<ScoredLeave> score_sampled(const EquityLikelihood& likelihood, const
 
 }  // namespace
 
-RackPosterior::RackPosterior(std::vector<Entry> entries, bool exhaustive)
+MacondoRackPosterior::MacondoRackPosterior(std::vector<Entry> entries, bool exhaustive)
     : entries_(std::move(entries)), exhaustive_(exhaustive) {}
 
-const Rack& RackPosterior::sample(double u) const {
+const Rack& MacondoRackPosterior::sample(double u) const {
   RELEASE_ASSERT(!entries_.empty());
   double cumulative = 0.0;
   for (const Entry& e : entries_) {
@@ -86,10 +87,11 @@ const Rack& RackPosterior::sample(double u) const {
   return entries_.back().leave;  // only reachable when u rounds past the total
 }
 
-RackInferrer::RackInferrer(const Dictionary& dict, const Params& params)
+MacondoRackInferrer::MacondoRackInferrer(const Dictionary& dict, const Params& params)
     : dict_(dict), params_(params) {}
 
-RackPosterior RackInferrer::infer(const OppMoveObservation& obs, uint64_t seed) const {
+MacondoRackPosterior MacondoRackInferrer::infer(const OppMoveObservation& obs,
+                                                uint64_t seed) const {
   if (obs.move.type() == MoveType::PASS) return {};
   // With a non-empty bag their rack was full. With an empty bag the whole
   // unseen pool is their rack, and there is nothing to infer.

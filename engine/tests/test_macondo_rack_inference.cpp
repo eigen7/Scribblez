@@ -1,4 +1,4 @@
-// Bayesian rack inference (belief/rack_inference.h): the hypergeometric leave
+// Macondo's Bayesian rack inference (belief/macondo_rack_inference.h): the hypergeometric leave
 // prior, the observations that carry nothing to infer, the posterior's shape,
 // and whether inference informs at all -- over a spread of racks, the leave the
 // opponent really kept should gain weight over its prior. Runs off a synthetic
@@ -6,8 +6,8 @@
 
 #include "agent/agent.h"
 #include "belief/leave_prior.h"
+#include "belief/macondo_rack_inference.h"
 #include "belief/move_likelihood.h"
-#include "belief/rack_inference.h"
 #include "game/board.h"
 #include "game/move.h"
 #include "game/rack.h"
@@ -48,10 +48,10 @@ Dictionary bingo_capable_dict() {
 
 // An opening position: an empty board and a small pool the opponent's rack was
 // drawn from.
-class RackInferenceTest : public ::testing::Test {
+class MacondoRackInferenceTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    tmp_ = scribblez::testing::make_temp_dir("scribblez_test_rack_inference");
+    tmp_ = scribblez::testing::make_temp_dir("scribblez_test_macondo_rack_inference");
     scribblez::testing::install_synthetic_hasty_equity(tmp_);
   }
   void TearDown() override { std::filesystem::remove_all(tmp_); }
@@ -90,7 +90,7 @@ class RackInferenceTest : public ::testing::Test {
   Dictionary dict_ = bingo_capable_dict();
 };
 
-double weight_of(const RackPosterior& p, const Rack& leave) {
+double weight_of(const MacondoRackPosterior& p, const Rack& leave) {
   for (int i = 0; i < p.size(); ++i)
     if (p.entry(i).leave == leave) return p.entry(i).weight;
   return 0.0;
@@ -153,33 +153,33 @@ TEST(LeavePrior, DrawingReproducesThePrior) {
       << "leave=" << hyps[j].leave.to_string();
 }
 
-TEST_F(RackInferenceTest, ABingoLeavesNothingToInfer) {
-  const RackInferrer inferrer(dict_, {});
+TEST_F(MacondoRackInferenceTest, ABingoLeavesNothingToInfer) {
+  const MacondoRackInferrer inferrer(dict_, {});
   const Move bingo = best_move(Rack::from_string("CASTERS"));
   ASSERT_EQ(bingo.num_glyphs(), RACK_SIZE);
   EXPECT_TRUE(inferrer.infer(observation_of(bingo), 1).empty());
 }
 
-TEST_F(RackInferenceTest, APassRevealsNothing) {
-  const RackInferrer inferrer(dict_, {});
+TEST_F(MacondoRackInferenceTest, APassRevealsNothing) {
+  const MacondoRackInferrer inferrer(dict_, {});
   EXPECT_TRUE(inferrer.infer(observation_of(Move::pass()), 1).empty());
 }
 
-TEST_F(RackInferenceTest, AnEmptyBagSkipsInference) {
-  const RackInferrer inferrer(dict_, {});
+TEST_F(MacondoRackInferenceTest, AnEmptyBagSkipsInference) {
+  const MacondoRackInferrer inferrer(dict_, {});
   OppMoveObservation obs = observation_of(best_move(partial_play_rack()));
   obs.pool = TileCounts::from_string("ABCDEFG");  // one rack's worth: the bag is empty
   EXPECT_TRUE(inferrer.infer(obs, 1).empty());
 }
 
-TEST_F(RackInferenceTest, PosteriorIsNormalizedOrderedAndTheRightShape) {
-  const RackInferrer inferrer(dict_, {});
+TEST_F(MacondoRackInferenceTest, PosteriorIsNormalizedOrderedAndTheRightShape) {
+  const MacondoRackInferrer inferrer(dict_, {});
   const Rack truth = partial_play_rack();
   const Move played = best_move(truth);
   const int kept = RACK_SIZE - played.num_glyphs();
   ASSERT_GT(kept, 0);
 
-  const RackPosterior posterior = inferrer.infer(observation_of(played), 1);
+  const MacondoRackPosterior posterior = inferrer.infer(observation_of(played), 1);
   ASSERT_FALSE(posterior.empty());
 
   double total = 0.0;
@@ -194,27 +194,27 @@ TEST_F(RackInferenceTest, PosteriorIsNormalizedOrderedAndTheRightShape) {
   EXPECT_NEAR(total, 1.0, 1e-9);
 }
 
-TEST_F(RackInferenceTest, SmallLeaveSpacesAreEnumeratedExactly) {
+TEST_F(MacondoRackInferenceTest, SmallLeaveSpacesAreEnumeratedExactly) {
   const Move played = best_move(partial_play_rack());
   ASSERT_LT(RACK_SIZE - played.num_glyphs(), 3);
 
-  EXPECT_TRUE(RackInferrer(dict_, {}).infer(observation_of(played), 1).exhaustive());
+  EXPECT_TRUE(MacondoRackInferrer(dict_, {}).infer(observation_of(played), 1).exhaustive());
 
-  RackInferrer::Params sampled;
+  MacondoRackInferrer::Params sampled;
   sampled.max_enumerated = 1;  // forces sampling
   sampled.samples = 200;
-  EXPECT_FALSE(RackInferrer(dict_, sampled).infer(observation_of(played), 1).exhaustive());
+  EXPECT_FALSE(MacondoRackInferrer(dict_, sampled).infer(observation_of(played), 1).exhaustive());
 }
 
-TEST_F(RackInferenceTest, SamplingIsReproducibleFromItsSeed) {
-  RackInferrer::Params params;
+TEST_F(MacondoRackInferenceTest, SamplingIsReproducibleFromItsSeed) {
+  MacondoRackInferrer::Params params;
   params.max_enumerated = 1;
   params.samples = 300;
-  const RackInferrer inferrer(dict_, params);
+  const MacondoRackInferrer inferrer(dict_, params);
   const OppMoveObservation obs = observation_of(best_move(partial_play_rack()));
 
-  const RackPosterior a = inferrer.infer(obs, 99);
-  const RackPosterior b = inferrer.infer(obs, 99);
+  const MacondoRackPosterior a = inferrer.infer(obs, 99);
+  const MacondoRackPosterior b = inferrer.infer(obs, 99);
   ASSERT_EQ(a.size(), b.size());
   for (int i = 0; i < a.size(); ++i) {
     EXPECT_TRUE(a.entry(i).leave == b.entry(i).leave);
@@ -222,14 +222,14 @@ TEST_F(RackInferenceTest, SamplingIsReproducibleFromItsSeed) {
   }
 }
 
-TEST_F(RackInferenceTest, SamplingWeightsMatchEnumerationOnASmallSpace) {
+TEST_F(MacondoRackInferenceTest, SamplingWeightsMatchEnumerationOnASmallSpace) {
   const OppMoveObservation obs = observation_of(best_move(partial_play_rack()));
-  const RackPosterior exact = RackInferrer(dict_, {}).infer(obs, 1);
+  const MacondoRackPosterior exact = MacondoRackInferrer(dict_, {}).infer(obs, 1);
 
-  RackInferrer::Params params;
+  MacondoRackInferrer::Params params;
   params.max_enumerated = 1;
   params.samples = 12000;
-  const RackPosterior sampled = RackInferrer(dict_, params).infer(obs, 5);
+  const MacondoRackPosterior sampled = MacondoRackInferrer(dict_, params).infer(obs, 5);
 
   // Importance sampling targets the same posterior, so with enough draws the
   // two paths agree. Agreement shows the sampling path correctly takes the
@@ -240,22 +240,22 @@ TEST_F(RackInferenceTest, SamplingWeightsMatchEnumerationOnASmallSpace) {
       << "leave=" << exact.entry(i).leave.to_string();
 }
 
-TEST_F(RackInferenceTest, AnExchangeInfersWhatWasKept) {
-  const RackInferrer inferrer(dict_, {});
+TEST_F(MacondoRackInferenceTest, AnExchangeInfersWhatWasKept) {
+  const MacondoRackInferrer inferrer(dict_, {});
   const Rack truth = Rack::from_string("BBCTTRC");
   const Move played = best_move(truth);
   ASSERT_EQ(played.type(), MoveType::EXCHANGE);
 
-  const RackPosterior posterior = inferrer.infer(observation_of(played), 1);
+  const MacondoRackPosterior posterior = inferrer.infer(observation_of(played), 1);
   ASSERT_FALSE(posterior.empty());
   for (int i = 0; i < posterior.size(); ++i)
     EXPECT_EQ(posterior.entry(i).leave.size(), RACK_SIZE - played.num_glyphs());
 }
 
-TEST_F(RackInferenceTest, TheTrueLeaveGainsWeightOverItsPrior) {
-  RackInferrer::Params params;
+TEST_F(MacondoRackInferenceTest, TheTrueLeaveGainsWeightOverItsPrior) {
+  MacondoRackInferrer::Params params;
   params.temperature = 3.0;  // pinned, so retuning the default cannot move the bar
-  const RackInferrer inferrer(dict_, params);
+  const MacondoRackInferrer inferrer(dict_, params);
   const std::vector<std::string> racks = {"BBCARTE", "AACERST", "ACEERST", "ABCERST",
                                           "AAERSTT", "AAABEST", "RSTTEAB", "BBTTCAE"};
 
@@ -288,20 +288,21 @@ TEST_F(RackInferenceTest, TheTrueLeaveGainsWeightOverItsPrior) {
   EXPECT_GT(total_log_ratio / scored, 0.4) << "mean information gain, in bits, over the prior";
 }
 
-TEST_F(RackInferenceTest, ALowTemperatureKeepsEveryHypothesis) {
+TEST_F(MacondoRackInferenceTest, ALowTemperatureKeepsEveryHypothesis) {
   // A sharp temperature scales equity gaps into the hundreds, where a
   // likelihood held as a plain probability underflows to zero and drops its
   // hypothesis from the posterior. Support must not depend on the temperature:
   // a hypothesis the evidence disfavours should rank last, not disappear.
   const OppMoveObservation obs = observation_of(best_move(partial_play_rack()));
-  RackInferrer::Params warm;
+  MacondoRackInferrer::Params warm;
   warm.temperature = 3.0;
-  const int support = RackInferrer(dict_, warm).infer(obs, 1).size();
+  const int support = MacondoRackInferrer(dict_, warm).infer(obs, 1).size();
   ASSERT_GT(support, 1);
 
   for (double sharp : {0.5, 0.1, 0.01, 0.001}) {
-    RackInferrer::Params params;
+    MacondoRackInferrer::Params params;
     params.temperature = sharp;
-    EXPECT_EQ(RackInferrer(dict_, params).infer(obs, 1).size(), support) << "temperature=" << sharp;
+    EXPECT_EQ(MacondoRackInferrer(dict_, params).infer(obs, 1).size(), support)
+      << "temperature=" << sharp;
   }
 }

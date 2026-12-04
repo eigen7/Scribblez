@@ -1,6 +1,6 @@
 #pragma once
 
-// Bayesian rack inference (docs/roadmap.md, track B): what the opponent's last
+// Macondo's Bayesian rack inference (docs/roadmap.md, track B): what the opponent's last
 // move says about the tiles they kept.
 //
 // posterior(leave) is proportional to prior(leave) * P(their move | leave): a
@@ -40,15 +40,15 @@ struct OppMoveObservation {
 // nothing to condition on (a bingo keeps nothing, a pass reveals nothing, and
 // with an empty bag nothing is hidden), so a consumer should draw uniformly
 // from the unseen pool.
-class RackPosterior {
+class MacondoRackPosterior {
  public:
   struct Entry {
     Rack leave;
     double weight;
   };
 
-  RackPosterior() = default;
-  RackPosterior(std::vector<Entry> entries, bool exhaustive);
+  MacondoRackPosterior() = default;
+  MacondoRackPosterior(std::vector<Entry> entries, bool exhaustive);
 
   bool empty() const { return entries_.empty(); }
   int size() const { return entries_.size(); }
@@ -68,7 +68,7 @@ class RackPosterior {
   bool exhaustive_ = false;
 };
 
-class RackInferrer {
+class MacondoRackInferrer {
  public:
   struct Params {
     // The likelihood's softmax temperature, in equity points. Set by the
@@ -86,11 +86,11 @@ class RackInferrer {
     int samples = 2000;
   };
 
-  RackInferrer(const Dictionary& dict, const Params& params);
+  MacondoRackInferrer(const Dictionary& dict, const Params& params);
 
   // `seed` drives the sampling path only; an enumerated posterior is exact and
   // ignores it.
-  RackPosterior infer(const OppMoveObservation& obs, uint64_t seed) const;
+  MacondoRackPosterior infer(const OppMoveObservation& obs, uint64_t seed) const;
 
  private:
   const Dictionary& dict_;

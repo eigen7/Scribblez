@@ -123,7 +123,7 @@ tags and results remain valid for that variant.
 
 DeepBot's rack inference is the leave inference model. A port of the
 algorithm behind Macondo's `SIMMING_INFER_BOT`
-([belief/rack_inference.h](../engine/include/belief/rack_inference.h)) also
+([belief/macondo_rack_inference.h](../engine/include/belief/macondo_rack_inference.h)) also
 exists: a hypergeometric prior over draws from the unseen pool with a
 temperature-softened static-equity likelihood. Its one consumer is offline,
 the hidden-leaves Monte Carlo ground truth of the position evaluation test

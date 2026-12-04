@@ -18,7 +18,7 @@
 // <dataset>/monte-carlo-sim-results.<condition>.json, keyed by GCG stem (e.g.
 // "pos-7"). --condition picks one condition to regenerate only its file.
 
-#include "belief/rack_inference.h"
+#include "belief/macondo_rack_inference.h"
 #include "data/gcg_post_move.h"
 #include "lexicon/dictionary.h"
 #include "lexicon/hasty_equity.h"
@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
     std::string dataset_name = "position-eval-test-dataset";
     int games = 10000;
     int threads = scribblez::util::default_thread_count();
-    scribblez::belief::RackInferrer::Params infer;
+    scribblez::belief::MacondoRackInferrer::Params infer;
     std::string condition = "both";
 
     po::options_description desc("monte_carlo_sim_tool options");

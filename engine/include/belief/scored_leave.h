@@ -7,7 +7,7 @@
 // Log space makes stages composable: combining weights is an addition that
 // cannot overflow, whereas multiplying probabilities can underflow to zero and
 // silently erase a hypothesis. Weights are normalized only at the end, into a
-// RackPosterior (rack_inference.h), whose entries are true probabilities.
+// MacondoRackPosterior (macondo_rack_inference.h), whose entries are true probabilities.
 
 #include "game/rack.h"
 

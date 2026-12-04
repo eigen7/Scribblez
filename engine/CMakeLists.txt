@@ -90,7 +90,7 @@ add_library(scribblez_core STATIC
   src/belief/slog_leave_beliefs.cpp
   src/lexicon/leave_value_arrays.cpp
   src/belief/move_likelihood.cpp
-  src/belief/rack_inference.cpp
+  src/belief/macondo_rack_inference.cpp
   src/data/forgone_play_log.cpp
   src/data/belief_log.cpp
   src/data/prefilter_log.cpp
@@ -445,7 +445,7 @@ if(SCRIBBLEZ_BUILD_TESTS)
     tests/test_belief_log.cpp
     tests/test_prefilter_log.cpp
     tests/test_leave_value_arrays.cpp
-    tests/test_rack_inference.cpp
+    tests/test_macondo_rack_inference.cpp
     tests/test_square_fates.cpp
     tests/test_web_server.cpp
     tests/test_work_pool.cpp

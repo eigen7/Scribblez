@@ -38,7 +38,7 @@ struct Rollout {
 class OppLeaveSampler {
  public:
   OppLeaveSampler(const ParsedGcgPostMove& pos, const Dictionary& dict, LeaveCondition condition,
-                  const belief::RackInferrer::Params& infer);
+                  const belief::MacondoRackInferrer::Params& infer);
 
   Rack leave(uint64_t seed) const;
 
@@ -46,16 +46,16 @@ class OppLeaveSampler {
   // Offsets the leave's RNG from the pool shuffle's, which shares the seed.
   static constexpr uint64_t kLeaveStream = 0x9E3779B97F4A7C15ULL;
   Rack fixed_;
-  belief::RackPosterior posterior_;
+  belief::MacondoRackPosterior posterior_;
 };
 
 OppLeaveSampler::OppLeaveSampler(const ParsedGcgPostMove& pos, const Dictionary& dict,
                                  LeaveCondition condition,
-                                 const belief::RackInferrer::Params& infer) {
+                                 const belief::MacondoRackInferrer::Params& infer) {
   if (condition == LeaveCondition::kFaceUp) {
     fixed_ = pos.opp_leave;
   } else if (pos.opp_observation) {
-    posterior_ = belief::RackInferrer(dict, infer).infer(*pos.opp_observation, /*seed=*/0);
+    posterior_ = belief::MacondoRackInferrer(dict, infer).infer(*pos.opp_observation, /*seed=*/0);
   }
 }
 
@@ -184,7 +184,7 @@ const char* leave_condition_name(LeaveCondition condition) {
 
 MonteCarloResult run_monte_carlo(const ParsedGcgPostMove& pos, const Dictionary& dict, int n,
                                  LeaveCondition condition,
-                                 const belief::RackInferrer::Params& infer) {
+                                 const belief::MacondoRackInferrer::Params& infer) {
   const OppLeaveSampler sampler(pos, dict, condition, infer);
   const bool face_up = condition == LeaveCondition::kFaceUp;
   const size_t rollouts = size_t(std::max(n, 0));
