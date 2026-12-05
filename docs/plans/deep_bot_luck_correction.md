@@ -176,8 +176,9 @@ and the rack model.
 - Target: the drawer's game result.
 - It is released with the others, so generation `g`'s network trained only on
   generations before `g`.
-- The first release has no network. Until one exists, generators write the
-  baseline's terms alone; the baseline needs nothing from a release.
+- Release 0's network rates as the baseline does: its residual head starts
+  at zero. A release without one, as a tag's from before the unit existed,
+  gets the baseline's terms alone; the baseline needs nothing from a release.
 
 ## Training on corrected targets
 
@@ -303,6 +304,22 @@ equal games, is what answers that.
      of the noise removed against the baseline's 19.3% on the same games,
      the openings now rated by the network too. Self-play ran at 82 games a
      second with both raters.
+   - **2c, trained in `deep_bot` (built):** the draw network is the
+     trainer's third unit (`draw_net/unit.py`), released as `draw.onnx`
+     beside the other two. It has no seed of its own: a new one takes the
+     value network's seed's shape, optimizer and trunk under a zeroed head,
+     so release 0's rates exactly as the baseline does; a tag seeded from a
+     `deep_bot` tag takes that tag's draw network. It trains one epoch a
+     generation on its window's refills (`draw_window`,
+     `draw_turns_per_game`, `draw_lr`), and the generators pass
+     `--luck-model` with each release that holds one. A tag checkpointed
+     before the unit existed resumes with a new one, and its older releases
+     rate by the baseline alone. The trainer scores it each generation:
+     `draw_eval_logloss` beside the baseline's.
+   - **Continuous, on v2:** trained on generations 23 to 26 as the trainer
+     would, from v2's release 27, about 8 s an epoch at the full window. On
+     2,000 fresh games of release 27 it removes at least 21.9% of the noise
+     against the baseline's 16.3%.
 3. **Training on it:** a run with `value_luck=network`, compared against one
    without the correction at equal games.
 
