@@ -60,14 +60,26 @@ def save(paths: TagPaths, by_kind: dict, params, state):
 
 
 def resume(by_kind: dict, paths: TagPaths, device, state_cls: type):
-    """Load the rolling checkpoint into the units, if there is one, and
-    return its cursor, a `state_cls`; else the units stay at their seeds."""
+    """Load the rolling checkpoint into the units it holds, if there is one,
+    and return its cursor, a `state_cls`. Units it does not hold, as when the
+    workload gained a model after the tag's last checkpoint, stay at their
+    seeds, their rows-clocks at the cursor's default."""
     ckpt, state = checkpoint.load(paths, device, state_cls)
     if ckpt is None:
         return state
-    models(by_kind).load_state_dict(ckpt["model_state_dict"])
-    OptimizerSet(by_kind).load_state_dict(ckpt["optimizer_state_dict"])
-    timed_print(f"Resuming at generation {state.generation_index}")
+    held = {kind: unit for kind, unit in by_kind.items() if kind in ckpt["config"]["units"]}
+    weights = {
+        key: value
+        for key, value in ckpt["model_state_dict"].items()
+        if key.split(".", 1)[0] in held
+    }
+    models(held).load_state_dict(weights)
+    OptimizerSet(held).load_state_dict(ckpt["optimizer_state_dict"])
+    fresh = sorted(set(by_kind) - set(held))
+    timed_print(
+        f"Resuming at generation {state.generation_index}"
+        + (f"; {', '.join(fresh)} at its seed" if fresh else "")
+    )
     return state
 
 

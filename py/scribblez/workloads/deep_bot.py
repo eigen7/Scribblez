@@ -28,9 +28,14 @@ chunk's .prefilter sidecar files their records, which the trainer summarizes,
 and the games whose best was outside `prefilter_keep_k` go, with their
 sidecars, to data/prefilter_misses/ (deep_bot/prefilter.py).
 
+Self-play also rates each refill's luck (docs/plans/deep_bot_luck_correction.md)
+by the baseline and, where the release holds one, by its draw network, a
+third model that starts from the value network and trains beside it; the
+chunk's .luck sidecar files both.
+
 The singleton trainer (scribblez/deep_bot/trainer.py) hosts the
 data home, scores each generation under its newest release and release 0,
-trains both models on it, and publishes them together as the next release
+trains the three models on it, and publishes them together as the next release
 (deep_bot/release.py).
 
 The measure role's slots, any number of them, play each due release as
@@ -51,7 +56,17 @@ from pathlib import Path
 from cloud.runtime_abi import RUNTIME_TORCH
 
 from scribblez import params as params_mod
-from scribblez.deep_bot import KINDS, LAYOUT, RACK, VALUE, WORKLOAD, prefilter, release, seeds
+from scribblez.deep_bot import (
+    DRAW,
+    LAYOUT,
+    RACK,
+    SEEDED,
+    VALUE,
+    WORKLOAD,
+    prefilter,
+    release,
+    seeds,
+)
 from scribblez.generational import lifecycle
 from scribblez.generational.scheduler import TICK_FOR_TASK
 from scribblez.params import ParamsError, param
@@ -84,6 +99,9 @@ CHUNK_SIDECARS = (forgone.SUFFIX, beliefs.SUFFIX)
 # data/luck_log.h).
 LUCK_SUFFIX = ".luck"
 OPTIONAL_CHUNK_SIDECARS = (prefilter.SUFFIX, LUCK_SUFFIX)
+# The samples the draw network rates each refill's draw against, beside the
+# actual draw: the engine's nn::kDrawRatings - 1 (nn/model_specs.h).
+DRAW_SAMPLES = 64
 
 
 @dataclass(frozen=True)
@@ -91,7 +109,7 @@ class DeepBotParams:
     # The seeds.
     seed_tag: str = param(
         "",
-        "deep_bot tag whose rolling checkpoint seeds both models: the previous "
+        "deep_bot tag whose rolling checkpoint seeds the models: the previous "
         "generation. Empty: seed from seed_rack_tag and seed_value_tag",
     )
     seed_rack_tag: str = param(
@@ -157,6 +175,10 @@ class DeepBotParams:
     value_turns_per_game: int = param(
         5, "value network: turns trained per game per generation; 0 = every eligible turn"
     )
+    draw_window: int = param(4, "generations the draw network trains over")
+    draw_turns_per_game: int = param(
+        5, "draw network: refills trained per game per generation; 0 = every one"
+    )
     value_belief_fraction: float = param(
         0.5,
         "the share of the value network's rows that read the belief rather than the true leave",
@@ -165,7 +187,9 @@ class DeepBotParams:
     # rates each refill's luck, and the value network may train on its results
     # less the luck.
     luck_samples: int = param(
-        64, "self-play rates each refill's luck against this many draws (.luck); 0 = none"
+        DRAW_SAMPLES,
+        f"self-play rates each refill's luck against this many draws (.luck): "
+        f"{DRAW_SAMPLES}, which the draw network needs, or 0 = none",
     )
     value_wld_loss: str = param(
         "cross_entropy",
@@ -199,6 +223,7 @@ class DeepBotParams:
     )
     rack_lr: float = param(0.0, "rack inference learning rate; 0 = its optimizer arm's default")
     value_lr: float = param(0.0, "value network learning rate; 0 = its optimizer arm's default")
+    draw_lr: float = param(0.0, "draw network learning rate; 0 = its optimizer arm's default")
     # The trainer's held-out scores of each generation, before it trains on it.
     score_games: int = param(
         1000, "games of each generation the trainer scores the newest release on; 0 = all"
@@ -229,7 +254,7 @@ class DeepBotParams:
     def __post_init__(self):
         if self.seed_tag and (self.seed_rack_tag or self.seed_value_tag):
             raise ParamsError("give seed_tag or seed_rack_tag and seed_value_tag, not both")
-        for name in ("rack_window", "value_window"):
+        for name in ("rack_window", "value_window", "draw_window"):
             if getattr(self, name) < 1:
                 raise ParamsError(f"{name} must be >= 1, got {getattr(self, name)}")
         if self.match_games < 2 or self.match_games % 2:
@@ -251,8 +276,10 @@ class DeepBotParams:
         for name in ("value_belief_fraction", "prefilter_probability"):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 raise ParamsError(f"{name} must be in [0, 1], got {getattr(self, name)}")
-        if self.luck_samples < 0 or self.value_luck_weight < 0:
-            raise ParamsError("luck_samples and value_luck_weight must be >= 0")
+        if self.luck_samples not in (0, DRAW_SAMPLES):
+            raise ParamsError(f"luck_samples must be 0 or {DRAW_SAMPLES}, got {self.luck_samples}")
+        if self.value_luck_weight < 0:
+            raise ParamsError("value_luck_weight must be >= 0")
         if self.value_luck_weight > 0 and (
             self.value_wld_loss != "expected_score_mse" or self.luck_samples == 0
         ):
@@ -279,7 +306,7 @@ class DeepBotParams:
         """The generations behind the cursor the tag keeps: the longer of the
         models' windows. The controller reads it for its copy of a remote
         trainer's generations."""
-        return max(self.rack_window, self.value_window)
+        return max(self.rack_window, self.value_window, self.draw_window)
 
 
 def deepbot_spec(leaf: Path, leave: Path, params) -> str:
@@ -333,6 +360,14 @@ def prefilter_options(params) -> str:
     )
 
 
+def luck_model(paths: TagPaths, number: int, params) -> Path | None:
+    """The draw network self-play rates luck by on release `number`: the
+    release's, where it holds one and self-play rates luck at all."""
+    if params.luck_samples == 0 or DRAW not in release.models(paths, number):
+        return None
+    return release.export_path(paths, number, DRAW)
+
+
 def release_cycle(ctx: WorkerContext) -> Cycle:
     """A cycle on the newest release the worker holds."""
     paths = ctx.tag_paths()
@@ -342,6 +377,7 @@ def release_cycle(ctx: WorkerContext) -> Cycle:
     return Cycle(
         release_spec(paths.root, number, ctx.params) + prefilter_options(ctx.params),
         functools.partial(write_chunk_sidecars, leave),
+        luck_model(paths, number, ctx.params),
     )
 
 
@@ -369,17 +405,17 @@ def release_files(paths: TagPaths, params) -> list[str]:
 
 
 def seed_files(paths: TagPaths, params) -> list[str]:
-    """The train role's RoleSpec.tag_files: the two seeds."""
-    return seeds.files(paths, KINDS)
+    """The train role's RoleSpec.tag_files: the seeds."""
+    return seeds.files(paths, SEEDED)
 
 
 def seed_sources(params, mount_root: Path) -> dict[str, Path]:
-    """Each model's seed: the previous generation's rolling checkpoint, which
-    holds both, or the standalone tags'. Raises ParamsError if a tag is
-    missing or has no checkpoint."""
+    """Each seeded model's seed: the previous generation's rolling
+    checkpoint, which holds them all, or the standalone tags'. Raises
+    ParamsError if a tag is missing or has no checkpoint."""
     if params.seed_tag:
-        return dict.fromkeys(KINDS, seeds.checkpoint_of(params.seed_tag, WORKLOAD, mount_root))
-    return {kind: seeds.source(params, kind, mount_root) for kind in KINDS}
+        return dict.fromkeys(SEEDED, seeds.checkpoint_of(params.seed_tag, WORKLOAD, mount_root))
+    return {kind: seeds.source(params, kind, mount_root) for kind in SEEDED}
 
 
 def finalize(spec, paths: TagPaths, params: DeepBotParams) -> DeepBotParams:

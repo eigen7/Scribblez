@@ -1,8 +1,10 @@
 """A release (docs/plans/subtree_bot_generations.md, "Terms"): a tag's models'
 exports published together, under the tag at releases/release_<k>/<kind>.onnx,
 beside any files of the workload's own (a Layout names both), with a manifest
-written last. deep_bot's holds the rack inference model and the
-value network.
+written last, which names the models it holds. deep_bot's holds the rack
+inference model, the value network and the draw network; a release published
+before the workload had a draw network holds the other two, which is all a
+reader of it takes.
 A release exists once its manifest does, so a reader never takes two models
 of different releases. Release 0 is the seeds'; release k has trained
 through generation k - 1.
@@ -73,23 +75,24 @@ class Layout:
         tmp.write_text(json.dumps(manifest, indent=2) + "\n")
         tmp.replace(path)
 
-    def files(self, release: int) -> list[str]:
-        """Release `release`'s files, tag-relative, the manifest last."""
+    def files(self, paths: TagPaths, release: int) -> list[str]:
+        """Release `release`'s files, tag-relative, the manifest last: the
+        exports its manifest names, then the extras."""
         rel = release_rel(release)
-        exports = [export_rel(release, kind) for kind in self.kinds]
+        exports = [export_rel(release, kind) for kind in models(paths, release)]
         return [*exports, *(f"{rel}/{name}" for name in self.extras), f"{rel}/{MANIFEST}"]
 
     def newest_files(self, paths: TagPaths) -> list[str]:
         """The files of the newest release, for a role that plays it
         (RoleSpec.tag_files), or none before release 0."""
         number = newest(paths)
-        return [] if number is None else self.files(number)
+        return [] if number is None else self.files(paths, number)
 
     def deliver(self, paths: TagPaths, release: int):
         """Link release `release` into the outbox as a set for the
         controller, the manifest, its marker, last. The release stays where
         it is, for the trainer and the generators beside it."""
-        for rel in self.files(release):
+        for rel in self.files(paths, release):
             dest = paths.root / OUTBOX / Path(rel).relative_to("releases")
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.unlink(missing_ok=True)
@@ -98,6 +101,11 @@ class Layout:
 
 def read_manifest(paths: TagPaths, release: int) -> dict:
     return json.loads((release_dir(paths, release) / MANIFEST).read_text())
+
+
+def models(paths: TagPaths, release: int) -> list[str]:
+    """The kinds of the models release `release` holds."""
+    return list(read_manifest(paths, release)["models"])
 
 
 def install(set_dir: Path, paths: TagPaths):

@@ -1,7 +1,7 @@
 """The deep_bot train role: one process over the rack inference
-model and the value network, hosting the tag's data home.
+model, the value network and the draw network, hosting the tag's data home.
 
-It starts both units from the tag's seeds (deep_bot/units.py) and publishes
+It starts the units from the tag's seeds (deep_bot/units.py) and publishes
 them as release 0, which every generator plays. Per generation `g`, once
 self-play has completed it:
 
@@ -10,13 +10,13 @@ self-play has completed it:
    every `baseline_every_generations` generations, and it summarizes the
    generation's prefilter records (deep_bot/prefilter.py);
 2. it trains each unit one epoch over its own window ending at `g`;
-3. it publishes release `g + 1`, the two exports then the manifest, then the
-   rolling checkpoint of both models and optimizers, the cursor, the
+3. it publishes release `g + 1`, the exports then the manifest, then the
+   rolling checkpoint of the models and optimizers, the cursor, the
    prefilter summary, and last the generation's record;
 4. it evicts the generations older than the longer window.
 
-Record keys carry their model's name (`rack_`, `value_`), and release 0's
-scores the further prefix `r0_`. The two training losses are `loss_<model>`,
+Record keys carry their model's name (`rack_`, `value_`, `draw_`), and
+release 0's scores the further prefix `r0_`. The training losses are `loss_<model>`,
 the names the dashboard's Loss tab stacks. The rolling checkpoint is what a
 later tag of this workload seeds from (deep_bot/unit_set.py).
 """
@@ -32,7 +32,7 @@ from pathlib import Path
 import torch
 
 from scribblez import params as params_mod
-from scribblez.deep_bot import KINDS, LAYOUT, RACK, VALUE, prefilter, release, unit_set, units
+from scribblez.deep_bot import KINDS, LAYOUT, SEEDED, prefilter, release, unit_set, units
 from scribblez.deep_bot.seeds import seed_path
 from scribblez.ffi import read_file_header
 from scribblez.generational import data_home, lifecycle, state_pair
@@ -59,14 +59,15 @@ class DeepBotState(GenerationalState):
 
     rack_rows: int = 0
     value_rows: int = 0
+    draw_rows: int = 0
 
 
 def evaluate_generation(by_kind: dict, slogs: list[Path], cpu) -> dict:
     """Each model's metrics on the games of `slogs`, under its name."""
-    return {
-        **unit_set.prefixed(f"{RACK}_", by_kind[RACK].evaluate(slogs, cpu)),
-        **unit_set.prefixed(f"{VALUE}_", by_kind[VALUE].evaluate(slogs, cpu)),
-    }
+    metrics = {}
+    for kind, unit in by_kind.items():
+        metrics |= unit_set.prefixed(f"{kind}_", unit.evaluate(slogs, cpu))
+    return metrics
 
 
 def scoring_sample(gen_dir: Path, games: int, generation: int) -> list[Path]:
@@ -93,7 +94,7 @@ def export_provenance(kind: str, tag: str, number: int) -> dict:
 
 
 def publish_release(by_kind: dict, paths: TagPaths, tag: str, number: int, rows: dict):
-    """Write release `number`: the two exports, then the manifest."""
+    """Write release `number`: the exports, then the manifest."""
     provenance = functools.partial(export_provenance, tag=tag, number=number)
     unit_set.export(by_kind, paths, number, provenance)
     LAYOUT.write_manifest(paths, number, tag, rows)
@@ -217,7 +218,7 @@ def run(ctx: WorkerContext) -> int:
     device = torch.device(os.environ.get("SCZ_DEVICE", "cuda"))
     print(f"Tag root: {paths.root}\nDevice: {device}")
 
-    for kind in KINDS:
+    for kind in SEEDED:
         await_tag_file(ctx, seed_path(paths, kind))
     by_kind = units.build_units(paths, params, device, KINDS)
     # Release 0, kept loaded and never trained: each generation is scored

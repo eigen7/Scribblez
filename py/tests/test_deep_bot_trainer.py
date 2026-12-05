@@ -22,9 +22,11 @@ if not LEAVES.exists():
 from cloud.sinks import LocalSink  # noqa: E402
 from scribblez import workloads  # noqa: E402
 from scribblez.deep_bot import (  # noqa: E402
+    DRAW,
     KINDS,
     LAYOUT,
     RACK,
+    SEEDED,
     VALUE,
     prefilter,
     release,
@@ -33,6 +35,7 @@ from scribblez.deep_bot import (  # noqa: E402
     unit_set,
     units,
 )
+from scribblez.ffi import format_layout  # noqa: E402
 from scribblez.generational import lifecycle  # noqa: E402
 from scribblez.generational.records import TrainRecorder  # noqa: E402
 from scribblez.paths import TagPaths  # noqa: E402
@@ -55,7 +58,11 @@ SEED_PARAMS = {
 # to serve the rack inference model (test_value_net_rows.py covers the
 # belief-mode rows).
 PARAMS = DeepBotParams(
-    games_per_generation=1, rack_window=1, value_window=1, value_belief_fraction=0.0
+    games_per_generation=1,
+    rack_window=1,
+    value_window=1,
+    draw_window=1,
+    value_belief_fraction=0.0,
 )
 
 
@@ -92,7 +99,7 @@ def tag(chunk, tmp_path, monkeypatch) -> TagPaths:
     monkeypatch.setattr(torch, "compile", lambda model: model)
     paths = SPEC.paths("g1", tmp_path)
     torch.manual_seed(0)
-    for kind in KINDS:
+    for kind in SEEDED:
         save_tiny_seed(paths, kind)
     _generation_0(paths, chunk)
     return paths
@@ -121,16 +128,18 @@ def _equal_weights(a, b) -> bool:
 def test_a_generation_is_scored_trained_and_published_and_seeds_the_next_tag(
     tag, chunk, monkeypatch
 ):
-    """The trainer's one end-to-end case, a few seconds: four units built, a
-    generation scored twice and trained, two releases exported, and a next
-    tag built from the checkpoint."""
+    """The trainer's one end-to-end case, a few seconds: two sets of units
+    built, a generation scored twice and trained, two releases exported, and
+    a next tag built from the checkpoint."""
     by_kind = units.build_units(tag, PARAMS, CPU, KINDS)
     baseline = units.build_units(tag, PARAMS, CPU, KINDS)
     recorder, ctx, staged = _context(tag, monkeypatch)
     state = trainer.DeepBotState()
     trainer.ensure_newest_release(by_kind, tag, "g1", False, state)
     assert release.newest(tag) == 0
-    assert all((tag.root / rel).is_file() for rel in LAYOUT.files(0))
+    assert all((tag.root / rel).is_file() for rel in LAYOUT.files(tag, 0))
+    # The draw network starts from the value network's trunk.
+    assert _equal_weights(by_kind[DRAW].model.trunk, by_kind[VALUE].model.trunk)
     for unit in by_kind.values():
         unit.start(recorder, 0)
 
@@ -138,18 +147,27 @@ def test_a_generation_is_scored_trained_and_published_and_seeds_the_next_tag(
     ctx["deliverer"].drain()
 
     assert (state.generation_index, state.rows_trained) == (1, 1)
-    assert state.rack_rows > 0 and state.value_rows > 0
+    assert state.rack_rows > 0 and state.value_rows > 0 and state.draw_rows > 0
     names = sorted(p.name for p in release.release_dir(tag, 1).iterdir())
-    assert names == ["manifest.json", "rack.onnx", "value.onnx"]
+    assert names == ["draw.onnx", "manifest.json", "rack.onnx", "value.onnx"]
     assert release.read_manifest(tag, 1)["rows_trained"] == {
         RACK: state.rack_rows,
         VALUE: state.value_rows,
+        DRAW: state.draw_rows,
     }
     (record,) = [s.record["metrics"] for s in staged]
-    for key in ("rack_eval_nll_vs_uniform", "value_eval_model_logloss", "value_activation_peak"):
+    for key in (
+        "rack_eval_nll_vs_uniform",
+        "value_eval_model_logloss",
+        "value_activation_peak",
+        "draw_eval_logloss",
+    ):
         # Before any training the newest release is release 0.
         assert record[key] == record[f"r0_{key}"], key
-    assert record["loss_rack"] > 0 and record["loss_value"] > 0
+    # A new draw network rates as the baseline does.
+    assert record["draw_eval_rows"] > 0
+    assert record["r0_draw_eval_logloss"] == pytest.approx(record["draw_eval_logloss_baseline"])
+    assert record["loss_rack"] > 0 and record["loss_value"] > 0 and record["loss_draw"] > 0
     # HastyBot's games make no prefilter records: an empty summary.
     assert record["prefilter_turns"] == 0
     summary = json.loads((tag.root / prefilter.summary_rel(0)).read_text())
@@ -181,7 +199,33 @@ def test_a_remote_trainers_release_reaches_the_controller(tag, monkeypatch):
     release.install(pulled / "release_000000", home)
 
     assert release.newest(home) == 0
-    assert [(home.root / rel).is_file() for rel in LAYOUT.files(0)] == [True] * 3
+    assert [(home.root / rel).is_file() for rel in LAYOUT.files(home, 0)] == [True] * 4
+
+
+def test_a_checkpoint_without_a_draw_network_resumes_it_at_its_seed(tag):
+    """A tag checkpointed before the workload had a draw network resumes its
+    other models and starts the draw network from the value network's seed."""
+    by_kind = units.build_units(tag, PARAMS, CPU, KINDS)
+    older = {kind: by_kind[kind] for kind in SEEDED}
+    with torch.no_grad():
+        for unit in older.values():
+            for p in unit.model.parameters():
+                p.add_(1.0)
+    state = trainer.DeepBotState(generation_index=3, rack_rows=7, value_rows=7)
+    unit_set.save(tag, older, PARAMS, state)
+
+    resumed = units.build_units(tag, PARAMS, CPU, KINDS)
+    assert unit_set.resume(resumed, tag, CPU, trainer.DeepBotState) == state
+    assert all(_equal_weights(resumed[k].model, by_kind[k].model) for k in SEEDED)
+    seed = units.build_units(tag, PARAMS, CPU, (VALUE,))[VALUE]
+    draw = resumed[DRAW].model
+    assert _equal_weights(draw.trunk, seed.model.trunk)
+    assert not any(p.any() for p in draw.head[-1].parameters())  # rates as the baseline
+    assert resumed[DRAW].params.window == PARAMS.draw_window
+
+
+def test_self_play_rates_luck_against_the_draw_networks_samples():
+    assert deep_bot.DRAW_SAMPLES == format_layout()["constants"]["draw_value"]["ratings"] - 1
 
 
 def test_the_value_network_trains_the_tags_share_of_belief_mode_rows_and_its_luck():

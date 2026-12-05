@@ -6,10 +6,16 @@ seeds, and the known positions."""
 from scribblez.deep_bot.release import Layout
 
 WORKLOAD = "deep_bot"
-# The two models, by the names their files, record keys and params carry.
+# The models, by the names their files, record keys and params carry: the rack
+# inference model, the value network, and the draw network, which rates the
+# refills' luck in self-play (docs/plans/deep_bot_luck_correction.md).
 RACK = "rack"
 VALUE = "value"
-KINDS = (RACK, VALUE)
-# A release holds the two exports and nothing else: the measure slots analyze
+DRAW = "draw"
+KINDS = (RACK, VALUE, DRAW)
+# The models with a seed of their own. The draw network's is the value
+# network's (units.py).
+SEEDED = (RACK, VALUE)
+# A release holds the exports and nothing else: the measure slots analyze
 # the known positions, not the trainer.
 LAYOUT = Layout(KINDS)

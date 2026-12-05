@@ -38,6 +38,7 @@ def run_games(
     random_opening_mean: float = 0.0,
     face_up_leaves: bool = False,
     luck_samples: int = 0,
+    luck_model: Path | None = None,
 ) -> int:
     """Run `num_games` self-play games, logging .slog files to out_dir.
 
@@ -49,7 +50,8 @@ def run_games(
     diversity; positions before the last random ply are not training-eligible.
     `face_up_leaves` plays the variant in which retained tiles are public.
     `luck_samples` > 0 rates each refill's luck against that many draws, for
-    the .luck sidecars (engine data/luck_log.h).
+    the .luck sidecars (engine data/luck_log.h), and `luck_model`, a draw
+    network's ONNX export, rates them by that network as well.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     # fmt: off
@@ -67,4 +69,6 @@ def run_games(
         args.append("--face-up-leaves")
     if luck_samples > 0:
         args += ["--luck-samples", str(luck_samples)]
+    if luck_model is not None:
+        args += ["--luck-model", str(luck_model)]
     return run_play_game(args)
