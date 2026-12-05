@@ -2357,13 +2357,14 @@ def _deep_bot_fleet(manager, monkeypatch, tmp_path, trainer_kind: str):
 
 
 def _write_release(paths, number: int):
-    for rel in LAYOUT.files(number):
-        (paths.root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (paths.root / rel).write_text("x")
+    release.release_dir(paths, number).mkdir(parents=True, exist_ok=True)
+    for kind in LAYOUT.kinds:
+        release.export_path(paths, number, kind).write_text("x")
+    LAYOUT.write_manifest(paths, number, paths.tag, {})
 
 
 RELEASE_0 = [f"releases/release_000000/{name}" for name in (
-    "rack.onnx", "value.onnx", "manifest.json"
+    "rack.onnx", "value.onnx", "draw.onnx", "manifest.json"
 )]  # fmt: skip
 
 

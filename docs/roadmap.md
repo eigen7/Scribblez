@@ -76,10 +76,11 @@ tags and results remain valid for that variant.
   workload on HastyBot self-play (`value_net`, `rack_inference`).
   Together they are DeepBot's generation 0.
 - **`deep_bot`**, DeepBot's generations: it plays DeepBot against itself on
-  the newest release of its two models, by default the greedy player, and
-  trains both models on those games, publishing them as the next release.
-  Its rows' targets are still game results; phase 4's searched values come
-  next.
+  the newest release of its models, by default the greedy player, and
+  trains them on those games, publishing them as the next release.
+  Its rows' targets are game results. A third model, the draw network, rates
+  each refill's luck in self-play, which the value network's targets can
+  subtract ([deep_bot_luck_correction.md](plans/deep_bot_luck_correction.md)).
 - **The Positions tab** of both value network workloads: the known
   positions ([positions/NWL23/known-positions](../positions/NWL23/known-positions/README.md))
   under each analyzed generation, the value network's value of every move,

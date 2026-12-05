@@ -9,6 +9,11 @@ the seed's by construction, with the windows and the rows-clocks re-sized
 from the tag's params: `<kind>_window`, `<kind>_turns_per_game`, `<kind>_lr`,
 `games_per_generation`, `warmup_generations` and `averaging_generations`. The
 models start from the seeds' weights with fresh optimizers.
+
+The draw network has no seed of its own: it takes the value network's. A
+multi-model trainer's checkpoint holds a draw unit, which it starts from; any
+other seed gives it the value network's shape and trunk under a new head,
+which rates as the luck correction's baseline does (draw_net/unit.py).
 """
 
 from dataclasses import fields, replace
@@ -16,8 +21,9 @@ from pathlib import Path
 
 import torch
 
-from scribblez.deep_bot import RACK, VALUE
+from scribblez.deep_bot import DRAW, RACK, VALUE
 from scribblez.deep_bot.seeds import seed_path
+from scribblez.draw_net.unit import DrawNetParams, DrawNetUnit
 from scribblez.paths import TagPaths
 from scribblez.rack_inference.unit import RackInferenceUnit
 from scribblez.value_net.unit import ValueNetUnit
@@ -27,8 +33,10 @@ from scribblez.workloads.value_net import ValueNetParams
 # A game's eligible turns, for sizing a rows-clock when a unit trains them all.
 TURNS_PER_GAME = 20
 
-UNIT_CLASSES = {RACK: RackInferenceUnit, VALUE: ValueNetUnit}
-PARAMS_CLASSES = {RACK: RackInferenceParams, VALUE: ValueNetParams}
+UNIT_CLASSES = {RACK: RackInferenceUnit, VALUE: ValueNetUnit, DRAW: DrawNetUnit}
+PARAMS_CLASSES = {RACK: RackInferenceParams, VALUE: ValueNetParams, DRAW: DrawNetParams}
+# The seed each model starts from, by kind.
+SEED_OF = {RACK: RACK, VALUE: VALUE, DRAW: VALUE}
 
 
 def window(params, kind: str) -> int:
@@ -79,6 +87,12 @@ def check_seed(unit, seed_config: dict, path: Path):
             )
 
 
+def holds(seed: dict, kind: str) -> bool:
+    """Whether the loaded seed `seed` is a multi-model trainer's checkpoint
+    with a `kind` unit."""
+    return kind in seed["config"].get("units", {})
+
+
 def seed_part(seed: dict, kind: str) -> tuple[dict, dict]:
     """`kind`'s config and weights in a loaded seed: all of a standalone
     workload's checkpoint, or the part of a multi-model trainer's under
@@ -96,12 +110,18 @@ def seed_part(seed: dict, kind: str) -> tuple[dict, dict]:
 
 
 def build_unit(kind: str, paths: TagPaths, params, device):
-    """`kind`'s unit at its seed's weights, with a fresh optimizer."""
-    path = seed_path(paths, kind)
-    config, weights = seed_part(torch.load(path, map_location=device, weights_only=False), kind)
+    """`kind`'s unit at its seed's weights, with a fresh optimizer; a draw
+    network its seed does not hold, at the value network's trunk."""
+    path = seed_path(paths, SEED_OF[kind])
+    seed = torch.load(path, map_location=device, weights_only=False)
+    new_draw = kind == DRAW and not holds(seed, DRAW)
+    config, weights = seed_part(seed, VALUE if new_draw else kind)
     unit = UNIT_CLASSES[kind](unit_params(kind, config, params), device)
     check_seed(unit, config, path)
-    unit.model.load_state_dict(weights)
+    if new_draw:
+        unit.model.load_value_trunk(weights)
+    else:
+        unit.model.load_state_dict(weights)
     return unit
 
 

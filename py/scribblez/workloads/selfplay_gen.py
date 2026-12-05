@@ -74,12 +74,14 @@ class ChunkSidecar(NamedTuple):
 
 
 class Cycle(NamedTuple):
-    """What one generator cycle plays: the --player spec of both seats, and
+    """What one generator cycle plays: the --player spec of both seats;
     write(chunk_dir, threads), which writes the chunk's sidecars (None: there
-    are none)."""
+    are none); and the draw network that also rates each refill's luck where
+    luck is rated (None: the baseline alone)."""
 
     player_spec: str
     write_sidecars: Callable[[Path, int], None] | None = None
+    luck_model: Path | None = None
 
 
 def _deliver_chunk_dir(
@@ -301,6 +303,7 @@ def generate_cycles(
                 random_opening_mean=random_opening_mean,
                 face_up_leaves=face_up_leaves,
                 luck_samples=luck_samples,
+                luck_model=plan.luck_model,
             )
             if rc != 0:
                 _publish(stats, deliverer.drain(), games_per_chunk)

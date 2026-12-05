@@ -13,9 +13,10 @@ from scribblez import workloads
 from scribblez.dashboard import api, db, plots, value_net_api
 from scribblez.dashboard.slot_files import LocalSlotFiles
 from scribblez.deep_bot import (
-    KINDS,
+    DRAW,
     LAYOUT,
     RACK,
+    SEEDED,
     VALUE,
     known_positions,
     matches,
@@ -49,11 +50,13 @@ def _checkpoint(paths: TagPaths, text: str) -> Path:
     return paths.rolling_checkpoint
 
 
-def _publish(paths: TagPaths, number: int):
-    """Release `number`, each file holding its release's number."""
-    for rel in LAYOUT.files(number):
-        (paths.root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (paths.root / rel).write_text(f"{number}")
+def _publish(paths: TagPaths, number: int, kinds: tuple[str, ...] = LAYOUT.kinds):
+    """Release `number` of the models `kinds`, each export holding its
+    release's number."""
+    release.release_dir(paths, number).mkdir(parents=True, exist_ok=True)
+    for kind in kinds:
+        release.export_path(paths, number, kind).write_text(f"{number}")
+    replace(LAYOUT, kinds=kinds).write_manifest(paths, number, paths.tag, {})
 
 
 def test_a_tag_takes_one_kind_of_seed():
@@ -62,17 +65,18 @@ def test_a_tag_takes_one_kind_of_seed():
     with pytest.raises(ParamsError, match="even"):
         replace(PARAMS, match_games=3)
     assert replace(PARAMS, rack_window=2, value_window=5).window == 5
+    assert replace(PARAMS, draw_window=6).window == 6
 
 
 def test_creating_a_tag_copies_the_standalone_seeds(tmp_path):
-    for kind in KINDS:
+    for kind in SEEDED:
         tag = getattr(PARAMS, f"seed_{kind}_tag")
         _checkpoint(TagPaths(tag, seeds.WORKLOADS[kind], tmp_path), kind)
     paths = SPEC.paths("t", tmp_path)
 
     assert deep_bot.finalize(SPEC, paths, PARAMS) == PARAMS
 
-    for kind in KINDS:
+    for kind in SEEDED:
         assert seeds.seed_path(paths, kind).read_text() == kind
     assert SPEC.role("train").tag_files
     assert workloads.resolve(SPEC.role("train").tag_files)(paths, PARAMS) == [
@@ -88,7 +92,7 @@ def test_a_tag_seeded_from_the_previous_generation_copies_its_checkpoint_for_bot
 
     deep_bot.finalize(SPEC, paths, params)
 
-    assert [seeds.seed_path(paths, kind).read_text() for kind in KINDS] == ["generation 1"] * 2
+    assert [seeds.seed_path(paths, kind).read_text() for kind in SEEDED] == ["generation 1"] * 2
 
 
 def test_a_missing_seed_refuses_the_tag_before_anything_is_copied(tmp_path):
@@ -122,7 +126,9 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
 
     def run_games(out_dir, player_spec, **kwargs):
         played.append(player_spec)
-        openings.append((kwargs["random_opening_mean"], kwargs["luck_samples"]))
+        openings.append(
+            (kwargs["random_opening_mean"], kwargs["luck_samples"], kwargs["luck_model"])
+        )
         (out_dir / f"{out_dir.name}.slog").write_bytes(b"x")
         if len(played) == 1:
             # Only the first chunk's games made prefilter records, one a miss,
@@ -163,8 +169,11 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
 
     assert played == [spec(0), spec(1)]
     # Self-play opens each game with DeepBot's exploratory plies and rates its
-    # refills' luck.
-    assert openings == [(PARAMS.explore_plies_mean, PARAMS.luck_samples)] * 2
+    # refills' luck by the release's draw network too.
+    assert openings == [
+        (PARAMS.explore_plies_mean, PARAMS.luck_samples, release.export_path(paths, n, DRAW))
+        for n in (0, 1)
+    ]
     # The first chunk's misses get their sidecars under the same release.
     leaves = [release.export_path(paths, n, RACK) for n in (0, 1)]
     assert sidecar_models == [leaves[0], leaves[0], leaves[1]]
@@ -177,8 +186,25 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
     assert tag_files(paths, PARAMS) == [
         "releases/release_000001/rack.onnx",
         "releases/release_000001/value.onnx",
+        "releases/release_000001/draw.onnx",
         "releases/release_000001/manifest.json",
     ]
+
+
+def test_a_release_without_a_draw_network_rates_luck_by_the_baseline(tmp_path):
+    """A release published before the workload had a draw network holds the
+    two other models, which is all its files and its generators take."""
+    paths = SPEC.paths("t", tmp_path)
+    _publish(paths, 0, kinds=(RACK, VALUE))
+    _publish(paths, 1)
+    assert LAYOUT.files(paths, 0) == [
+        "releases/release_000000/rack.onnx",
+        "releases/release_000000/value.onnx",
+        "releases/release_000000/manifest.json",
+    ]
+    assert deep_bot.luck_model(paths, 0, PARAMS) is None
+    assert deep_bot.luck_model(paths, 1, PARAMS) == release.export_path(paths, 1, DRAW)
+    assert deep_bot.luck_model(paths, 1, replace(PARAMS, luck_samples=0)) is None
 
 
 def test_a_generator_without_a_release_fails(tmp_path):
@@ -203,6 +229,8 @@ def test_the_policy_params_name_deepbots_options(tmp_path):
         replace(PARAMS, value_luck_weight=1.0)
     with pytest.raises(ParamsError, match="value_luck_weight needs"):
         replace(PARAMS, value_luck_weight=1.0, value_wld_loss="expected_score_mse", luck_samples=0)
+    with pytest.raises(ParamsError, match="luck_samples must be 0 or 64"):
+        replace(PARAMS, luck_samples=32)
     with pytest.raises(ParamsError, match="search_first_deals"):
         replace(PARAMS, search_first_deals=0)
 
@@ -280,7 +308,8 @@ def test_the_due_matches_go_to_different_slots_newest_release_first(paths):
     ]
     inbox = paths.match_inbox_dir("local-1")
     for number in (0, 4):
-        assert all((inbox / rel).read_text() == f"{number}" for rel in LAYOUT.files(number))
+        exports = LAYOUT.files(paths, number)[:-1]
+        assert all((inbox / rel).read_text() == f"{number}" for rel in exports)
     assert measure.assigned_match(inbox) == (4, "release_0")
 
     # Every slot is busy until its result is recorded.
@@ -303,7 +332,7 @@ def test_a_recorded_match_frees_its_slot_for_the_next_one(paths):
     assert [(r["release"], r["opponent"], r["score"]) for r in rows] == [(2, "hastybot", 0.75)]
     assert _assigned(paths, slots[0]) == ["release_000002-release_0.json"]
     # Release 0 stays in the inbox; it is every assignment's opponent.
-    assert (paths.match_inbox_dir("local-0") / LAYOUT.files(0)[-1]).is_file()
+    assert (paths.match_inbox_dir("local-0") / LAYOUT.files(paths, 0)[-1]).is_file()
 
 
 def test_nothing_is_owed_once_every_due_release_is_measured(paths):

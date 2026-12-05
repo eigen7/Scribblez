@@ -108,7 +108,7 @@ def _clear_spent(paths: TagPaths, slot, held: list[str], settled: set[Match]) ->
             left.append(name)
             continue
         slot.remove(f"{inbox}/{measure.ASSIGNED_DIR}/{name}")
-        for rel in LAYOUT.files(number) if number > 0 else []:
+        for rel in LAYOUT.files(paths, number) if number > 0 else []:
             slot.remove(f"{inbox}/{rel}")
     return left
 
@@ -116,7 +116,7 @@ def _clear_spent(paths: TagPaths, slot, held: list[str], settled: set[Match]) ->
 def _put_release(paths: TagPaths, slot, number: int):
     """Give the slot release `number`, its manifest last."""
     inbox = _inbox(paths, slot)
-    for rel in LAYOUT.files(number):
+    for rel in LAYOUT.files(paths, number):
         slot.put(paths.root / rel, f"{inbox}/{rel}")
 
 

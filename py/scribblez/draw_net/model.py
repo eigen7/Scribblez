@@ -87,6 +87,15 @@ class DrawValueModel(nn.Module):
         model.trunk.load_state_dict(value_net.trunk.state_dict())
         return model
 
+    def load_value_trunk(self, value_net_weights: dict):
+        """Take the trunk of a value network's state dict `value_net_weights`,
+        which must have this model's shape."""
+        prefix = "trunk."
+        trunk = {
+            k.removeprefix(prefix): v for k, v in value_net_weights.items() if k.startswith(prefix)
+        }
+        self.trunk.load_state_dict(trunk)
+
     def context_features(self, input_spatial: torch.Tensor, input_scalar: torch.Tensor) -> Context:
         features = scalar_features(input_scalar, self.tile_counts)
         if not self.tile_tokens:

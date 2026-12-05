@@ -334,6 +334,18 @@ VALUE_NET_SCORES = [
 ]
 
 
+# The draw network (draw_net/unit.py): each refill after a turn of the
+# generation's games, rated after its actual draw by the newest release's
+# network and by the baseline it corrects. Release 0's network is the
+# baseline.
+DRAW_NET_SCORES = [
+    (
+        "Draw network: log loss of the drawer's expected result",
+        ["draw_eval_logloss", "draw_eval_logloss_baseline"],
+    ),
+]
+
+
 def training_by_model(kinds: tuple[str, ...]) -> list[tuple]:
     """A multi-model trainer's training curves, each model's beside the
     others' (deep_bot/unit_set.py's record keys)."""
@@ -350,7 +362,8 @@ DEEP_BOT_QUALITY = [
     # FP16 serves the value network: an activation past 65504 overflows
     # (scribblez/norm_inputs.py).
     _beside_release_0("Value network: largest activation", "value_activation_peak"),
-    *training_by_model(("rack", "value")),
+    *DRAW_NET_SCORES,
+    *training_by_model(("rack", "value", "draw")),
 ]
 # Figures per row of every learning-curve grid.
 SERIES_NCOLS = 2

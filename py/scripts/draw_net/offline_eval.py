@@ -25,47 +25,25 @@ import torch
 import torch.nn.functional as F
 from scribblez import workloads
 from scribblez.dataset import SlogDataset
-from scribblez.deep_bot import KINDS, VALUE, unit_set, units
+from scribblez.deep_bot import VALUE, unit_set, units
 from scribblez.deep_bot.trainer import DeepBotState
-from scribblez.draw_net.baseline import Baseline
-from scribblez.draw_net.model import TILE_KINDS, DrawValueModel
+from scribblez.draw_net.baseline import Baseline, logit
+from scribblez.draw_net.model import DrawValueModel
 from scribblez.draw_net.onnx_export import export_onnx
+from scribblez.draw_net.unit import expected_result
 from scribblez.ffi import struct_dtype
 from scribblez.paths import TagPaths, add_mount_root_argument
 
 TASK = "draw_value"
 BATCH = 512
-# The value network row's per-tile blocks (engine encoding/value_net_input_encoder.h).
-MY_LEAVE0, UNSEEN0 = 0, 2 * TILE_KINDS
-EPS = 1e-4
 
 
 class Cpu:
     dataloader_workers = 4
 
 
-def expected_result(batch: dict) -> torch.Tensor:
-    wld = batch["wld"].float()
-    return wld[:, 0] + 0.5 * wld[:, 1]
-
-
-def base_probs(baseline: Baseline, batch: dict, draws: np.ndarray) -> np.ndarray:
-    """(B, M) the baseline's win probability of `draws` (B, M, TILE_KINDS)
-    in each of `batch`'s contexts: the leave plus the draw, at the drawer's
-    lead, with the draw's tiles no longer unseen."""
-    scalar = batch["input_scalar"].numpy()
-    leave = scalar[:, MY_LEAVE0 : MY_LEAVE0 + TILE_KINDS]
-    unseen = scalar[:, UNSEEN0 : UNSEEN0 + TILE_KINDS].sum(axis=1)
-    b, m = draws.shape[:2]
-    racks = (leave[:, None, :] + draws).reshape(b * m, TILE_KINDS)
-    spread = np.repeat(batch["spread"].numpy()[:, 0], m)
-    after = np.repeat(unseen, m) - draws.sum(axis=2).reshape(-1)
-    return baseline.win_prob(spread, racks, after).reshape(b, m)
-
-
-def logit(p: np.ndarray) -> torch.Tensor:
-    p = np.clip(p, EPS, 1 - EPS)
-    return torch.from_numpy(np.log(p / (1 - p))).float()
+def base_logits(baseline: Baseline, batch: dict, draws: np.ndarray) -> torch.Tensor:
+    return torch.from_numpy(logit(baseline.draw_probs(batch, draws))).float()
 
 
 def train(model: DrawValueModel, dirs: list[Path], epochs: int, device, baseline) -> None:
@@ -83,7 +61,7 @@ def train(model: DrawValueModel, dirs: list[Path], epochs: int, device, baseline
             base = None
             if model.residual:
                 draw = b["input_draw"].numpy()[:, None, :]
-                base = logit(base_probs(baseline, b, draw)[:, 0]).to(device)
+                base = base_logits(baseline, b, draw)[:, 0].to(device)
             logits = model(
                 b["input_spatial"].to(device),
                 b["input_scalar"].to(device),
@@ -119,8 +97,8 @@ def rate(model: DrawValueModel, slog: Path, samples: int, device, rng, baseline)
         context = model.context_features(
             b["input_spatial"].to(device), b["input_scalar"].to(device)
         )
-        p_base = base_probs(baseline, b, draws)
-        base = logit(p_base).to(device) if model.residual else None
+        p_base = baseline.draw_probs(b, draws)
+        base = torch.from_numpy(logit(p_base)).float().to(device) if model.residual else None
         v = model.rate(context, torch.from_numpy(draws).to(device), base)
         v = torch.sigmoid(v).cpu().numpy()
         luck = v[:, 0] - v[:, 1:].mean(axis=1)
@@ -166,7 +144,7 @@ def main():
     paths = TagPaths(args.tag, "deep_bot", Path(args.mount_root))
     spec = workloads.WORKLOADS["deep_bot"]
     params = spec.params_cls(**json.loads((paths.root / "task.json").read_text())["params"])
-    by_kind = units.build_units(paths, params, device, KINDS)
+    by_kind = units.build_units(paths, params, device, (VALUE,))
     unit_set.resume(by_kind, paths, device, DeepBotState)
     value = by_kind[VALUE]
 
