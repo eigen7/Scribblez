@@ -4,6 +4,7 @@
 #include "data/data_loader.h"
 #include "data/forgone_play_log.h"
 #include "data/luck_log.h"
+#include "training/draw_value_task.h"
 #include "training/rack_inference_task.h"
 #include "training/training_task.h"
 #include "training/value_net_task.h"
@@ -38,6 +39,8 @@ int BlockDecoder::input_floats_for(DecodeTask task, const InputEncodingSpec& spe
       return RackInferenceTask::kInputFloats;
     case DecodeTask::kValueNet:
       return ValueNetTask::kInputFloats;
+    case DecodeTask::kDrawValue:
+      return DrawValueTask::kInputFloats;
   }
   std::abort();  // unreachable: the switch covers every DecodeTask
 }
@@ -51,6 +54,8 @@ int BlockDecoder::label_floats_for(DecodeTask task) {
       return RackInferenceTask::kLabelFloats;
     case DecodeTask::kValueNet:
       return ValueNetTask::kLabelFloats;
+    case DecodeTask::kDrawValue:
+      return DrawValueTask::kLabelFloats;
   }
   std::abort();  // unreachable: the switch covers every DecodeTask
 }
@@ -63,6 +68,7 @@ EligibleSpan BlockDecoder::row_turns(DecodeTask task, const GameMetadata& meta) 
     case DecodeTask::kPositionEval:
     case DecodeTask::kRackInference:
     case DecodeTask::kPublicRackInference:
+    case DecodeTask::kDrawValue:
       return {meta.eligible_begin, meta.eligible_end};
   }
   std::abort();  // unreachable: the switch covers every DecodeTask
@@ -145,7 +151,46 @@ void BlockDecoder::decode_one(const char* buf, const std::string& path, uint32_t
           luck_of_row(sidecars.luck->game(game_idx), int(turn_idx), g.records[turn_idx].player);
       }
       return;
+    case DecodeTask::kDrawValue:
+      decode_draw_row(g, game_idx, turn_idx, augment.transpose, out);
+      return;
   }
+}
+
+void BlockDecoder::decode_draw_row(const GameLog& g, uint32_t game_idx, uint32_t turn_idx,
+                                   bool transpose, float* out) {
+  std::fill(out, out + DrawValueTask::kRowFloats, 0.0f);
+  float* labels = out + DrawValueTask::kInputFloats;
+  labels[DrawValueTask::kEventOffset] = float(game_idx);
+  labels[DrawValueTask::kEventOffset + 1] = float(turn_idx);
+  const int t = int(turn_idx);
+  if (t + 1 >= g.num_records || g.records[t].drawn.empty()) return;
+  // The view fills in only the records' moves and draws; the racks need a
+  // replay, through the opponent's next turn.
+  complete_turn_records(g, t + 2, scratch_);
+  const TurnRecord& rec = g.records[t];
+  const Rack& opp_rack = g.records[t + 1].rack_before;
+  context_.resize(ValueNetTask::kRowFloats);
+  pos_.encode_row<ValueNetTask>(g, t, /*post_move=*/true, {.transpose = transpose}, context_.data(),
+                                /*forgone=*/{}, {.leave = &opp_rack});
+  std::copy_n(context_.data(), DrawValueTask::kContextFloats, out);
+  std::copy_n(context_.data() + ValueNetTask::kInputFloats + ValueNetTask::kWldOffset,
+              WldTarget::kDims[0], labels + DrawValueTask::kWldOffset);
+  for (int i = 0; i < rec.drawn.size(); ++i)
+    out[DrawValueTask::kContextFloats + rec.drawn.tiles()[size_t(i)]] += 1.0f;
+  // The bag: what the drawer cannot see less the opponent's rack, and less an
+  // exchange's tiles, which rejoin it only after the draw.
+  Rack leave = rec.rack_before;
+  for (int i = 0; i < rec.move.num_glyphs(); ++i) leave.remove(rec.move.glyph(i).rack_tile());
+  TileCounts bag = pos_.enc().board().unseen_tiles(leave);
+  bag.remove(opp_rack.counts());
+  if (rec.move.type() == MoveType::EXCHANGE)
+    for (int i = 0; i < rec.move.num_glyphs(); ++i) bag.remove(rec.move.glyph(i).rack_tile());
+  for (int k = 0; k < TILE_KINDS; ++k)
+    labels[DrawValueTask::kBagOffset + k] = float(bag.count(Tile::of(k)));
+  labels[DrawValueTask::kDrewOffset] = 1.0f;
+  labels[DrawValueTask::kSpreadOffset] =
+    float(rec.cumulative_scores[rec.player] - rec.cumulative_scores[1 - rec.player]);
 }
 
 template <typename Task>

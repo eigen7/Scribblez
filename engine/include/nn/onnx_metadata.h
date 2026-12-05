@@ -23,6 +23,8 @@ inline constexpr const char* kGraphPositionEval = "position_eval";
 // The rack inference model. Must match rack_inference/onnx_export.py's GRAPH.
 inline constexpr const char* kGraphRackInference = "rack_inference";
 inline constexpr const char* kGraphValueNet = "value_net";
+// The luck correction's draw network. Must match draw_net/onnx_export.py's GRAPH.
+inline constexpr const char* kGraphDrawValue = "draw_value";
 
 struct OnnxMetadata {
   // The input-encoding arm: which optional block the board row carries.

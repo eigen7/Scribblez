@@ -3,8 +3,9 @@
 // draw that takes the whole bag no luck, and its luck averages to zero over
 // the draws the bag allows; a game records one luck per refill; the .slog
 // writer files them in the .luck sidecar (data/luck_log.h), which reads back
-// as written; and a value network row's luck target is the signed sum of the
-// refills its input cannot show.
+// as written; a value network row's luck target is the signed sum of the
+// refills its input cannot show; and the draw network's row of a refill reads
+// the draw and the bag it came from as the game made them.
 
 #include "agent/agent.h"
 #include "data/binary_log.h"
@@ -16,6 +17,7 @@
 #include "nwl23_equity.h"
 #include "sim/win_table_draw_luck.h"
 #include "temp_dir.h"
+#include "training/draw_value_task.h"
 #include "training/value_net_task.h"
 #include "util/exception.h"
 #include "util/io.h"
@@ -26,6 +28,7 @@
 #include <filesystem>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace scribblez;
@@ -240,6 +243,58 @@ TEST_F(LuckTest, ASidecarOfAnotherSlogIsRefused) {
   }
   const std::vector<char> slog_b = util::read_file_bytes(b);
   EXPECT_THROW(LuckSidecar(luck_path_of(a), slog_b.data()), util::Exception);
+}
+
+// A rater that keeps every refill it is shown, rating each 0.
+class RecordingRater : public DrawLuckRater {
+ public:
+  RefillLuck rate(const RefillDraw& draw, std::mt19937_64&) const override;
+  mutable std::vector<std::pair<RefillDraw, TileCounts>> draws;  // and each one's bag
+};
+
+RefillLuck RecordingRater::rate(const RefillDraw& draw, std::mt19937_64&) const {
+  TileCounts bag;
+  for (Tile t : draw.bag) bag.add(t);
+  draws.emplace_back(draw, bag);
+  return {.turn = draw.turn, .drawer = draw.drawer, .drawn = draw.drawn.size()};
+}
+
+// The draw network's rows (training/draw_value_task.h) read each refill after
+// a turn as the game made it: the tiles drawn and the bag they came from.
+TEST_F(LuckTest, ADrawRowReadsTheRefillsDrawAndBag) {
+  const RecordingRater rater;
+  {
+    binlog::BinaryLogWriter writer(tmp_.string(), 1);
+    TopScoreAgent a0, a1;
+    Game g(a0, a1, dict_, 5);
+    g.set_draw_luck(&rater);
+    g.play();
+    writer.append(g.extract_log());
+  }
+  std::string path;
+  for (const auto& e : std::filesystem::directory_iterator(tmp_))
+    if (e.path().extension() == ".slog") path = e.path().string();
+  const std::vector<char> slog = util::read_file_bytes(path);
+  binlog::BlockDecoder decoder(InputEncodingSpec{&dict_}, binlog::DecodeTask::kDrawValue);
+  std::vector<float> row(DrawValueTask::kRowFloats);
+  int checked = 0;
+  for (const auto& [draw, bag] : rater.draws) {
+    if (draw.turn < 0) continue;
+    decoder.decode_one(slog.data(), path, 0, uint32_t(draw.turn), {}, /*post_move=*/true, 0,
+                       row.data(), {});
+    const float* labels = row.data() + DrawValueTask::kInputFloats;
+    if (labels[DrawValueTask::kDrewOffset] == 0) continue;  // the game's last record
+    EXPECT_EQ(labels[DrawValueTask::kEventOffset + 1], float(draw.turn));
+    for (int k = 0; k < TILE_KINDS; ++k) {
+      const Tile t = Tile::of(k);
+      EXPECT_EQ(row[size_t(DrawValueTask::kContextFloats + k)], float(draw.drawn.count(t)))
+        << draw.turn << " " << k;
+      EXPECT_EQ(labels[DrawValueTask::kBagOffset + k], float(bag.count(t)))
+        << draw.turn << " " << k;
+    }
+    ++checked;
+  }
+  EXPECT_GT(checked, 5);
 }
 
 }  // namespace

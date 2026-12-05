@@ -33,6 +33,7 @@ FAMILIES = [
     ("test_nn_inference_parity", ["scripts.position_eval.gen_parity_fixture", "--num-rows", "8"]),
     ("test_rack_inference_parity", ["scripts.rack_inference.gen_parity_fixture"]),
     ("test_value_net_parity", ["scripts.value_net.gen_parity_fixture"]),
+    ("test_draw_value_parity", ["scripts.draw_net.gen_parity_fixture"]),
 ]
 
 
