@@ -5,6 +5,7 @@
 #include "encoding/rack_inference_input_encoder.h"
 #include "encoding/square_fates.h"
 #include "encoding/value_net_input_encoder.h"
+#include "game/tile.h"
 #include "nn/onnx_metadata.h"
 #include "training/game_end_targets.h"
 #include "training/square_fate_targets.h"
@@ -292,6 +293,56 @@ class ValueNetSpec {
   using Inputs = TensorList<SpatialInput, ScalarInput>;
   using Outputs = TensorList<WldOutput, ScoreDiffOutput, OwnershipOutput, SquarePointsOutput,
                              GoingOutOutput, EndPointsOutput>;
+  using AuxOutputs = TensorList<>;
+};
+
+// ---------- the draw network family ------------------------------------
+//
+// The luck correction's draw network (py/scribblez/draw_net;
+// docs/plans/deep_bot_luck_correction.md): a refill's context, a
+// ValueNetInputEncoder row from the drawer's side with the opponent's whole
+// rack in place of their leave (training/draw_value_task.h), to the logit of
+// the drawer's expected result after each of kDrawRatings draws, the actual
+// one and the samples its luck is measured against, each as TILE_KINDS
+// counts. A residual export adds each draw's baseline logit (DrawBaseInput)
+// to its own correction; the engine supplies them whichever it is.
+inline constexpr int kDrawRatings = 65;
+
+struct DrawsInput {
+  static constexpr const char* kName = "input_draws";
+  using Elem = float;
+  static constexpr int kRowElems = kDrawRatings * TILE_KINDS;
+  static constexpr bool kDynamic = true;
+};
+struct DrawBaseInput {
+  static constexpr const char* kName = "input_base";
+  using Elem = float;
+  static constexpr int kRowElems = kDrawRatings;
+  static constexpr bool kDynamic = true;
+};
+struct DrawLogitsOutput {
+  static constexpr const char* kName = "draw_logits";
+  using Elem = float;
+  static constexpr int kRowElems = kDrawRatings;
+  static constexpr bool kDynamic = true;
+  static constexpr RowDecode kDecode = RowDecode::kIdentity;
+};
+
+class DrawValueSpec {
+ public:
+  static constexpr const char* kGraph = kGraphDrawValue;
+  static constexpr bool kAcceptUntaggedGraph = false;
+  static constexpr const char* kAxisTag = "batch";
+  static constexpr const char* kChannelsTensor = nullptr;
+  // A row a refill; games' refills gather into calls of a few hundred.
+  static constexpr int kDefaultMaxRows = 256;
+  static constexpr int kOptRows = 256;
+  // The value network's transformer trunk, as ValueNetSpec sizes it.
+  static constexpr uint64_t kWorkspaceBytes = uint64_t{8} << 30;
+  static constexpr VersionRequirement kVersions[] = {
+    {"value_net_format_version", kValueNetFormatVersion, -1}};
+  using Inputs = TensorList<SpatialInput, ScalarInput, DrawsInput, DrawBaseInput>;
+  using Outputs = TensorList<DrawLogitsOutput>;
   using AuxOutputs = TensorList<>;
 };
 
