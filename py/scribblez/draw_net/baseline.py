@@ -18,6 +18,20 @@ from scribblez.rack_inference.win_table import MACONDO_WIN_TABLE
 TILE_KINDS = 27
 RACK_SIZE = 7
 _HASH_SEED = 20261204
+# A draw_value row's per-tile blocks in its context's scalars (engine
+# encoding/value_net_input_encoder.h): the drawer's leave, and the tiles it
+# cannot see before the draw.
+_MY_LEAVE0, _UNSEEN0 = 0, 2 * TILE_KINDS
+# Keeps a logit finite at a certain rating; the engine's kRatingClamp
+# (sim/win_table_draw_luck.cpp).
+RATING_CLAMP = 1e-4
+
+
+def logit(p: np.ndarray) -> np.ndarray:
+    """The logit of probabilities `p`, clamped as the engine's rater clamps
+    the logits it serves a draw network."""
+    p = np.clip(p, RATING_CLAMP, 1 - RATING_CLAMP)
+    return np.log(p / (1 - p))
 
 
 class Baseline:
@@ -72,3 +86,17 @@ class Baseline:
         features["spread"] = spread + np.rint(self.rack_value(racks))
         features["tiles_unseen"] = unseen
         return ffi.win_table_eval(MACONDO_WIN_TABLE, features, macondo_format=True)
+
+    def draw_probs(self, batch: dict, draws: np.ndarray) -> np.ndarray:
+        """(B, M) the drawer's win probability after each of `draws` (B, M,
+        TILE_KINDS counts) in each context of `batch`, a batch of the
+        draw_value task's rows: the leave plus the draw, at the drawer's lead,
+        with the draw's tiles no longer unseen."""
+        scalar = batch["input_scalar"].numpy()
+        leave = scalar[:, _MY_LEAVE0 : _MY_LEAVE0 + TILE_KINDS]
+        unseen = scalar[:, _UNSEEN0 : _UNSEEN0 + TILE_KINDS].sum(axis=1)
+        b, m = draws.shape[:2]
+        racks = (leave[:, None, :] + draws).reshape(b * m, TILE_KINDS)
+        spread = np.repeat(batch["spread"].numpy()[:, 0], m)
+        after = np.repeat(unseen, m) - draws.sum(axis=2).reshape(-1)
+        return self.win_prob(spread, racks, after).reshape(b, m)
