@@ -68,7 +68,9 @@ void Game::refill_rack(int p, Rack* drawn_out, int turn) {
                   .drawer = p,
                   .leave = racks_[p],
                   .spread = scores_[p] - scores_[1 - p],
-                  .opp_rack_size = racks_[1 - p].size()};
+                  .opp_rack_size = racks_[1 - p].size(),
+                  .board = &board_,
+                  .opp_rack = racks_[1 - p]};
   // The bag before the draw, which the rater samples from.
   std::vector<Tile> bag;
   if (draw_luck_) bag.assign(bag_.tiles().begin(), bag_.tiles().end());

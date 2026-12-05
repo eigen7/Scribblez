@@ -39,6 +39,8 @@ class GameEngine {
     // If > 0, rate each refill's luck against this many draws from the true
     // bag (sim/win_table_draw_luck.h), for the .luck sidecar.
     int luck_samples = 0;
+    // If not empty, also rate it by the draw network at this ONNX export.
+    std::string luck_model;
   };
 
   // Builds `params.threads` agent pairs, downgrading to 1 (with a warning) if

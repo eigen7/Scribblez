@@ -104,6 +104,7 @@ def test_shapes_cover_the_row():
         ("going_out", (1,)),
         ("end_points", (1,)),
         ("luck", (1,)),
+        ("luck_network", (1,)),
     ]
     total = sum(int(np.prod(s.dims)) for s in inputs + targets)
     assert total == ffi.task_row_floats(_TASK)

@@ -183,7 +183,8 @@ add_library(scribblez_nn STATIC
   src/nn/trt_eval_service.cpp
   # The rack inference model's runtime (docs/plans/subtree_bot_v0.md, "Serving").
   src/belief/rack_inference_net.cpp
-  src/belief/served_rack_model.cpp)
+  src/belief/served_rack_model.cpp
+  src/sim/served_draw_net.cpp)
 set_target_properties(scribblez_nn PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(scribblez_nn
   PUBLIC include ${CMAKE_CURRENT_SOURCE_DIR}
@@ -215,7 +216,8 @@ add_library(scribblez_neural_agents STATIC
   src/agent/neural_service_options.cpp
   src/agent/neural_sim_agent.cpp
   src/agent/neural_sim_agent_factory.cpp
-  src/agent/deep_bot_factory.cpp)
+  src/agent/deep_bot_factory.cpp
+  src/sim/draw_luck_factory.cpp)
 set_target_properties(scribblez_neural_agents PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(scribblez_neural_agents PUBLIC
   scribblez_core

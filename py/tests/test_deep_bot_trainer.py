@@ -191,12 +191,14 @@ def test_the_value_network_trains_the_tags_share_of_belief_mode_rows_and_its_luc
         value_belief_fraction=0.25,
         value_wld_loss="expected_score_mse",
         value_luck_weight=0.5,
+        value_luck_source="network",
     )
     value = units.unit_params(VALUE, seed, params)
-    assert (value.belief_fraction, value.wld_loss, value.luck_weight) == (
+    assert (value.belief_fraction, value.wld_loss, value.luck_weight, value.luck_source) == (
         0.25,
         "expected_score_mse",
         0.5,
+        "network",
     )
 
 

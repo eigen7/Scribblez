@@ -29,6 +29,7 @@ from scribblez.deep_bot import KINDS, VALUE, unit_set, units
 from scribblez.deep_bot.trainer import DeepBotState
 from scribblez.draw_net.baseline import Baseline
 from scribblez.draw_net.model import TILE_KINDS, DrawValueModel
+from scribblez.draw_net.onnx_export import export_onnx
 from scribblez.ffi import struct_dtype
 from scribblez.paths import TagPaths, add_mount_root_argument
 
@@ -159,6 +160,7 @@ def main():
     ap.add_argument("--out", type=Path, required=True, help="where the copies go")
     ap.add_argument("--residual", action="store_true", help="learn a correction to the baseline")
     ap.add_argument("--tile-tokens", action="store_true", help="draws read the tiles' tokens")
+    ap.add_argument("--export", type=Path, help="also export the trained model's ONNX here")
     args = ap.parse_args()
     device = torch.device("cuda")
     paths = TagPaths(args.tag, "deep_bot", Path(args.mount_root))
@@ -174,6 +176,11 @@ def main():
     train_dirs = sorted(paths.data_dir.glob("generations/gen_*"))
     print(f"training {options} on {len(train_dirs)} generations")
     train(model, train_dirs, args.epochs, device, baseline)
+    if args.export:
+        export_onnx(
+            model, args.export, leave_values=value.leave_values, provenance={"tag": args.tag}
+        )
+        model.train()
 
     shutil.rmtree(args.out, ignore_errors=True)
     for arm in ("baseline", "network"):

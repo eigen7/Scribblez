@@ -31,11 +31,18 @@ struct LuckTarget {
   static constexpr int kDims[] = {1};
 };
 
+// LuckTarget by the draw network's luck, wherever it rated the refill, and the
+// baseline's elsewhere.
+struct LuckNetworkTarget {
+  static constexpr const char* kName = "luck_network";
+  static constexpr int kDims[] = {1};
+};
+
 struct ValueNetTask {
   static constexpr bool kRecordsSquareFates = true;
   static constexpr int kInputFloats = ValueNetInputEncoder::kInputFloats;
   // WldTarget, ScoreDiffTarget, OwnershipTarget, SquarePointsTarget,
-  // GoingOutTarget, EndPointsTarget, then LuckTarget.
+  // GoingOutTarget, EndPointsTarget, LuckTarget, then LuckNetworkTarget.
   static constexpr int kWldOffset = 0;
   static constexpr int kScoreDiffOffset = kWldOffset + WldTarget::kDims[0];
   static constexpr int kOwnershipOffset = kScoreDiffOffset + ScoreDiffTarget::kDims[0];
@@ -43,7 +50,8 @@ struct ValueNetTask {
   static constexpr int kGoingOutOffset = kSquarePointsOffset + kBoardCells;
   static constexpr int kEndPointsOffset = kGoingOutOffset + GoingOutTarget::kDims[0];
   static constexpr int kLuckOffset = kEndPointsOffset + EndPointsTarget::kDims[0];
-  static constexpr int kLabelFloats = kLuckOffset + LuckTarget::kDims[0];
+  static constexpr int kLuckNetworkOffset = kLuckOffset + LuckTarget::kDims[0];
+  static constexpr int kLabelFloats = kLuckNetworkOffset + LuckNetworkTarget::kDims[0];
   static constexpr int kRowFloats = kInputFloats + kLabelFloats;
 
   // Reads HastyEquity's leave values, which must be initialized.

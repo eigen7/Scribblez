@@ -9,7 +9,10 @@
 //
 // File layout (little-endian, packed):
 //   [LuckFileHeader                                         32 B]
-//   [LuckEntry x num_refills, in game and draw order        20 B each]
+//   [LuckEntry x num_refills, in game and draw order        24 B each]
+//
+// A version 1 file, from before the draw network, holds LuckEntryV1s, which
+// read as entries the network did not rate.
 
 #include "game/draw_luck.h"
 
@@ -22,7 +25,7 @@ namespace scribblez {
 
 // "LUCK" in little-endian.
 inline constexpr uint32_t kLuckMagic = 0x4B43554Cu;
-inline constexpr uint16_t kLuckVersion = 1;
+inline constexpr uint16_t kLuckVersion = 2;
 inline constexpr const char* kLuckExtension = ".luck";
 inline constexpr size_t kLuckBindingSize = 16;
 
@@ -45,8 +48,18 @@ struct LuckEntry {
   uint32_t drawer;
   uint32_t drawn;
   float baseline;  // WinTableDrawLuck's, from the drawer's side
+  float network;   // the draw network's, from the drawer's side; NaN if it did not rate
 };
-static_assert(sizeof(LuckEntry) == 20, "LuckEntry must be 20 bytes");
+static_assert(sizeof(LuckEntry) == 24, "LuckEntry must be 24 bytes");
+
+struct LuckEntryV1 {
+  uint32_t game;
+  int32_t turn;
+  uint32_t drawer;
+  uint32_t drawn;
+  float baseline;
+};
+static_assert(sizeof(LuckEntryV1) == 20, "LuckEntryV1 must be 20 bytes");
 
 #pragma pack(pop)
 
@@ -59,9 +72,9 @@ std::string luck_path_of(const std::string& slog_path);
 void write_luck_sidecar(const std::string& path, uint32_t num_games,
                         const std::string& slog_binding, std::span<const LuckEntry> entries);
 
-// A .luck file. Throws util::Exception naming `path` on a missing or
-// truncated file, bad magic or version, a binding that is not `slog`'s (a
-// loaded .slog), or entries out of game order.
+// A .luck file, of either version. Throws util::Exception naming `path` on a
+// missing or truncated file, bad magic or version, a binding that is not
+// `slog`'s (a loaded .slog), or entries out of game order.
 class LuckSidecar {
  public:
   LuckSidecar(const std::string& path, const char* slog);
@@ -80,7 +93,8 @@ class LuckSidecar {
 // from the game's result, from the mover's side: the refills its input cannot
 // show, which are the mover's after `turn`, the opponent's before it (after
 // turn - 1, or their opening rack), and every later one; the opponent's
-// count against the mover.
-float luck_of_row(std::span<const LuckEntry> refills, int turn, int mover);
+// count against the mover. Each refill's baseline luck, or with `network` its
+// network luck where the network rated it.
+float luck_of_row(std::span<const LuckEntry> refills, int turn, int mover, bool network = false);
 
 }  // namespace scribblez

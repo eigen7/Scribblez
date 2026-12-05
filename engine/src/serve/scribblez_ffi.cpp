@@ -208,6 +208,7 @@ const ScribblezShape kValueNetTargetShapes[] = {
   {scribblez::GoingOutTarget::kName, scribblez::GoingOutTarget::kDims, 1, 4},
   {scribblez::EndPointsTarget::kName, scribblez::EndPointsTarget::kDims, 1, 5},
   {scribblez::LuckTarget::kName, scribblez::LuckTarget::kDims, 1, 6},
+  {scribblez::LuckNetworkTarget::kName, scribblez::LuckNetworkTarget::kDims, 1, 7},
   {nullptr, nullptr, 0, 0},
 };
 

@@ -63,7 +63,7 @@ from scribblez.position_eval.model import (
 from scribblez.spatial_trunk import SpatialTrunk, mean_max_pool
 from scribblez.supply_registers import N_TILES, TILE_COUNTS
 from scribblez.trunk_arms import TRUNK_TRANSFORMER
-from scribblez.value_net.wld_loss import CROSS_ENTROPY
+from scribblez.value_net.wld_loss import CROSS_ENTROPY, LUCK_SOURCES
 
 LAYOUT = format_layout()["constants"]["value_net"]
 BOARD_CELLS = 15 * 15
@@ -216,6 +216,7 @@ class ValueLossConfig(LossConfig):
     lambda_norm_input: float
     wld_loss: str = CROSS_ENTROPY
     luck_weight: float = 0.0
+    luck_source: str = "baseline"
 
 
 def _masked_mean(values: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
@@ -232,7 +233,7 @@ class SoftWldHead(WldHead):
     can leave [0, 1], which cross-entropy cannot take; the squared error's
     minimizer is still the target's mean."""
 
-    target_keys = ("wld", "luck")
+    target_keys = ("wld", *LUCK_SOURCES.values())
 
     def loss(self, outputs, targets, cfg):
         if cfg.wld_loss == CROSS_ENTROPY:
@@ -241,7 +242,8 @@ class SoftWldHead(WldHead):
             probs = torch.softmax(outputs["wld"].float(), dim=1)
             expected = probs[:, 0] + 0.5 * probs[:, 1]
             wld = targets["wld"].float()
-            target = wld[:, 0] + 0.5 * wld[:, 1] - cfg.luck_weight * targets["luck"][:, 0].float()
+            luck = targets[LUCK_SOURCES[cfg.luck_source]][:, 0].float()
+            target = wld[:, 0] + 0.5 * wld[:, 1] - cfg.luck_weight * luck
             loss = F.mse_loss(expected, target)
         return HeadLoss(cfg.lambda_wld * loss, {"wld": loss})
 

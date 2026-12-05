@@ -317,7 +317,8 @@ void write_luck(const std::filesystem::path& path, const PreparedBatch& p,
                          .turn = int32_t(r.turn),
                          .drawer = uint32_t(r.drawer),
                          .drawn = uint32_t(r.drawn),
-                         .baseline = r.baseline});
+                         .baseline = r.baseline,
+                         .network = r.network});
     }
   }
   if (entries.empty()) return;
