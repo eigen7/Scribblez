@@ -74,6 +74,7 @@ from scribblez.paths import MATCH_RESULTS_DIR, TagPaths
 from scribblez.rack_inference import forgone
 from scribblez.value_net import beliefs
 from scribblez.value_net import positions as value_positions
+from scribblez.value_net.wld_loss import CROSS_ENTROPY, LUCK_SOURCES, WLD_LOSSES
 from scribblez.workloads import known_position_inputs, positions_backfill
 from scribblez.workloads.base import (
     DeliveredSet,
@@ -192,9 +193,10 @@ class DeepBotParams:
         f"{DRAW_SAMPLES}, which the draw network needs, or 0 = none",
     )
     value_wld_loss: str = param(
-        "cross_entropy",
+        CROSS_ENTROPY,
         "the value network's value loss: 'cross_entropy', or 'expected_score_mse', which "
         "value_luck_weight needs",
+        choices=WLD_LOSSES,
     )
     value_luck_weight: float = param(
         0.0, "the share of each row's luck subtracted from its result; 0 = none"
@@ -203,6 +205,7 @@ class DeepBotParams:
         "baseline",
         "whose luck the value network subtracts: 'baseline', or 'network' (the draw "
         "network's where it rated a refill)",
+        choices=tuple(LUCK_SOURCES),
     )
     # The prefilter research (deep_bot/prefilter.py), in self-play only:
     # about one test turn a game.
@@ -540,8 +543,8 @@ SPEC = WorkloadSpec(
         "seed_tag",
         "seed_rack_tag",
         "seed_value_tag",
-        "games_per_generation",
-        "candidates",
-        "belief_mode",
+        "value_wld_loss",
+        "value_luck_weight",
+        "value_luck_source",
     ),
 )
