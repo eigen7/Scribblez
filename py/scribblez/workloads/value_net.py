@@ -145,6 +145,7 @@ class ValueNetParams:
         CROSS_ENTROPY,
         "the value head's loss: 'cross_entropy' against the result, or 'expected_score_mse', "
         "the squared error of P(W) + P(D)/2, which the luck correction needs",
+        choices=WLD_LOSSES,
     )
     luck_weight: float = param(
         0.0,
@@ -155,6 +156,7 @@ class ValueNetParams:
         "baseline",
         "whose luck the correction subtracts: 'baseline', or 'network' (the draw network's "
         "where it rated a refill, the baseline's elsewhere)",
+        choices=tuple(LUCK_SOURCES),
     )
     # Model (value_net/model.py).
     trunk: str = param(
