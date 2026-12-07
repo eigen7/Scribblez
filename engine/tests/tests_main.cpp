@@ -4659,9 +4659,9 @@ TEST(HastyBot, ExchangesDuplicateHeavyRackOverItsOnlyPlay) {
 // SimRunner + sim-observation log
 // ===========================================================================
 
-// play_from's returned_to_bag (tiles the mover just exchanged) joins the bag
-// only after both racks are filled, and every tile is conserved through the
-// game.
+// play_from's returned tiles (those seat 0 just exchanged) join the bag only
+// after seat 0's refill, which follows the opponent's, and every tile is
+// conserved through the game.
 TEST(Game, PlayFromReturnedToBag) {
   const Dictionary d = medium_dict();
   const Board board;
@@ -4678,7 +4678,7 @@ TEST(Game, PlayFromReturnedToBag) {
 
   TestAgent a0(0, "A0", 1), a1(0, "A1", 2);
   scribblez::Game g(a0, a1, d, seed);
-  g.play_from(board, {0, 0}, {leave, Rack{}}, pool, /*to_move=*/1, returned);
+  g.play_from(board, {0, 0}, {leave, Rack{}}, pool, /*to_move=*/1, {returned, Rack{}});
 
   // The distribution has one Q and one Z, both out of the pool at refill time.
   const GameLog log = g.log();
@@ -4694,6 +4694,30 @@ TEST(Game, PlayFromReturnedToBag) {
     for (int c = 0; c < BOARD_SIZE; ++c)
       if (!g.board().at(r, c).is_empty()) ++on_board;
   ASSERT_EQ(on_board + g.rack(0).size() + g.rack(1).size() + g.bag_size(), in_circulation);
+}
+
+// The seat to move just exchanged Q and Z: its refill, first, cannot draw
+// them, and the other seat's, after they rejoin the bag, takes the whole bag,
+// them included.
+TEST(Game, PlayFromReturnsAnExchangeAfterItsOwnRefill) {
+  const Dictionary d = medium_dict();
+  Rack returned;
+  returned.add(Tile::from_char('Q'));
+  returned.add(Tile::from_char('Z'));
+  // Seat 1 draws 7 of these 10; seat 0 holds 2 and draws the other 3, Q and Z.
+  const TileCounts pool = TileCounts::from_string("AEEIINORST");
+  const Rack leave = Rack::from_string("AB");
+
+  TestAgent a0(0, "A0", 1), a1(0, "A1", 2);
+  scribblez::Game g(a0, a1, d, /*seed=*/5);
+  g.play_from(Board{}, {0, 0}, {leave, Rack{}}, pool, /*to_move=*/1, {Rack{}, returned});
+
+  const GameLog log = g.log();
+  EXPECT_EQ(log.initial_racks[1].size(), RACK_SIZE);
+  EXPECT_FALSE(rack_contains(log.initial_racks[1], Tile::from_char('Q')));
+  EXPECT_FALSE(rack_contains(log.initial_racks[1], Tile::from_char('Z')));
+  EXPECT_TRUE(rack_contains(log.initial_racks[0], Tile::from_char('Q')));
+  EXPECT_TRUE(rack_contains(log.initial_racks[0], Tile::from_char('Z')));
 }
 
 // HastyEquity over a synthetic leave table and an empty pre-endgame table,

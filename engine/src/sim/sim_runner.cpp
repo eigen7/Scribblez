@@ -34,7 +34,7 @@ struct AppliedCandidate {
   Board board;
   std::array<int, 2> scores{0, 0};
   std::array<Rack, 2> known_racks;
-  Rack returned_to_bag;  // an EXCHANGE's surrendered tiles; empty otherwise
+  std::array<Rack, 2> returned;  // the mover's: an EXCHANGE's surrendered tiles
 };
 
 AppliedCandidate apply_candidate(const SimPosition& pos, const Move& m) {
@@ -54,7 +54,7 @@ AppliedCandidate apply_candidate(const SimPosition& pos, const Move& m) {
       const Tile t = m.glyph(i).rack_tile();
       const bool ok = leave.remove(t);
       RELEASE_ASSERT(ok);
-      a.returned_to_bag.add(t);
+      a.returned[pos.mover].add(t);
     }
   }
   a.known_racks[pos.mover] = leave;
@@ -143,7 +143,7 @@ void run_rollout(const SimPosition& pos, const AppliedCandidate& a, const Move& 
   }
   Game game(a0, a1, dict, seed);
   if (params.horizon_plies > 0) game.set_max_plies(params.horizon_plies);
-  game.play_from(a.board, a.scores, known_racks, pool, /*to_move=*/opponent, a.returned_to_bag);
+  game.play_from(a.board, a.scores, known_racks, pool, /*to_move=*/opponent, a.returned);
   const GameLog log = game.log();
 
   out->opp_rack = log.initial_racks[opponent];

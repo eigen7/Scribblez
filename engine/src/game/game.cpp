@@ -103,7 +103,7 @@ void Game::play() {
 
 void Game::play_from(const Board& board, std::array<int, 2> scores,
                      const std::array<Rack, 2>& known_racks, const TileCounts& pool, int to_move,
-                     const Rack& returned_to_bag) {
+                     const std::array<Rack, 2>& returned) {
   board_ = board;
   scores_ = scores;
   racks_[0] = known_racks[0];
@@ -112,9 +112,10 @@ void Game::play_from(const Board& board, std::array<int, 2> scores,
   // see, so they seed the face-up-leaves view.
   leaves_ = known_racks;
   bag_ = TwoEndedBag(seed_, pool);
-  refill_rack(to_move, /*drawn_out=*/nullptr, /*turn=*/-1);
-  refill_rack(1 - to_move, /*drawn_out=*/nullptr, /*turn=*/-1);
-  for (int i = 0; i < returned_to_bag.size(); ++i) bag_.put_back(returned_to_bag.tiles()[i]);
+  for (const int p : {to_move, 1 - to_move}) {
+    refill_rack(p, /*drawn_out=*/nullptr, /*turn=*/-1);
+    for (int i = 0; i < returned[p].size(); ++i) bag_.put_back(returned[p].tiles()[i]);
+  }
   log_.initial_racks[0] = racks_[0];
   log_.initial_racks[1] = racks_[1];
 

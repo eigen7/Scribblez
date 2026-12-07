@@ -65,12 +65,13 @@ class Game {
   // `scores` are the position; `known_racks[p]` are the tiles each player is
   // known to hold (empty to deal fresh), topped up in turn order starting with
   // `to_move`, who plays first, from a bag of the tiles in `pool` shuffled by
-  // the Game's seed. `returned_to_bag` joins the bag only after those refills:
-  // it is what a just-made exchange gave up, which later draws may see but
-  // neither initial refill may.
+  // the Game's seed. `returned[p]`, not in `pool`, is what p's last move, an
+  // exchange, gave up: it joins the bag right after p's refill, since an
+  // exchange draws its replacements first, so later draws may see it but p's
+  // own refill may not.
   void play_from(const Board& board, std::array<int, 2> scores,
                  const std::array<Rack, 2>& known_racks, const TileCounts& pool, int to_move,
-                 const Rack& returned_to_bag = Rack{});
+                 const std::array<Rack, 2>& returned = {});
 
   // Valid while the Game lives and extract_log() has not been called.
   GameLog log() const { return log_.view(); }

@@ -154,5 +154,24 @@ TEST_F(MonteCarloSimTest, AKnownLeaveSeparatesTheConditions) {
   EXPECT_NE(hidden.delta_hist, face_up.delta_hist);
 }
 
+// two_moves_earlier() with Hasty_2 exchanging ACINOS from ACEINOS, keeping E,
+// in place of .O: ACINS of its face-up leave ACEINS went back to the bag, and
+// the face-up rollouts deal its refill without them.
+TEST_F(MonteCarloSimTest, FaceUpRolloutsKeepAnExchangesKnownTilesOutOfItsRefill) {
+  std::string text = two_moves_earlier();
+  const std::string play = ">Hasty_2: ACEINOS 8A .O +12 297\n";
+  const size_t at = text.find(play);
+  ASSERT_NE(at, std::string::npos);
+  text.replace(at, play.size(), ">Hasty_2: ACEINOS -ACINOS +0 285\n");
+  ParsedGcgPostMove pos = parse(text);
+  ASSERT_EQ(pos.opp_leave.to_string(), "E");
+  ASSERT_EQ(pos.opp_face_up_returned.size(), 5);
+  const MonteCarloResult excluded = run(pos, LeaveCondition::kFaceUp, 16);
+  pos.opp_face_up_returned = Rack{};
+  const MonteCarloResult redrawn = run(pos, LeaveCondition::kFaceUp, 16);
+  EXPECT_EQ(excluded.n, 16);
+  EXPECT_NE(excluded.delta_hist, redrawn.delta_hist);
+}
+
 }  // namespace
 }  // namespace scribblez

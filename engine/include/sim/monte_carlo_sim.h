@@ -19,7 +19,10 @@ namespace scribblez {
 // trained under one condition is measured against ground truth computed under
 // the same one.
 enum class LeaveCondition {
-  // The leave is public: every rollout seats the opponent with it.
+  // The leave is public: every rollout seats the opponent with it. After an
+  // exchange, so are the tiles the previous leave showed and the exchange put
+  // back (ParsedGcgPostMove::opp_face_up_returned), which its refill cannot
+  // draw.
   kFaceUp,
   // Each rollout samples the leave from the posterior belief::MacondoRackInferrer
   // infers from the opponent's last move. When that move carries no

@@ -312,6 +312,33 @@ TEST(HastyRolloutCpu, AnExchangesTilesAreNotRedrawnAtOnce) {
   }
 }
 
+// The opponent put back the last unseen copy of three tiles just before our
+// move: its refill never holds one, and ours, drawn after they rejoin the
+// bag, may.
+TEST(HastyRolloutCpu, AnOpponentsExchangeIsNotRedrawnByItsRefill) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 kwg / Macondo leaves";
+  const Dictionary& dict = nwl23();
+  const Decision d = decision_after(dict, /*seed=*/3, /*plies=*/8);
+  RolloutBatch batch = batch_of(d, {ranked_moves(d, dict).front()}, /*rollouts=*/64);
+  RolloutGroup& group = batch.groups[0];
+  Rack returned;
+  for (int k = 0; k < TILE_KINDS && returned.size() < 3; ++k)
+    if (group.pool.count(Tile::of(k)) == 1) returned.add(Tile::of(k));
+  ASSERT_EQ(returned.size(), 3);
+  ASSERT_TRUE(group.pool.remove(returned.counts()));
+  batch.starts[0].opp_returned = returned;
+  int ours = 0;
+  for (uint32_t i = 0; i < 64; ++i) {
+    const RolloutRacks racks = rollout_racks(batch, {0, i});
+    EXPECT_EQ(racks.opp.size(), RACK_SIZE) << "rollout " << i;
+    for (int j = 0; j < returned.size(); ++j) {
+      EXPECT_EQ(racks.opp.count(returned.tiles()[size_t(j)]), 0) << "rollout " << i;
+      ours += racks.mine.count(returned.tiles()[size_t(j)]);
+    }
+  }
+  EXPECT_GT(ours, 0);
+}
+
 TEST(HastyRolloutCpu, ATasksOutcomeDoesNotDependOnItsBatch) {
   if (!have_data()) GTEST_SKIP() << "no NWL23 kwg / Macondo leaves";
   const Dictionary& dict = nwl23();

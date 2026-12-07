@@ -263,6 +263,25 @@ TEST(GcgPostMoveTest, FinalMoverPovWithOpponentLeaveAndObservation) {
   EXPECT_EQ(p.opp_observation->pool.size(), 90);
   EXPECT_EQ(p.opp_observation->pool.count(Tile::from_char('A')), 9 - 3 - 4);
   EXPECT_EQ(p.opp_observation->pool.count(Tile::from_char('B')), 2);
+  EXPECT_TRUE(p.opp_face_up_returned.empty());
+}
+
+// Bob's leave CDEU was on show until he exchanged CDVW and kept EUY: the C
+// and D are known to be back in the bag, the V and W, drawn since, are not.
+TEST(GcgPostMoveTest, AnExchangeReturnsThePreviousLeavesTilesItDidNotKeep) {
+  const std::string gcg =
+    "#player1 Alice Alice\n"
+    "#player2 Bob Bob\n"
+    ">Alice: AAAAAAA 8D AAA +6 6\n"
+    ">Bob: BBCDEEU 9D BBE +8 8\n"
+    ">Alice: AAAAEFG 10D AAA +6 12\n"
+    ">Bob: CDEUVWY -CDVW +0 8\n"
+    ">Alice: AEFGHIJ 11D FEH +9 21\n";
+  ParsedGcgPostMove p;
+  std::string error;
+  ASSERT_TRUE(read_gcg_post_move(gcg, &p, &error)) << error;
+  EXPECT_EQ(p.opp_leave.to_string(), "EUY");
+  EXPECT_EQ(p.opp_face_up_returned.to_string(), "CD");
 }
 
 TEST(GcgPostMoveTest, OpeningMoveHasNoOpponentEvidence) {
