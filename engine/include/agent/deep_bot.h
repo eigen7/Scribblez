@@ -21,7 +21,11 @@
 //     is the greedy player of docs/plans/deep_bot.md's self-play.
 // It plays the best value, the earlier candidate (the better static equity)
 // on ties, and its decision reports the candidates' values
-// (MoveDecision::values). At a random opening's turn its exploratory move
+// (MoveDecision::values). With `search` (belief mode only), it instead plays
+// the best of the labeled-turn search (sim/labeled_turn_search.h) over the
+// best of those values: each searched candidate is played a few greedy plies
+// on over deals drawn from its belief, and valued by the value network at the
+// cutoff. At a random opening's turn its exploratory move
 // draws among its `explore_moves` best values instead, each with probability
 // proportional to exp(value / `explore_temperature`)
 // (docs/plans/deep_bot_cheap_self_play.md, "Exploration").
@@ -49,6 +53,7 @@
 #include "belief/leave_sampler.h"
 #include "belief/leave_summary.h"
 #include "lexicon/leave_value_arrays.h"
+#include "sim/labeled_turn_search.h"
 #include "sim/rollout_values.h"
 
 #include <boost/program_options/options_description.hpp>
@@ -114,6 +119,9 @@ class DeepBot : public Agent {
     // move as a candidate, where every turn has a record.
     double prefilter_probability = 0.0;
     int prefilter_keep_k = 50;  // a record whose best ranks beyond this keeps its game
+    // Play the search's best rather than the best value; needs belief mode.
+    bool search = false;
+    LabeledSearchParams search_params{};
     uint64_t seed = 0;
   };
 
@@ -196,6 +204,10 @@ class DeepBot : public Agent {
   bool tests_this_turn(const MoveRequest& req) const;
   // A test turn's record: every legal move the blank rule keeps, valued.
   PrefilterTurn prefilter_test(const MoveRequest& req, const belief::LeaveQuery& q) const;
+  // The search's best move over `values`, the turn's candidates valued at
+  // `req`, whose belief query was `q`.
+  Move searched_move(const MoveRequest& req, const belief::LeaveQuery& q,
+                     const std::vector<CandidateValue>& values) const;
   uint64_t turn_seed() const;
 
   Params params_;

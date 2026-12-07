@@ -22,6 +22,8 @@ namespace {
 
 // Decorrelates a turn's test draw from the other draws its seed makes.
 constexpr uint64_t kPrefilterDrawSalt = 0x3C6EF372FE94F82BULL;
+// Decorrelates a searched turn's deals from the other draws its seed makes.
+constexpr uint64_t kSearchSalt = 0x5A17C3E9B04D2F61ULL;
 
 bool places_blank(const Move& m) {
   if (m.type() != MoveType::PLAY) return false;
@@ -108,6 +110,9 @@ DeepBot::DeepBot(const Params& params, Backend backend)
     throw util::Exception("deepbot: the backend needs a leaf and a leave table");
   if (params_.belief_mode && backend_.values->noisy())
     throw util::Exception("deepbot: belief mode needs a value network, not playouts of leaves");
+  if (params_.search && !params_.belief_mode)
+    throw util::Exception("deepbot: the search needs belief mode");
+  params_.search_params.validate();
 }
 
 void DeepBot::begin_game(const BeginGameRequest&) {
@@ -124,6 +129,15 @@ void DeepBot::observe_turn(const MoveRequest& req) {
 void DeepBot::observe_move(const Move& move) {
   recorder_.observe(move);
   ++ply_;
+}
+
+Move DeepBot::searched_move(const MoveRequest& req, const belief::LeaveQuery& q,
+                           const std::vector<CandidateValue>& values) const {
+  const SearchBackend backend{*backend_.values, backend_.predict, *backend_.table};
+  const SearchRoot root{req, recorder_, q, ply_ > 0};
+  const LabeledSearch s =
+    search_labeled_turn(root, values, params_.search_params, backend, turn_seed() ^ kSearchSalt);
+  return s.candidates[s.best].move;
 }
 
 uint64_t DeepBot::turn_seed() const {
@@ -144,7 +158,8 @@ MoveDecision DeepBot::make_move(const MoveRequest& req) {
   MoveDecision decision(moves.front());
   if (moves.size() > 1) {
     decision.values = valued(req, moves, q);
-    decision.move = decision.values[best_value(decision.values)].move;
+    decision.move = params_.search ? searched_move(req, q, decision.values)
+                                   : decision.values[best_value(decision.values)].move;
   }
   decision.prefilter = prefilter_record(req, q, decision);
   return decision;

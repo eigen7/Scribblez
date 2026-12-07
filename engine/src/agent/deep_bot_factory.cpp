@@ -58,7 +58,12 @@ po::options_description deepbot_options(DeepBot::Params& p) {
     ("prefilter-keep-k", po::value<int>(&p.prefilter_keep_k)->default_value(p.prefilter_keep_k),
      "a test whose best ranks beyond this in static equity keeps its game in the "
      "prefilter_misses .slog")  //
-    ("seed", po::value<uint64_t>(&p.seed), "the leaves' quantile jitter (default: SeedProducer)");
+    ("search", po::bool_switch(&p.search),
+     "play the best of the labeled-turn search over the best values, rather than the best "
+     "value; needs --belief-mode")  //
+    ("seed", po::value<uint64_t>(&p.seed),
+     "the leaves' quantile jitter and the search's deals (default: SeedProducer)");
+  desc.add(labeled_search_options(p.search_params));
   return desc;
 }
 
@@ -74,6 +79,9 @@ void validate(const DeepBot::Params& p) {
     throw util::CleanException("deepbot: --prefilter-probability must be in [0, 1]");
   if (p.prefilter_keep_k < 1)
     throw util::CleanException("deepbot: --prefilter-keep-k must be positive");
+  if (p.search && !p.belief_mode)
+    throw util::CleanException("deepbot: --search needs --belief-mode");
+  p.search_params.validate();
 }
 
 // The value network the factory serves, or the playouts that stand in for it.
@@ -135,8 +143,9 @@ std::string DeepBot::options_help() {
     "  DeepBot: the value network as a player. Values HastyBot's best moves by\n"
     "  static equity (or every legal move) at the position after each, over the opponent's\n"
     "  leaves drawn from the rack inference model's belief or under that belief itself\n"
-    "  (--belief-mode), and plays the best. Hidden leaves only; deepbot-endgame solves the\n"
-    "  endgame.\n",
+    "  (--belief-mode), and plays the best; with --search, the best of a search that plays\n"
+    "  the best values' candidates a few greedy plies on over deals drawn from the belief.\n"
+    "  Hidden leaves only; deepbot-endgame solves the endgame.\n",
     deepbot_options(defaults));
 }
 
