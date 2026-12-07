@@ -4,6 +4,7 @@ import App from './App';
 import AppManual from './AppManual';
 import AppBoard from './AppBoard';
 import AppSurvey from './AppSurvey';
+import AppPrefilter from './AppPrefilter';
 import MasterApp from './components/master/MasterApp';
 import RenderBoard from './RenderBoard';
 import './index.css';
@@ -19,6 +20,7 @@ const Root =
   : tool === 'dashboard' ? MasterApp
   : tool === 'render' ? RenderBoard
   : tool === 'survey' ? AppSurvey
+  : tool === 'prefilter' ? AppPrefilter
   : App;
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
