@@ -246,10 +246,10 @@ __device__ void recompute_cross_check(Smem& s, int view, int r, int c, int lane)
 
 // ---- The tables ----
 
-__device__ inline uint64_t bitrack_hash(uint64_t lo, uint64_t hi) {
-  uint64_t h = lo * 0x9E3779B97F4A7C15ULL + hi * 0xC2B2AE3D27D4EB4FULL;
-  h ^= h >> 31;
-  return h;
+// BitRack::hash and BitRack::slot.
+__device__ inline uint64_t bitrack_slot(uint64_t lo, uint64_t hi, uint64_t mask) {
+  const uint64_t h = lo * 0x9E3779B97F4A7C15ULL + hi * 0xC2B2AE3D27D4EB4FULL;
+  return ((h >> 1) >> (63 - __popcll(mask))) & mask;
 }
 
 __device__ inline void bitrack_add(uint64_t& lo, uint64_t& hi, int letter) {
@@ -263,7 +263,7 @@ __device__ inline void bitrack_add(uint64_t& lo, uint64_t& hi, int letter) {
 // (start | count << 32), or 0 for a miss.
 __device__ inline uint64_t probe_slots(const uint64_t* slots, uint64_t mask, uint64_t lo,
                                        uint64_t hi) {
-  uint64_t i = bitrack_hash(lo, hi) & mask;
+  uint64_t i = bitrack_slot(lo, hi, mask);
   for (;;) {
     const uint64_t* s = slots + i * 3;
     const uint64_t meta = s[2];

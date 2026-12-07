@@ -107,7 +107,7 @@ void add_blank_groups(const BlankGroups& groups, int len, int b, HostTables& h) 
   slots.insert(slots.end(), size * 3, 0);
   std::vector<uint32_t>& lists = h.blank_lists[b];
   for (const auto& [key, list] : groups) {
-    uint64_t i = key.hash() & mask;
+    uint64_t i = BitRack::slot(key.hash(), mask);
     while (slots[base + i * 3 + 2] != 0) i = (i + 1) & mask;
     slots[base + i * 3] = key.lo;
     slots[base + i * 3 + 1] = key.hi;

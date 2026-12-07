@@ -9,6 +9,7 @@
 #include "game/tile.h"
 
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <vector>
 
@@ -30,13 +31,18 @@ struct BitRack {
   int get(int letter) const { return (half(letter) >> shift(letter)) & 0xF; }
 
   void add_letter(int letter, int n = 1);
-  // Linear in the two halves, so it costs two independent multiplies and its
-  // top bits depend on every input bit: WordMapMissFilter reads those.
-  uint64_t linear_hash() const { return lo * 0x9E3779B97F4A7C15ULL + hi * 0xC2B2AE3D27D4EB4FULL; }
-  // linear_hash() with its top bits folded down, since the slot table indexes
-  // by the low bits.
-  static uint64_t mix(uint64_t linear_hash) { return linear_hash ^ (linear_hash >> 31); }
-  uint64_t hash() const { return mix(linear_hash()); }
+  // Multiplicative (Fibonacci) hash: linear in the two halves, so it costs two
+  // independent multiplies. A product's low bits see only the factors' low
+  // bits, so only its top bits depend on every letter: WordMapMissFilter and
+  // slot() read those.
+  uint64_t hash() const { return lo * 0x9E3779B97F4A7C15ULL + hi * 0xC2B2AE3D27D4EB4FULL; }
+
+  // The home slot of `hash` in an open-addressing table of `mask` + 1 slots,
+  // a power of two: hash's top log2(mask + 1) bits. The shift is split in two
+  // so that a one-slot table (mask 0) shifts by 63 and 1, not by 64.
+  static uint64_t slot(uint64_t hash, uint64_t mask) {
+    return ((hash >> 1) >> (63 - std::popcount(mask))) & mask;
+  }
 
  private:
   const uint64_t& half(int letter) const { return letter < 16 ? lo : hi; }
@@ -45,7 +51,7 @@ struct BitRack {
 };
 
 // MAGPIE's WordMap miss filter: a blocked Bloom filter over
-// BitRack::linear_hash(), ~16 bits per key, each key setting two bits of one
+// BitRack::hash(), ~16 bits per key, each key setting two bits of one
 // 64-bit word, so a query is one load. Most lookups ask for a multiset that
 // isn't there (~80% of HastyBot's), and the filter turns nearly all of them
 // away without probing the slot table.
@@ -54,13 +60,13 @@ class WordMapMissFilter {
   WordMapMissFilter() = default;
   explicit WordMapMissFilter(size_t num_keys);
 
-  void add(uint64_t linear_hash) { words_[linear_hash >> shift_] |= word_bits(linear_hash); }
-  bool may_contain(uint64_t linear_hash) const;
+  void add(uint64_t hash) { words_[hash >> shift_] |= word_bits(hash); }
+  bool may_contain(uint64_t hash) const;
 
  private:
   // The two bits a key sets in its word, from the hash bits just below the
   // word index.
-  uint64_t word_bits(uint64_t linear_hash) const;
+  uint64_t word_bits(uint64_t hash) const;
 
   std::vector<uint64_t> words_;  // power-of-two count
   int shift_ = 0;                // 64 - log2(words_.size()): top bits pick the word

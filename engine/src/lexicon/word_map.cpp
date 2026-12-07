@@ -80,8 +80,8 @@ WordMap WordMap::build(const Dictionary& dict) {
       for (const auto& w : words) {
         for (const Tile t : w) pl.words.push_back(t);
       }
-      pl.filter.add(key.linear_hash());
-      uint64_t i = key.hash() & pl.mask;
+      pl.filter.add(key.hash());
+      uint64_t i = BitRack::slot(key.hash(), pl.mask);
       while (pl.slots[i].count != 0) i = (i + 1) & pl.mask;
       pl.slots[i] = Slot{key, start, uint32_t(words.size())};
     }
