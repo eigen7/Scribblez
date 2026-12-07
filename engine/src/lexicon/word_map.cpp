@@ -3,7 +3,9 @@
 #include "lexicon/dictionary.h"
 #include "util/math.h"
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <unordered_map>
 #include <vector>
 
@@ -49,6 +51,13 @@ void dfs(const Dictionary& dict, uint32_t node, WordBuf& word, int len, BitRack 
 
 }  // namespace
 
+WordMapMissFilter::WordMapMissFilter(size_t num_keys) {
+  // Two words minimum keeps shift_ below 64.
+  const uint64_t num_words = util::round_up_pow2(std::max<uint64_t>(2, (num_keys * 16 + 63) / 64));
+  words_.assign(num_words, 0);
+  shift_ = 64 - std::countr_zero(num_words);
+}
+
 WordMap WordMap::build(const Dictionary& dict) {
   Grouped grouped;
   WordBuf word;
@@ -64,12 +73,14 @@ WordMap WordMap::build(const Dictionary& dict) {
     const uint64_t table_size = util::round_up_pow2(uint64_t(keys.size()) * 2);
     pl.slots.assign(table_size, Slot{});
     pl.mask = table_size - 1;
+    pl.filter = WordMapMissFilter(keys.size());
 
     for (const auto& [key, words] : keys) {
       const uint32_t start = pl.words.size() / len;
       for (const auto& w : words) {
         for (const Tile t : w) pl.words.push_back(t);
       }
+      pl.filter.add(key.linear_hash());
       uint64_t i = key.hash() & pl.mask;
       while (pl.slots[i].count != 0) i = (i + 1) & pl.mask;
       pl.slots[i] = Slot{key, start, uint32_t(words.size())};
