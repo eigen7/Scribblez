@@ -9,3 +9,10 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+// BokehJS's prebuilt ES-module bundle (lib/bokeh.ts), which ships no
+// declarations of its own: its default export is the Bokeh namespace.
+declare module '@bokeh/bokehjs/build/js/bokeh.esm.min.js' {
+  const Bokeh: unknown;
+  export default Bokeh;
+}

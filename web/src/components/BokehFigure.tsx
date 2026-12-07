@@ -1,5 +1,5 @@
 import { MutableRefObject, useEffect, useRef } from 'react';
-import * as Bokeh from '@bokeh/bokehjs';
+import Bokeh from '../lib/bokeh';
 import {
   AnyModel, applyRanges, applySourceTails, FigureDelta, FigureHandle, plotsOf, rowsOf,
   sourceStates,
