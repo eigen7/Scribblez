@@ -4418,7 +4418,7 @@ TEST(WordMap, MissFilter) {
     if (pl.slots.empty()) continue;
     for (const WordMap::Slot& s : pl.slots) {
       if (s.count > 0) {
-        ASSERT_TRUE(pl.filter.may_contain(s.key.linear_hash()));
+        ASSERT_TRUE(pl.filter.may_contain(s.key.hash()));
       }
     }
     for (int i = 0; i < 1000; ++i) {
@@ -4426,11 +4426,35 @@ TEST(WordMap, MissFilter) {
       for (int j = 0; j < len; ++j) key.add_letter(int(rng() % 26));
       if (wm.lookup(len, key).count > 0) continue;
       ++absent;
-      passed += pl.filter.may_contain(key.linear_hash());
+      passed += pl.filter.may_contain(key.hash());
     }
   }
   ASSERT_GT(absent, 1000);
   EXPECT_LT(double(passed) / absent, 0.05);
+}
+
+// Every letter's count moves a multiset's home slot. A product's low bits see
+// only its factors' low bits, so a slot taken from the hash's low bits never
+// saw M through P (the low half's top letters), and multisets differing only
+// in those shared one probe chain.
+TEST(WordMap, EveryLetterMovesTheSlot) {
+  using namespace scribblez;
+  constexpr uint64_t kMask = 1023;
+  std::set<uint64_t> slots;
+  for (int m = 0; m < 4; ++m)
+    for (int n = 0; n < 4; ++n)
+      for (int o = 0; o < 4; ++o)
+        for (int p = 0; p < 4; ++p) {
+          BitRack key;
+          key.add_letter(0);  // A
+          key.add_letter(12, m);
+          key.add_letter(13, n);
+          key.add_letter(14, o);
+          key.add_letter(15, p);
+          slots.insert(BitRack::slot(key.hash(), kMask));
+        }
+  EXPECT_GT(slots.size(), 200u);  // of 256 keys; 1 under the old slot
+  EXPECT_EQ(BitRack::slot(BitRack{}.hash() + 12345, 0), 0u);
 }
 
 // Captures every blank-free (board, rack) a HastyBot faces during self-play, so
