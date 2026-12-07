@@ -1,15 +1,18 @@
 """Tests for the match_arms workload: the arms mini-format, params validation,
 the runner's per-arm cycle discipline, and the db/figure plumbing."""
 
+import json
+
 import pytest
 from scribblez import params as params_mod
-from scribblez.dashboard import api, db
+from scribblez.dashboard import api, db, match_arms_api
 from scribblez.match_eval import arms as arms_runner
 from scribblez.match_eval.harness import RoundResult
 from scribblez.params import ParamsError
 from scribblez.workloads import resolve
 from scribblez.workloads.base import WorkerContext
 from scribblez.workloads.match_arms import SPEC, MatchArmsParams, complete, parse_arms
+from scribblez.workloads.worker import WorkerStopped
 
 # ---------------------------------------------------------------------------
 # The arms mini-format
@@ -190,6 +193,35 @@ def test_runner_keeps_each_arms_games_and_drops_a_discarded_attempts(tmp_path, m
         assert games == ["1.slog", "3.slog"]  # one file per round in the fake
 
 
+def test_runner_tallies_an_arm_in_play_and_replays_a_stopped_one(tmp_path, monkeypatch):
+    calls = []
+    scores = {"--type=greedy --name=A": 1.0, "--type=sim --top-k=4": 0.5}
+    scripted = _scripted_round(calls, scores)
+
+    def stop_after_one_round(*args, **kwargs):
+        if len(calls) == 1:
+            raise WorkerStopped
+        return scripted(*args, **kwargs)
+
+    monkeypatch.setattr(arms_runner.harness, "play_round", stop_after_one_round)
+    ctx = _ctx(tmp_path, monkeypatch)
+    assert arms_runner.run(ctx) == 0
+
+    # Stopped after a's first round: its tally shows, and it is not measured.
+    conn = db.connect(ctx.tag_paths().dashboard_db)
+    tally = db.read_match_arm_progress(conn)["a"]
+    assert (tally["pairs_done"], tally["pairs_total"], tally["games"]) == (2, 4, 4)
+    assert tally["score"] == 1.0
+    assert db.read_all_match_arms(conn) == []
+
+    # The restart replays a from its first seed; finished arms keep no tally.
+    monkeypatch.setattr(arms_runner.harness, "play_round", scripted)
+    assert arms_runner.run(_ctx(tmp_path, monkeypatch)) == 0
+    assert [c[1] for c in calls[1:3]] == [1, 3]
+    assert db.read_match_arm_progress(conn) == {}
+    assert [r["arm"] for r in db.read_all_match_arms(conn)] == ["a", "b"]
+
+
 # ---------------------------------------------------------------------------
 # DB + figure plumbing
 # ---------------------------------------------------------------------------
@@ -244,3 +276,36 @@ def test_match_arms_figure_is_serializable(tmp_path):
     item, _structure = api.build_figure_item(conn, "match_arms", {}, str(tmp_path))
     assert item is not None
     assert {"doc", "root_id", "target_id"} <= set(item)
+
+
+def test_arms_table_lists_every_declared_arm_by_status(tmp_path):
+    params = params_mod.validate(
+        MatchArmsParams, {"arms": "k5=--type=greedy; k10=--type=sim; k20=--type=sim --top-k=20"}
+    )
+    assert [a["status"] for a in match_arms_api.arms_table(None, params)["arms"]] == ["pending"] * 3
+
+    conn = db.connect(tmp_path / "dashboard.db")
+    db.write_match_arm(conn, "k5", _arm_record())
+    tally = {k: v for k, v in _arm_record(games=10).items() if k in match_arms_api._TALLY}
+    db.write_match_arm_progress(conn, "k10", {**tally, "pairs_done": 5, "pairs_total": 200})
+    table = match_arms_api.arms_table(conn, params)
+    assert table["opponent"] == "--type=sim"
+    assert [(a["name"], a["status"]) for a in table["arms"]] == [
+        ("k5", "done"),
+        ("k10", "partial"),
+        ("k20", "pending"),
+    ]
+    assert table["arms"][0]["wins"] == 44
+    assert (table["arms"][1]["pairs_done"], table["arms"][1]["games"]) == (5, 10)
+
+
+def test_info_falls_back_to_the_frozen_params(tmp_path):
+    assert api._frozen_meta(str(tmp_path), SPEC.name, "t") is None
+    root = SPEC.paths("t", tmp_path).root
+    root.mkdir(parents=True)
+    stored = {"params": {"arms": "k5=--type=greedy"}, "created_at": 1700000000.0}
+    (root / "task.json").write_text(json.dumps(stored))
+    meta = api._frozen_meta(str(tmp_path), SPEC.name, "t")
+    assert meta["args"] == {"arms": "k5=--type=greedy"}
+    assert meta["created_at"] == 1700000000.0
+    assert meta["model_params"] is None

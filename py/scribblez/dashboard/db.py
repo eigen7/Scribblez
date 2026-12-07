@@ -9,7 +9,8 @@ The dashboard process writes nearly everything. Trainers deliver records that
 its ingest tick writes (generational/train_ingest.py), match-eval results
 arrive the same way (match_eval/dispatch.py), and operator controls are set
 through the API. The exception is the local-only match_arms runner, which
-writes its match_arm rows directly (match_eval/arms.py). WAL mode lets
+writes its match_arm and match_arm_progress rows directly
+(match_eval/arms.py). WAL mode lets
 requests read while a write is in progress.
 
 Tables:
@@ -19,6 +20,8 @@ Tables:
   match_eval      per-generation match result vs a fixed opponent
   release_match   per-release match result vs each of a release's opponents
   match_arm       per-arm match result of a match_arms experiment
+  match_arm_progress  the running tally of the arm being played, until its
+                  match_arm row replaces it
   control         live operator controls and their current values
   control_event   when each control change took effect, on the rows clock
   train_record    the ingest ledger: which trainer records have been written
@@ -102,6 +105,13 @@ CREATE TABLE IF NOT EXISTS match_arm (
   score REAL,                   -- mean pair score (win rate, draws at 0.5)
   ci_half_width REAL,           -- pointwise CI half-width around score
   elapsed_s REAL
+);
+CREATE TABLE IF NOT EXISTS match_arm_progress (
+  arm TEXT PRIMARY KEY,         -- an arm with no match_arm row yet
+  pairs_done INTEGER, pairs_total INTEGER,
+  games INTEGER, wins INTEGER, draws INTEGER, losses INTEGER,
+  score REAL, ci_half_width REAL,  -- as in match_arm, over the pairs done so far
+  elapsed_s REAL                -- wall time since the arm started
 );
 CREATE TABLE IF NOT EXISTS control (
   name       TEXT PRIMARY KEY,  -- live operator knob (e.g. 'dataloader_workers')
@@ -421,7 +431,9 @@ def read_release_matches(conn: sqlite3.Connection) -> list[dict]:
 
 
 def write_match_arm(conn: sqlite3.Connection, arm: str, record: dict):
-    """Store one arm's finished match. Replaying an arm replaces its row."""
+    """Store one arm's finished match, replacing its progress row. Replaying an
+    arm replaces its row."""
+    conn.execute("DELETE FROM match_arm_progress WHERE arm = ?", (arm,))
     conn.execute(
         "INSERT INTO match_arm "
         "(arm, player_spec, opponent, games, wins, draws, losses, pair_counts, "
@@ -447,6 +459,39 @@ def write_match_arm(conn: sqlite3.Connection, arm: str, record: dict):
         ),
     )
     conn.commit()
+
+
+def write_match_arm_progress(conn: sqlite3.Connection, arm: str, record: dict):
+    """Store the running tally of the arm being played, replacing its last."""
+    conn.execute(
+        "INSERT OR REPLACE INTO match_arm_progress "
+        "(arm, pairs_done, pairs_total, games, wins, draws, losses, score, ci_half_width, "
+        "elapsed_s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            arm,
+            int(record["pairs_done"]),
+            int(record["pairs_total"]),
+            int(record["games"]),
+            int(record["wins"]),
+            int(record["draws"]),
+            int(record["losses"]),
+            float(record["score"]),
+            float(record["ci_half_width"]),
+            float(record["elapsed_s"]),
+        ),
+    )
+    conn.commit()
+
+
+def clear_match_arm_progress(conn: sqlite3.Connection, arm: str):
+    """Drop an arm's running tally: an interrupted attempt's, as its replay starts."""
+    conn.execute("DELETE FROM match_arm_progress WHERE arm = ?", (arm,))
+    conn.commit()
+
+
+def read_match_arm_progress(conn: sqlite3.Connection) -> dict[str, dict]:
+    """Every running tally, by arm."""
+    return {r["arm"]: dict(r) for r in conn.execute("SELECT * FROM match_arm_progress")}
 
 
 def read_all_match_arms(conn: sqlite3.Connection) -> list[dict]:
