@@ -363,7 +363,7 @@ Cutoff play_plies(const RolloutStart& s, const TileCounts& unseen, const Rack& o
   Game game(bots[0], bots[1], dict, seed);
   game.set_max_plies(plies);
   game.play_from(s.board, {s.my_score, s.opp_score}, {s.leave, opp_leave}, pool, /*to_move=*/1,
-                 s.returned);
+                 {s.returned, Rack{}});
   if (!game.truncated()) return {true, win_value(terminal_wld(game.score(0) - game.score(1))), {}};
   return {
     false, 0.0, {game.board(), {game.leave(0), game.leave(1)}, {game.score(0), game.score(1)}}};
