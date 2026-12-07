@@ -5,7 +5,7 @@ import json
 
 import pytest
 from scribblez import params as params_mod
-from scribblez.dashboard import api, db
+from scribblez.dashboard import api, db, match_arms_api
 from scribblez.match_eval import arms as arms_runner
 from scribblez.match_eval.harness import RoundResult
 from scribblez.params import ParamsError
@@ -276,6 +276,27 @@ def test_match_arms_figure_is_serializable(tmp_path):
     item, _structure = api.build_figure_item(conn, "match_arms", {}, str(tmp_path))
     assert item is not None
     assert {"doc", "root_id", "target_id"} <= set(item)
+
+
+def test_arms_table_lists_every_declared_arm_by_status(tmp_path):
+    params = params_mod.validate(
+        MatchArmsParams, {"arms": "k5=--type=greedy; k10=--type=sim; k20=--type=sim --top-k=20"}
+    )
+    assert [a["status"] for a in match_arms_api.arms_table(None, params)["arms"]] == ["pending"] * 3
+
+    conn = db.connect(tmp_path / "dashboard.db")
+    db.write_match_arm(conn, "k5", _arm_record())
+    tally = {k: v for k, v in _arm_record(games=10).items() if k in match_arms_api._TALLY}
+    db.write_match_arm_progress(conn, "k10", {**tally, "pairs_done": 5, "pairs_total": 200})
+    table = match_arms_api.arms_table(conn, params)
+    assert table["opponent"] == "--type=sim"
+    assert [(a["name"], a["status"]) for a in table["arms"]] == [
+        ("k5", "done"),
+        ("k10", "partial"),
+        ("k20", "pending"),
+    ]
+    assert table["arms"][0]["wins"] == 44
+    assert (table["arms"][1]["pairs_done"], table["arms"][1]["games"]) == (5, 10)
 
 
 def test_info_falls_back_to_the_frozen_params(tmp_path):

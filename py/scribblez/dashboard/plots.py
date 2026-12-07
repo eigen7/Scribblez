@@ -598,6 +598,7 @@ def _arm_scores(rows: list[dict]):
         sizing_mode="scale_width",
         aspect_ratio=WIDE,
         x_range=names,
+        y_range=(0, 1),  # a pair score's whole range: auto-ranging blows one arm's CI up
         title=f"Arm win rates vs {opponents}",
         x_axis_label="arm",
         y_axis_label="pair score",

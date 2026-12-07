@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import ControlsTab from './components/ControlsTab';
 import InfoTab from './components/InfoTab';
+import MatchArmsTab from './components/MatchArmsTab';
 import ValueNetPositions from './components/ValueNetPositions';
 import PositionEvalAnalysis from './components/PositionEvalAnalysis';
 import { FigureTab, LossTab } from './components/TrainingTabs';
@@ -38,7 +39,7 @@ export const WORKLOAD_TABS: Record<string, WorkloadTab[]> = {
     { name: 'Info', render: (w, t) => <InfoTab task={w} tag={t} /> },
   ],
   match_arms: [
-    figureTab('Arms', 'match_arms', 'match_arm', 'No arm results yet.'),
+    { name: 'Arms', render: (w, t) => <MatchArmsTab task={w} tag={t} /> },
     { name: 'Info', render: (w, t) => <InfoTab task={w} tag={t} /> },
   ],
   rack_inference: [
