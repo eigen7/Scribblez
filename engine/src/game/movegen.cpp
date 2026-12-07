@@ -716,6 +716,16 @@ void wmp_try_word(const WmpLane& lane, int wl, int L, const Tile* word, std::vec
   wmp_emit_word(lane, wl, L, word, out);
 }
 
+// The least of the extent's score bounds for a subrack with this tile score
+// sum (MAGPIE's wmp_move_gen_subrack_leave_kept).
+int wmp_subrack_score_bound(const ShadowExtent& e, int tile_score_sum) {
+  int bound = e.score_bound;
+  for (int m = 1; m <= kWmpScoreBaseCount; ++m) {
+    bound = std::min(bound, e.score_bases[m - 1] + m * tile_score_sum);
+  }
+  return bound;
+}
+
 // Bit c set for each column c in [leftmost, rightmost].
 uint32_t wmp_col_range(int leftmost, int rightmost) {
   return ((2u << rightmost) - 1u) & ~((1u << leftmost) - 1u);
@@ -921,21 +931,23 @@ void wmp_generate_anchor(const Board& board, const WordMap& wm, const WmpSubrack
 
 void wmp_generate_extent(const Board& board, const WordMap& wm, const WmpSubracks& subracks,
                          const ShadowExtent& e, std::vector<Move>& out, double best_equity,
-                         const double* sub_terms) {
+                         const double* sub_terms, const int* sub_tile_scores) {
   const View view{board, e.transposed};
   const CrossChecks& cross = board.cross_checks(e.transposed);
   const WmpLane lane = build_wmp_lane(view, cross, e.row);
   // As MAGPIE's wordmap_gen: one lookup per subrack, with each word found tried
   // at every start column. The sub_terms skip mirrors MAGPIE's
-  // better_play_has_been_found check, and is sound because score_bound
-  // overestimates every play the subrack could make.
+  // wordmap_gen_leave_prunes_subrack, and is sound because
+  // wmp_subrack_score_bound overestimates every play the subrack could make.
   // The letter masks are loaded only once some subrack has words to test.
   const std::vector<BitRack>& subs = subracks[e.placed];
   const uint32_t start_cols = wmp_col_range(e.leftmost_start_col, e.rightmost_start_col);
   WmpLetterCols letter_cols;
   bool letter_cols_loaded = false;
   for (size_t j = 0; j < subs.size(); ++j) {
-    if (sub_terms != nullptr && double(e.score_bound) + sub_terms[j] < best_equity) continue;
+    if (sub_terms != nullptr &&
+        double(wmp_subrack_score_bound(e, sub_tile_scores[j])) + sub_terms[j] < best_equity)
+      continue;
     const WordMap::WordList words = wm.lookup(e.length, e.pt + subs[j]);
     if (words.count > 0 && !letter_cols_loaded) {
       wmp_load_letter_cols(lane, e.leftmost_start_col, e.rightmost_start_col, e.length,
@@ -1106,6 +1118,7 @@ struct ShadowGen {
   uint32_t rack_cross_set = 0;
   int number_of_letters_on_rack = 0;
   std::array<int, RACK_SIZE> full_rack_descending{};
+  int rack_tile_score_sum = 0;
   std::array<int, RACK_SIZE> descending_tile_scores{};
   std::array<int, RACK_SIZE> descending_tile_scores_copy{};
 
@@ -1153,6 +1166,7 @@ struct ShadowGen {
     int leftmost;
     int rightmost;
     int score;
+    std::array<int, kWmpScoreBaseCount> score_bases;
   };
   std::array<Slot, kMaxShadowAnchors> slots{};
   std::array<int, kMaxShadowAnchors> touched{};
@@ -1177,6 +1191,7 @@ struct ShadowGen {
       }
     }
     std::sort(full_rack_descending.begin(), full_rack_descending.begin() + n, std::greater<int>());
+    for (int i = 0; i < n; ++i) rack_tile_score_sum += full_rack_descending[i];
   }
 
   // tiles_to_play == 0 marks a slot unused this anchor; maybe_update_anchor
@@ -1203,6 +1218,43 @@ struct ShadowGen {
     if (start_col < a.leftmost) a.leftmost = start_col;
     if (start_col > a.rightmost) a.rightmost = start_col;
     if (score > a.score) a.score = score;
+  }
+
+  // MAGPIE's wmp_move_gen_update_anchor_score_bases. A score base bounds the
+  // slot's plays by the tiles they play: for every play,
+  //
+  //   score <= score_bases[m-1] + m * (sum of its tile scores).
+  //
+  // A placement's bound puts the rack's best tiles on its squares, each
+  // tile's score times its square's effective multiplier. A play there with
+  // other tiles scores less by at least the difference of the tile score sums
+  // times the smallest of those multipliers: sorted by score, the play's
+  // tiles are each no better than the bound's. So for a multiplier m no
+  // greater than the smallest one,
+  //
+  //   score <= bound - m * (bound's tile score sum) + m * (play's tile score sum),
+  //
+  // and a greater m only adds to the last term. The base for m is the largest
+  // of the first two terms over the slot's placements, with m capped at each
+  // placement's smallest multiplier. Restricted tiles are in every play of
+  // the placement, so they count in both sums.
+  //
+  // Call before maybe_update_anchor, which marks the slot's first placement.
+  void update_anchor_score_bases(int tp, int score) {
+    const int num_unrestricted = num_unrestricted_multipliers;
+    int shadow_tile_score_sum = rack_tile_score_sum;
+    for (int i = num_unrestricted; i < RACK_SIZE; ++i)
+      shadow_tile_score_sum -= descending_tile_scores[i];
+    const int smallest_multiplier =
+      num_unrestricted > 0 ? descending_effective_letter_multipliers[num_unrestricted - 1]
+                           : kWmpScoreBaseCount;
+    Slot& a = slots[playthrough_blocks * (RACK_SIZE + 1) + tp];
+    const bool is_first_placement = a.tiles_to_play == 0;
+    for (int b = 0; b < kWmpScoreBaseCount; ++b) {
+      const int m = std::min(smallest_multiplier, b + 1);
+      const int score_base = score - m * shadow_tile_score_sum;
+      if (is_first_placement || score_base > a.score_bases[b]) a.score_bases[b] = score_base;
+    }
   }
 
   void remove_score_from_descending_tile_scores(int score) {
@@ -1299,7 +1351,10 @@ struct ShadowGen {
     const int score = tiles_played_score +
                       shadow_mainword_restricted_score * shadow_word_multiplier +
                       shadow_perpendicular_additional_score + bingo;
-    if (word_length >= 2) maybe_update_anchor(tiles_played, word_length, current_left_col, score);
+    if (word_length >= 2) {
+      update_anchor_score_bases(tiles_played, score);
+      maybe_update_anchor(tiles_played, word_length, current_left_col, score);
+    }
     if (tiles_played > max_tiles_to_play) max_tiles_to_play = tiles_played;
   }
 
@@ -1580,6 +1635,7 @@ std::vector<ShadowExtent> ShadowMoveGen::extents(
             e.placed = s.tiles_to_play;
             e.pt = set_playthrough_bitrack(lane, s.rightmost, s.playthrough_blocks);
             e.score_bound = s.score;
+            e.score_bases = s.score_bases;
             e.leftmost_start_col = s.leftmost;
             e.rightmost_start_col = s.rightmost;
             out.push_back(e);
