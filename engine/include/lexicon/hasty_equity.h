@@ -88,7 +88,8 @@ class HastyEquity {
   void best_leaves_by_size(const Rack& my_rack, std::array<double, RACK_SIZE + 1>& out) const;
 
   // The pre-endgame adjustment for a play of `tiles_played` tiles; 0 outside
-  // the table's range.
+  // the table's range, and 0 for no tiles (a pass or an exchange leaves the
+  // bag as it was).
   double peg_for_tiles(int tiles_played, int bag_size) const;
 
   double leave_value(const Rack& leave) const { return leave_values_.lookup(leave); }

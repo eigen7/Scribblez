@@ -44,6 +44,10 @@ double opening_adjustment(const Move& move, const Board& board) {
   return penalty;
 }
 
+// The tiles a move takes from the rack onto the board. An exchange's glyphs go
+// back to the bag, which it leaves as it was, so it places none.
+int tiles_placed(const Move& move) { return move.type() == MoveType::PLAY ? move.num_glyphs() : 0; }
+
 // With the bag empty: going out collects twice the opponent's rack's face
 // value; otherwise the mover pays twice its own leave's, plus 10.
 double endgame_adjustment(int leave_point_value, bool leave_empty, const Rack& opp_rack,
@@ -120,7 +124,7 @@ double HastyEquity::equity(const Move& move, const Board& board, int bag_size, c
   double lv = (bag_size > 0) ? double(leave_values_.lookup(leave)) : 0.0;
   double eg = endgame_adjustment(leave.point_value(), leave.empty(), opp_rack, bag_size);
   return double(move.score()) + lv + opening_adjustment(move, board) +
-         peg_for_tiles(move.num_glyphs(), bag_size) + eg;
+         peg_for_tiles(tiles_placed(move), bag_size) + eg;
 }
 
 TurnLeaves HastyEquity::turn_leaves(const Rack& my_rack) const {
@@ -136,7 +140,7 @@ double HastyEquity::equity(const Move& move, const Board& board, int bag_size, c
   const double lv = (bag_size > 0) ? leaves.value(mask) : 0.0;
   const double eg = endgame_adjustment(leaves.point_value(mask), mask == 0, opp_rack, bag_size);
   return double(move.score()) + lv + opening_adjustment(move, board) +
-         peg_for_tiles(move.num_glyphs(), bag_size) + eg;
+         peg_for_tiles(tiles_placed(move), bag_size) + eg;
 }
 
 namespace {
@@ -176,7 +180,7 @@ void HastyEquity::best_leaves_by_size(const Rack& my_rack,
 }
 
 double HastyEquity::peg_for_tiles(int tiles_played, int bag_size) const {
-  if (bag_size <= 0) return 0.0;
+  if (bag_size <= 0 || tiles_played <= 0) return 0.0;
   const int bag_after = bag_size - tiles_played + 7;
   if (bag_after < 0 || size_t(bag_after) >= peg_table_.size()) return 0.0;
   return peg_table_[size_t(bag_after)];

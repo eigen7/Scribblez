@@ -584,7 +584,7 @@ __device__ void price_subracks(Smem& s, int m, int bag, Cand& best) {
   if (m == 0 || bag < kRackSize) return;
   const int k = __popc(m);
   Cand cd;
-  cd.eq = equity_terms(s, m, bag, k, 0.0);
+  cd.eq = equity_terms(s, m, bag, /*tiles_played=*/0, 0.0);  // the bag stays as it was
   cd.score = 0;
   cd.valid = 1;
   cd.type = 1;
