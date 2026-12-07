@@ -13,6 +13,8 @@
 //     --value-model value.onnx --rack-inference rack.onnx --out search.jsonl
 //   search_budget_tool --measure search --positions list.txt
 //     --value-model value.onnx --rack-inference rack.onnx --out search.jsonl
+//   search_budget_tool --measure prefilter --positions list.txt
+//     --value-model value.onnx --rack-inference rack.onnx --out prefilter.jsonl
 //
 // --positions names a file of lines "<.slog path> <game> <turn>", as
 // position_pick_tool reads it, and the turns measured are those, in its order,
@@ -48,6 +50,15 @@
 // among the greedy values, and per candidate its "move", "greedy" value and
 // each deal's win value ("deals").
 //
+// --measure prefilter: at each --positions turn, DeepBot's prefilter test
+// (agent/deep_bot.h) as a deep_bot generator's DeepBot makes it, in belief
+// mode on the release's models, for the prefilter viewer
+// (py/scripts/deep_bot/prefilter_viewer.py). A line per turn: its "file",
+// "game", "turn" and "bag", the "gcg" of its game through the move played
+// there, and every legal move in static equity's order, each with its
+// "move", "score", "equity" and "value" (null where the blank rule left it
+// unvalued).
+//
 // --measure throughput: the value network's evaluations a second through DeepBot's
 // route (sim/rollout_values.h's predict_wld: host leaves, encoded on the
 // device) at each of --batch-sizes, over the post-move leaves of every legal
@@ -56,6 +67,7 @@
 // building those leaves on one thread.
 
 #include "agent/agent.h"
+#include "agent/deep_bot.h"
 #include "agent/hasty_bot.h"
 #include "arena/recorded_turn.h"
 #include "belief/leave_draws.h"
@@ -63,6 +75,7 @@
 #include "belief/served_rack_model.h"
 #include "data/binary_log.h"
 #include "data/gcg_writer.h"
+#include "data/slog_position_gcg.h"
 #include "data/slog_sampling.h"
 #include "game/game.h"
 #include "gpu/rollout_backend.h"
@@ -89,6 +102,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -153,13 +167,16 @@ void add_options(boost::program_options::options_description& desc, Options& opt
 
 void validate(const Options& opt) {
   if (opt.measure != "moves" && opt.measure != "spread" && opt.measure != "search" &&
-      opt.measure != "throughput")
-    throw util::CleanException("--measure must be moves, spread, search or throughput");
+      opt.measure != "prefilter" && opt.measure != "throughput")
+    throw util::CleanException("--measure must be moves, spread, search, prefilter or throughput");
+  if (opt.measure == "prefilter" && opt.positions.empty())
+    throw util::CleanException("--measure prefilter values the --positions turns");
   if (opt.measure == "moves" && !opt.positions.empty())
     throw util::CleanException("--measure moves counts whole games, not --positions");
   if (opt.measure != "moves" && opt.value_model.empty())
     throw util::CleanException("--measure {} needs --value-model", opt.measure);
-  if ((opt.measure == "spread" || opt.measure == "search") && opt.rack_inference.empty())
+  if ((opt.measure == "spread" || opt.measure == "search" || opt.measure == "prefilter") &&
+      opt.rack_inference.empty())
     throw util::CleanException("--measure {} needs --rack-inference", opt.measure);
   opt.search.validate();
   if (opt.candidates < 1 || opt.draws < 1)
@@ -540,6 +557,55 @@ void measure_search(const std::vector<SampledTurn>& turns, const Options& opt,
   }
 }
 
+// --- prefilter ---------------------------------------------------------------
+
+// DeepBot on the --value-model and --rack-inference, in belief mode, as the
+// deep_bot workload's generators play it (deepbot_spec).
+std::unique_ptr<DeepBot> prefilter_bot(const Options& opt) {
+  return DeepBot::from_spec(
+    {"--value-model=" + opt.value_model, "--value-precision=" + opt.value_precision,
+     "--rack-inference=" + opt.rack_inference, "--belief-mode"},
+    0, "prefilter");
+}
+
+// Game `t` through the move played at its turn, as GCG.
+std::string turn_gcg(const SampledTurn& t) {
+  std::ostringstream gcg;
+  write_slog_position_gcg(*t.ref.slog, {t.ref.game, uint32_t(t.turn)}, {}, gcg);
+  return gcg.str();
+}
+
+json::object prefilter_line(const SampledTurn& t, const DeepBot& bot, const Dictionary& dict) {
+  const MoveRequest req = request_at(t.pos, dict);
+  req.board.ensure_movegen_caches(dict);
+  const DeepBot::PrefilterRanking r = bot.prefilter_ranking(req, t.query);
+  std::vector<Move> moves;
+  for (const CandidateValue& c : r.moves) moves.push_back(c.move);
+  const std::vector<double> equity =
+    HastyEquity::instance().equities(moves, req.board, req.bag_size, req.opp_rack, req.my_rack);
+  json::array out;
+  for (size_t i = 0; i < moves.size(); ++i) {
+    json::value value = nullptr;
+    if (r.kept[i]) value = r.moves[i].value;
+    out.push_back(json::object{{"move", move_notation(req.board, moves[i])},
+                               {"score", moves[i].score()},
+                               {"equity", equity[i]},
+                               {"value", value}});
+  }
+  return {{"file", t.ref.file}, {"game", t.ref.game}, {"turn", t.turn},
+          {"bag", t.pos.bag},   {"gcg", turn_gcg(t)}, {"moves", std::move(out)}};
+}
+
+void measure_prefilter(const std::vector<SampledTurn>& turns, const Options& opt,
+                       const Dictionary& dict, std::ostream& out) {
+  const std::unique_ptr<DeepBot> bot = prefilter_bot(opt);
+  for (size_t i = 0; i < turns.size(); ++i) {
+    out << json::serialize(prefilter_line(turns[i], *bot, dict)) << "\n" << std::flush;
+    if ((i + 1) % 10 == 0 || i + 1 == turns.size())
+      std::cerr << std::format("prefilter: {} / {} turns\n", i + 1, turns.size());
+  }
+}
+
 // --- throughput --------------------------------------------------------------
 
 // The post-move leaf of every legal move at each turn, the opponent's leave
@@ -637,6 +703,7 @@ void run(const Options& opt) {
   const std::vector<SampledTurn> turns = measured_turns(opt, games, &named, dict);
   if (opt.measure == "spread") return measure_spread(turns, opt, dict, out);
   if (opt.measure == "search") return measure_search(turns, opt, dict, out);
+  if (opt.measure == "prefilter") return measure_prefilter(turns, opt, dict, out);
   measure_throughput(turns, opt, dict, out);
 }
 
