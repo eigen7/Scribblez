@@ -216,14 +216,15 @@ Move hasty_best_move_gaddag(const MoveRequest& req) {
 // Enumerates every non-empty sub-multiset of a rack and, in the same
 // depth-first pass, prices each one's leave (the rack minus the subrack) by
 // walking the leave KWG one tile at a time. No subrack is hashed: the whole
-// turn costs a few hundred arc-follows. `subracks[k]` and `leaves[k]` are
-// filled in lockstep.
+// turn costs a few hundred arc-follows. `subracks[k]`, `leaves[k]` and
+// `tile_scores[k]` (each subrack's tile score sum) are filled in lockstep.
 struct SubrackLeaveDFS {
   const LeaveValues& lv;
   const std::array<std::pair<int, int>, 26>& letters;  // (letter index, count), ascending
   int num_letters;
   WmpSubracks& subracks;
   std::array<std::vector<float>, kMaxPlayTiles + 1>& leaves;
+  std::array<std::vector<int>, kMaxPlayTiles + 1>& tile_scores;
 
   // The KWG cursor over the leave built so far, in ascending letter order
   // (the KWG's tile order): `list` is the sibling list to match the next tile
@@ -231,11 +232,12 @@ struct SubrackLeaveDFS {
   // ended here, and `alive` false once the leave left the KWG.
   // `subrack`/`size` are the complementary placed tiles.
   void recurse(int idx, uint32_t list, uint32_t index, float val, bool alive, BitRack subrack,
-               int size) const {
+               int size, int tile_score) const {
     if (idx == num_letters) {
       if (size >= 1) {
         subracks[size].push_back(subrack);
         leaves[size].push_back(alive ? val : 0.0f);
+        tile_scores[size].push_back(tile_score);
       }
       return;
     }
@@ -277,7 +279,7 @@ struct SubrackLeaveDFS {
     for (int placed = 0; placed <= cnt; ++placed) {
       const int leave_count = cnt - placed;  // copies kept -> how far the leave cursor advanced
       recurse(idx + 1, sl[leave_count], ix[leave_count], vl[leave_count], al[leave_count], sr,
-              size + placed);
+              size + placed, tile_score + placed * TILE_VALUES[letter]);
       sr.add_letter(letter);
     }
   }
@@ -301,6 +303,7 @@ Move hasty_best_move_wmp_impl(const MoveRequest& req) {
 
   WmpSubracks subracks;
   std::array<std::vector<float>, kMaxPlayTiles + 1> sub_leaves;
+  std::array<std::vector<int>, kMaxPlayTiles + 1> sub_tile_scores;
   std::array<std::pair<int, int>, 26> letters{};
   int num_letters = 0, rack_tiles = 0;
   const TileCounts& rack_counts = req.my_rack.counts();
@@ -312,8 +315,9 @@ Move hasty_best_move_wmp_impl(const MoveRequest& req) {
     }
   }
   const LeaveValues& lv = eq.leave_values();
-  const SubrackLeaveDFS dfs{lv, letters, num_letters, subracks, sub_leaves};
-  dfs.recurse(0, lv.klv_root(), /*index=*/0, /*val=*/0.0f, /*alive=*/true, BitRack{}, 0);
+  const SubrackLeaveDFS dfs{lv, letters, num_letters, subracks, sub_leaves, sub_tile_scores};
+  dfs.recurse(0, lv.klv_root(), /*index=*/0, /*val=*/0.0f, /*alive=*/true, BitRack{}, /*size=*/0,
+              /*tile_score=*/0);
 
   // The shadow bounds need the best leave of each size, which is the max
   // priced leave per subrack size, so it comes from the DFS rather than a
@@ -385,7 +389,7 @@ Move hasty_best_move_wmp_impl(const MoveRequest& req) {
     const ShadowExtent& e = extents[i];
     moves.clear();
     wmp_generate_extent(req.board, wm, subracks, e, moves, bm.have ? bm.eq : -1e18,
-                        sub_terms[e.placed].data());
+                        sub_terms[e.placed].data(), sub_tile_scores[e.placed].data());
     consider_moves(eq, req, leaves, moves, bm);
   }
   consider_moves(eq, req, leaves, generate_legal_exchanges(req), bm);

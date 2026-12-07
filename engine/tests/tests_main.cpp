@@ -4379,14 +4379,19 @@ TEST(WordMap, GenerateMatchesFull) {
         }
 
         // Together the extents yield exactly the full play set, and each extent's
-        // score bound is admissible, so the best-first early exit over extents is
-        // exact.
+        // score bounds are admissible, so the best-first early exit over extents
+        // and the per-subrack cutoff are exact.
         std::vector<Move> extent_union;
         for (const ShadowExtent& e : smg.extents(rack, &wm)) {
           std::vector<Move> em;
           wmp_generate_extent(board, wm, subracks, e, em);
           for (const Move& m : em) {
             ASSERT_LE(int(m.score()), e.score_bound);
+            int tile_score = 0;
+            for (int i = 0; i < m.num_glyphs(); ++i) tile_score += m.glyph(i).value();
+            for (int mult = 1; mult <= kWmpScoreBaseCount; ++mult) {
+              ASSERT_LE(int(m.score()), e.score_bases[mult - 1] + mult * tile_score);
+            }
             extent_union.push_back(m);
           }
         }
@@ -4398,6 +4403,34 @@ TEST(WordMap, GenerateMatchesFull) {
   }
   ASSERT_GT(positions, 0);
   std::cout << "  wmp_generate matches full generate (" << positions << " blank-free positions)\n";
+}
+
+// The miss filter never rejects a stored multiset (WordMap lookups would lose
+// words) and rejects most absent ones (else it only costs a load).
+TEST(WordMap, MissFilter) {
+  using namespace scribblez;
+  Dictionary dict = medium_dict();
+  const WordMap& wm = dict.word_map();
+  std::mt19937_64 rng(1);
+  long absent = 0, passed = 0;
+  for (int len = 2; len <= WordMap::kMaxLen; ++len) {
+    const WordMap::PerLength& pl = wm.per_length(len);
+    if (pl.slots.empty()) continue;
+    for (const WordMap::Slot& s : pl.slots) {
+      if (s.count > 0) {
+        ASSERT_TRUE(pl.filter.may_contain(s.key.linear_hash()));
+      }
+    }
+    for (int i = 0; i < 1000; ++i) {
+      BitRack key;
+      for (int j = 0; j < len; ++j) key.add_letter(int(rng() % 26));
+      if (wm.lookup(len, key).count > 0) continue;
+      ++absent;
+      passed += pl.filter.may_contain(key.linear_hash());
+    }
+  }
+  ASSERT_GT(absent, 1000);
+  EXPECT_LT(double(passed) / absent, 0.05);
 }
 
 // Captures every blank-free (board, rack) a HastyBot faces during self-play, so

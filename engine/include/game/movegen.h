@@ -68,7 +68,11 @@ struct ShadowAnchor {
 // rightmost_start_col]. Every such start covers the same playthrough tiles
 // `pt`, so one WordMap lookup of pt + subrack finds candidate words for all of
 // them; each word is then checked against the board at each start.
-// `score_bound` bounds the score of every play in the extent.
+// `score_bound` bounds the score of every play in the extent, and so does
+// score_bases[m-1] + m * (the play's tile score sum) for each multiplier m, a
+// tighter bound for a subrack of low tiles (see ShadowGen::
+// update_anchor_score_bases).
+inline constexpr int kWmpScoreBaseCount = 2;
 struct ShadowExtent {
   bool transposed;
   int row;  // view-row of the lane
@@ -76,6 +80,7 @@ struct ShadowExtent {
   int placed;  // length minus the playthrough tile count
   BitRack pt;
   int score_bound;
+  std::array<int, kWmpScoreBaseCount> score_bases;
   int8_t leftmost_start_col;
   int8_t rightmost_start_col;
 };
@@ -124,11 +129,11 @@ void wmp_generate_anchor(const Board& board, const WordMap& wm, const WmpSubrack
 // The plays of one extent. Blank-free.
 //
 // `sub_terms`, when non-null, gives each size-`e.placed` subrack's equity
-// beyond score (e.g. leave value plus pre-endgame term), so subracks whose
-// `e.score_bound + sub_terms[j]` cannot reach `best_equity` are skipped
-// unlooked-up.
+// beyond score (e.g. leave value plus pre-endgame term), and
+// `sub_tile_scores` its tile score sum, so subracks whose score bound plus
+// `sub_terms[j]` cannot reach `best_equity` are skipped unlooked-up.
 void wmp_generate_extent(const Board& board, const WordMap& wm, const WmpSubracks& subracks,
                          const ShadowExtent& e, std::vector<Move>& out, double best_equity = -1e18,
-                         const double* sub_terms = nullptr);
+                         const double* sub_terms = nullptr, const int* sub_tile_scores = nullptr);
 
 }  // namespace scribblez
