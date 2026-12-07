@@ -84,7 +84,8 @@ static void stub_model(const float*, int count, belief::LeaveParams* out) {
 
 // Writes the .forgone, then the .belief, beside every .slog in `out_dir`.
 static void write_sidecars(const std::string& out_dir, const Dictionary& dict, int draws) {
-  HastyEquity::init(HastyEquity::default_leaves_path("NWL23"), HastyEquity::default_peg_path());
+  HastyEquity::init(HastyEquity::default_leaves_path("NWL23"),
+                    HastyEquity::default_peg_table("NWL23"));
   const LeaveValueArrays table(HastyEquity::instance().leave_values());
   const BeliefModel model{stub_model, {"0123456789abcdef", "stub", 0, 0}};
   for (const auto& e : std::filesystem::directory_iterator(out_dir)) {
@@ -133,7 +134,8 @@ int main(int argc, char* argv[]) {
   Dictionary dict = medium_dict();
   std::unique_ptr<WinTableDrawLuck> luck;
   if (luck_samples > 0) {
-    HastyEquity::init(HastyEquity::default_leaves_path("NWL23"), HastyEquity::default_peg_path());
+    HastyEquity::init(HastyEquity::default_leaves_path("NWL23"),
+                      HastyEquity::default_peg_table("NWL23"));
     luck = std::make_unique<WinTableDrawLuck>(luck_samples);
   }
   binlog::BinaryLogWriter writer(out_dir, games_per_file,

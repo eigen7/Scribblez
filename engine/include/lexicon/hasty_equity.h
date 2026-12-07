@@ -49,9 +49,10 @@ class HastyEquity {
  public:
   static HastyEquity& instance();
 
-  // Call once before any equity query. Throws if either file can't be read or
-  // parsed. An empty `peg_json_path` opts out of the pre-endgame adjustment.
-  static void init(const std::string& klv2_path, const std::string& peg_json_path);
+  // Call once before any equity query. Throws if the leaves file can't be read
+  // or parsed. `peg_table` is indexed as peg_table_ is; an empty one opts out
+  // of the pre-endgame adjustment.
+  static void init(const std::string& klv2_path, std::vector<double> peg_table);
 
   // init() with `lexicon`'s default files; a no-op once loaded. Call during
   // single-threaded setup, since it must not race with equity queries. "Loaded"
@@ -59,11 +60,14 @@ class HastyEquity {
   // real leaves use install_nwl23_hasty_equity() (engine/tests/nwl23_equity.h).
   static void ensure_initialized(const std::string& lexicon);
 
-  // Paths into the Macondo checkout: the per-lexicon leave values
-  // (strategy/<lexicon>/leaves.klv2) and the shared pre-endgame table
-  // (strategy/default/preendgame.json).
+  // The per-lexicon leave values in the Macondo checkout
+  // (strategy/<lexicon>/leaves.klv2).
   static std::string default_leaves_path(const std::string& lexicon);
-  static std::string default_peg_path();
+
+  // MAGPIE's fitted pre-endgame table for `lexicon`, or an empty one (no
+  // adjustment) for a lexicon MAGPIE fit none for. Macondo ships an empty
+  // table, so here HastyBot and BestBot part from Macondo's play.
+  static std::vector<double> default_peg_table(const std::string& lexicon);
 
   // `bag_size` and `my_rack` are as of before the move; `opp_rack` matters only
   // to the endgame adjustment. For pricing many moves, prefer equities() or
@@ -88,7 +92,8 @@ class HastyEquity {
   void best_leaves_by_size(const Rack& my_rack, std::array<double, RACK_SIZE + 1>& out) const;
 
   // The pre-endgame adjustment for a play of `tiles_played` tiles; 0 outside
-  // the table's range.
+  // the table's range, and 0 for no tiles (a pass or an exchange leaves the
+  // bag as it was).
   double peg_for_tiles(int tiles_played, int bag_size) const;
 
   double leave_value(const Rack& leave) const { return leave_values_.lookup(leave); }
@@ -102,7 +107,9 @@ class HastyEquity {
   HastyEquity() = default;
 
   LeaveValues leave_values_;
-  std::vector<double> peg_table_;  // indexed by (bag size after the play) + 7
+  // Indexed by (bag size after the play) + 7, Quackle's layout: an index below
+  // 7 empties the bag and leaves the mover that many tiles.
+  std::vector<double> peg_table_;
   bool ready_ = false;
 };
 

@@ -20,7 +20,7 @@ namespace scribblez::testing {
 inline bool install_nwl23_hasty_equity() {
   const std::string leaves = HastyEquity::default_leaves_path("NWL23");
   if (!std::filesystem::exists(leaves)) return false;
-  HastyEquity::init(leaves, HastyEquity::default_peg_path());
+  HastyEquity::init(leaves, HastyEquity::default_peg_table("NWL23"));
   return true;
 }
 

@@ -598,9 +598,9 @@ void run_games_mode(const Dictionary& dict, uint64_t base_seed, int games, int t
   }
 }
 
-void init_equity(const std::string& leaves_file, const std::string& peg_file) {
+void init_equity(const std::string& leaves_file) {
   if (!leaves_file.empty())
-    HastyEquity::init(leaves_file, peg_file);
+    HastyEquity::init(leaves_file, HastyEquity::default_peg_table(Lexicon::instance().name()));
   else
     HastyEquity::ensure_initialized(Lexicon::instance().name());
 }
@@ -625,7 +625,6 @@ int main(int argc, char** argv) {
     std::string budgets_csv;
     std::string buckets_csv = "20,60";
     std::string leaves_file;
-    std::string peg_file;
 
     po::options_description desc("endgame_bench options");
     desc.add_options()("help,h", "show this help message and exit");
@@ -662,13 +661,11 @@ int main(int argc, char** argv) {
                        "their baseline bag-empty spread");
     desc.add_options()("leaves-file", po::value<std::string>(&leaves_file),
                        "path to leaves.klv2 (optional; defaults to the active lexicon's)");
-    desc.add_options()("peg-file", po::value<std::string>(&peg_file)->default_value(""),
-                       "path to preendgame.json (optional)");
     scribblez::Lexicon::instance().add_options(desc);
 
     scribblez::util::parse_command_line(argc, argv, desc);
 
-    scribblez::init_equity(leaves_file, peg_file);
+    scribblez::init_equity(leaves_file);
     const scribblez::Dictionary& dict = scribblez::load_dictionary_or_throw();
     const std::vector<uint64_t> budgets = budgets_csv.empty()
                                             ? std::vector<uint64_t>{params.budget}

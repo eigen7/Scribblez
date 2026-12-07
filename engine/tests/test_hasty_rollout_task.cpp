@@ -368,7 +368,7 @@ TEST(RolloutValues, LogitsBecomeWinDrawLossProbabilities) {
 TEST(HastyRolloutCpu, AMoveThatGoesOutWithTheBagEmptyEndsTheGame) {
   if (!have_data()) GTEST_SKIP() << "no NWL23 kwg / Macondo leaves";
   const Dictionary& dict = nwl23();
-  const Decision d = decision_after(dict, /*seed=*/6, /*plies=*/21);
+  const Decision d = decision_after(dict, /*seed=*/6, /*plies=*/22);
   ASSERT_LE(d.board.unseen_tiles(d.rack).size(), RACK_SIZE) << "the bag should be empty";
   const std::vector<Move> ranked = ranked_moves(d, dict);
   const auto out = std::ranges::find_if(ranked, [&](const Move& m) {
@@ -622,10 +622,18 @@ TEST(SimMaps, TheCpuBackendCompletesWhatTheLeavesLeftOpen) {
 
 namespace {
 
+// Whether some of `batch`'s rollouts end the game and some stop with it open.
+bool ends_some_games(const RolloutBatch& batch, const Dictionary& dict) {
+  int over = 0;
+  const std::vector<rollout_abi::RolloutResult> results = run_hasty_rollouts_cpu(batch, dict);
+  for (const rollout_abi::RolloutResult& r : results) over += r.game_over;
+  return over > 0 && over < int(results.size());
+}
+
 // A batch of `rollouts` of a play that draws the bag's last tiles without
 // going out: the opponent then moves with the bag empty, and some rollouts
-// end with a player going out. Has no tasks if no early game reaches such a
-// play.
+// end with a player going out while others stop with the game open. Has no
+// tasks if no early game reaches such a play.
 RolloutBatch bag_emptying_batch(const Dictionary& dict, int rollouts) {
   for (uint64_t seed = 1; seed < 64; ++seed) {
     const Decision d = decision_after(dict, seed, /*plies=*/20);
@@ -635,7 +643,9 @@ RolloutBatch bag_emptying_batch(const Dictionary& dict, int rollouts) {
     const auto it = std::ranges::find_if(ranked, [&](const Move& m) {
       return m.type() == MoveType::PLAY && m.num_glyphs() >= bag && m.num_glyphs() < d.rack.size();
     });
-    if (it != ranked.end()) return batch_of(d, {*it}, rollouts);
+    if (it == ranked.end()) continue;
+    RolloutBatch batch = batch_of(d, {*it}, rollouts);
+    if (ends_some_games(batch, dict)) return batch;
   }
   return {};
 }
