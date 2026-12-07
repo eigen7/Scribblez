@@ -2,8 +2,8 @@
 and how a worker on another machine gets it.
 
 - The mount files (MOUNT_FILES): the engine's default lexicon and Macondo's
-  strategy data (leave values, pre-endgame table, win table), which the
-  engine and the trainers read at fixed paths under /workspace/mount. The
+  strategy data (leave values, win table), which the engine and the trainers
+  read at fixed paths under /workspace/mount. The
   .kwg encodes a copyrighted wordlist, so no image, bundle or store holds it.
   The dashboard copies its own machine's files into each ssh container with
   the payload (`payload_files`, WorkerManager._copy_payload), and the worker
@@ -29,7 +29,6 @@ DEFAULT_LEXICON = "NWL23"
 MOUNT_FILES = (
     f"lexica/{DEFAULT_LEXICON}.kwg",
     f"macondo/data/strategy/{DEFAULT_LEXICON}/leaves.klv2",
-    "macondo/data/strategy/default/preendgame.json",
     "macondo/data/strategy/default/winpct.csv",
 )
 

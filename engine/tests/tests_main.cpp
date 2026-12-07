@@ -3974,21 +3974,6 @@ TEST(LeaveValues, RealKwg) {
   ASSERT_EQ(lv.lookup(empty), 0.0f);
 }
 
-// A named pre-endgame table that is missing or malformed is a setup error,
-// not a silent opt-out of the adjustment.
-TEST(HastyEquity, BadPegFileThrows) {
-  namespace fs = std::filesystem;
-  auto tmp = scribblez::testing::make_temp_dir("scribblez_test_heq_badpeg");
-  KlvFixture fix = write_synthetic_klv(tmp);
-
-  EXPECT_THROW(HastyEquity::init(fix.path.string(), (tmp / "missing.json").string()),
-               util::Exception);
-  const fs::path malformed = tmp / "malformed.json";
-  std::ofstream(malformed) << "{}";
-  EXPECT_THROW(HastyEquity::init(fix.path.string(), malformed.string()), util::Exception);
-  fs::remove_all(tmp);
-}
-
 TEST(HastyEquity, Components) {
   // The equity components one at a time, on the synthetic leaves and an empty
   // pre-endgame table (so the PEG term is always 0).
@@ -3996,13 +3981,7 @@ TEST(HastyEquity, Components) {
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_heq");
 
   KlvFixture fix = write_synthetic_klv(tmp);
-  std::filesystem::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
 
   const HastyEquity& eq = HastyEquity::instance();
   Board board;
@@ -4065,12 +4044,7 @@ TEST(HastyEquity, ExchangeBlankLeave) {
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_heq_xch");
 
   KlvFixture fix = write_synthetic_klv(tmp);  // ? = 12.0
-  std::filesystem::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
   const HastyEquity& eq = HastyEquity::instance();
 
   Board board;
@@ -4094,6 +4068,48 @@ TEST(HastyEquity, ExchangeBlankLeave) {
   ASSERT_LT(std::abs(batched[0] - 12.0), 1e-3);
 
   fs::remove_all(tmp);
+}
+
+// The pre-endgame table prices a placement by the bag it leaves, and never an
+// exchange, which leaves the bag as it was.
+TEST(HastyEquity, PreEndgameTablePricesPlacementsOnly) {
+  namespace fs = std::filesystem;
+  auto tmp = scribblez::testing::make_temp_dir("scribblez_test_heq_peg");
+  KlvFixture fix = write_synthetic_klv(tmp);  // ? = 12.0, B = -2.5
+  std::vector<double> table;
+  for (int i = 0; i <= 12; ++i) table.push_back(100.0 + i);
+  HastyEquity::init(fix.path.string(), table);
+  const HastyEquity& eq = HastyEquity::instance();
+  Rack opp;
+
+  // One tile from a bag of 3 leaves 2: index 2 + 7. Score 2, leave B.
+  Board board;
+  board.set(0, 0, Glyph::of(Tile::from_char('Q')));  // not an opening
+  Rack rack_ab;
+  rack_ab.add(Tile::from_char('A'));
+  rack_ab.add(Tile::from_char('B'));
+  const Move play_a =
+    make_play_full(7, 7, /*horizontal=*/true, 0b1, 2, {Glyph::of(Tile::from_char('A'))});
+  EXPECT_NEAR(eq.equity(play_a, board, 3, opp, rack_ab), 2.0 - 2.5 + 109.0, 1e-3);
+
+  // Exchanging two of three tiles from a bag of 7: the kept blank alone.
+  Rack rack_ab_blank = rack_ab;
+  rack_ab_blank.add(BLANK);
+  TileCounts surrender_ab;
+  surrender_ab.add(Tile::from_char('A'));
+  surrender_ab.add(Tile::from_char('B'));
+  const Move exch_ab = Move::exchange(surrender_ab);
+  EXPECT_NEAR(eq.equity(exch_ab, board, 7, opp, rack_ab_blank), 12.0, 1e-3);
+  const std::vector<Move> moves{exch_ab};
+  EXPECT_NEAR(eq.equities(moves, board, 7, opp, rack_ab_blank)[0], 12.0, 1e-3);
+
+  fs::remove_all(tmp);
+}
+
+TEST(HastyEquity, DefaultPreEndgameTables) {
+  EXPECT_EQ(HastyEquity::default_peg_table("NWL23").size(), 13u);
+  EXPECT_EQ(HastyEquity::default_peg_table("CSW24").size(), 13u);
+  EXPECT_TRUE(HastyEquity::default_peg_table("PHONY-NWL23").empty());
 }
 
 // PositionEncoder gives a bit-identical row whether it reads a game's in-memory
@@ -4498,12 +4514,7 @@ TEST(HastyEquity, TopK1SelectionMatchesHastyBot) {
   namespace fs = std::filesystem;
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_topk1");
   KlvFixture fix = write_synthetic_klv(tmp);
-  fs::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
   const HastyEquity& eq = HastyEquity::instance();
 
   Dictionary d = tiny_dict();
@@ -4544,12 +4555,7 @@ TEST(HastyBot, ExchangesInsteadOfPassingWithNoLegalPlay) {
   namespace fs = std::filesystem;
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_hasty_exchange");
   KlvFixture fix = write_synthetic_klv(tmp);
-  fs::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
 
   Dictionary dict = tiny_dict();
   Board board;
@@ -4695,12 +4701,7 @@ TEST(Game, PlayFromReturnedToBag) {
 void init_synthetic_equity(const std::filesystem::path& tmp) {
   std::filesystem::create_directories(tmp);
   KlvFixture fix = write_synthetic_klv(tmp);
-  const std::filesystem::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
 }
 
 TEST(SimRunner, Basic) {
@@ -4944,12 +4945,7 @@ TEST(SimRunner, TruncatedPovParity) {
   namespace fs = std::filesystem;
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_sim_trunc_pov");
   KlvFixture fix = write_synthetic_klv(tmp);
-  fs::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
 
   const Dictionary d = medium_dict();
   SimPosition pos;
@@ -5002,12 +4998,7 @@ TEST(SimRunner, TruncatedDeterminismAndCrn) {
   namespace fs = std::filesystem;
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_sim_trunc_crn");
   KlvFixture fix = write_synthetic_klv(tmp);
-  fs::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
 
   const Dictionary d = medium_dict();
   SimPosition pos;
@@ -5055,12 +5046,7 @@ TEST(SimRunner, TruncatedFallsBackToTerminalAtGameEnd) {
   namespace fs = std::filesystem;
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_sim_trunc_term");
   KlvFixture fix = write_synthetic_klv(tmp);
-  fs::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
 
   const Dictionary d = medium_dict();
   SimPosition pos;
@@ -5207,12 +5193,7 @@ TEST(SimRunner, NonFiniteLeafReadoutIsRejected) {
   namespace fs = std::filesystem;
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_sim_nonfinite_leaf");
   KlvFixture fix = write_synthetic_klv(tmp);
-  fs::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
 
   const Dictionary d = medium_dict();
   SimPosition pos;
@@ -5250,12 +5231,7 @@ TEST(SimRunner, KnownOppRack) {
   namespace fs = std::filesystem;
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_sim_openrack");
   KlvFixture fix = write_synthetic_klv(tmp);
-  fs::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
 
   const Dictionary d = medium_dict();
   SimPosition pos;
@@ -5299,14 +5275,9 @@ TEST(SimRunner, PartialLeave) {
   namespace fs = std::filesystem;
   auto tmp = scribblez::testing::make_temp_dir("scribblez_test_sim_partial");
   KlvFixture fix = write_synthetic_klv(tmp);
-  fs::path peg_path = tmp / "peg.json";
-  {
-    std::ofstream pf(peg_path);
-    pf << "[]";
-  }
   // SimRunner's rollout policy ranks moves through the HastyEquity singleton,
   // which every test must initialize itself (tests may run in isolation).
-  HastyEquity::init(fix.path.string(), peg_path.string());
+  HastyEquity::init(fix.path.string(), {});
 
   const Dictionary d = medium_dict();
   SimPosition pos;

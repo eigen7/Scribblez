@@ -18,8 +18,8 @@
 
 namespace scribblez::testing {
 
-// Writes the synthetic leave and pre-endgame files into `dir` and initializes
-// the HastyEquity singleton from them.
+// Writes the synthetic leave file into `dir` and initializes the HastyEquity
+// singleton from it, with no pre-endgame table.
 inline void install_synthetic_hasty_equity(const std::filesystem::path& dir) {
   const std::filesystem::path klv = dir / "synthetic.klv2";
   std::ofstream f(klv, std::ios::binary | std::ios::trunc);
@@ -37,9 +37,7 @@ inline void install_synthetic_hasty_equity(const std::filesystem::path& dir) {
   if (!f.good()) throw util::Exception("failed writing synthetic leave file");
   f.close();  // flush to disk before HastyEquity::init reopens the file to read
 
-  const std::filesystem::path peg = dir / "peg.json";
-  std::ofstream(peg) << "[]";
-  HastyEquity::init(klv.string(), peg.string());
+  HastyEquity::init(klv.string(), {});
 }
 
 }  // namespace scribblez::testing

@@ -32,16 +32,12 @@ int main(int argc, char** argv) {
     scribblez::GameRunner::Params runner_params;
 
     std::string leaves_file;
-    std::string peg_file;
 
     po::options_description desc("play_game options");
     desc.add_options()("help,h", "show this help message and exit");
     desc.add_options()("leaves-file", po::value<std::string>(&leaves_file),
                        "path to leaves.klv2 (optional; HastyBot otherwise loads the "
                        "default leaves for the active lexicon)");
-    desc.add_options()("peg-file", po::value<std::string>(&peg_file)->default_value(""),
-                       "path to preendgame.json adjustment table (optional; omit to skip "
-                       "pre-endgame equity adjustment)");
     scribblez::Lexicon::instance().add_options(desc);
     seed_params.add_options(desc);
     player_params.add_options(desc);
@@ -52,7 +48,8 @@ int main(int argc, char** argv) {
                                           scribblez::PlayerFactory::all_player_types_help());
 
     if (!leaves_file.empty()) {
-      scribblez::HastyEquity::init(leaves_file, peg_file);
+      scribblez::HastyEquity::init(leaves_file, scribblez::HastyEquity::default_peg_table(
+                                                  scribblez::Lexicon::instance().name()));
     }
 
     scribblez::SeedProducer::instance().seed(seed_params);

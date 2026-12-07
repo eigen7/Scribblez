@@ -98,7 +98,7 @@ class BeliefLogTest : public ::testing::Test {
   }
   void SetUp() override {
     if (!table_) GTEST_SKIP() << "no HastyBot leave values at " << kLeaves;
-    HastyEquity::init(kLeaves, HastyEquity::default_peg_path());
+    HastyEquity::init(kLeaves, HastyEquity::default_peg_table("NWL23"));
     tmp_ = scribblez::testing::make_temp_dir("scribblez_belief_log");
   }
   void TearDown() override {

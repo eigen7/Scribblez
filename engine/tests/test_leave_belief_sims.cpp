@@ -91,7 +91,7 @@ class LeaveBeliefSimsTest : public ::testing::Test {
   void SetUp() override {
     if (!table_) GTEST_SKIP() << "no HastyBot leave values at " << kLeaves;
     // Other suites in this binary install a synthetic table.
-    HastyEquity::init(kLeaves, HastyEquity::default_peg_path());
+    HastyEquity::init(kLeaves, HastyEquity::default_peg_table("NWL23"));
     tmp_ = scribblez::testing::make_temp_dir("scribblez_leave_belief_sims");
   }
   void TearDown() override {

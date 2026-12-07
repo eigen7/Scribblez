@@ -242,6 +242,25 @@ TEST(GpuRolloutKernel, PutsTheOpponentsExchangeBackAfterItsRefill) {
   EXPECT_EQ(mismatches(batch, cpu, gpu().run(batch, nwl23())), "");
 }
 
+// Rollouts from a position 11 tiles before the bag empties, where exchanges
+// meet the pre-endgame table, which prices a play by the bag it leaves and an
+// exchange not at all. The rollouts must match the CPU's, and some must
+// exchange, or the case tests nothing.
+TEST(GpuRolloutKernel, PricesExchangesNearTheBagsEndAsTheCpuDoes) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  constexpr uint64_t kExchangingSeed = 4;
+  const DecisionPoint at = self_play_position(nwl23(), kExchangingSeed, /*plies=*/16);
+  const RolloutBatch batch =
+    candidate_batch(at, rollout_candidates(at, nwl23(), kCandidates), kRollouts, kExchangingSeed);
+  const auto cpu = run_hasty_rollouts_cpu(batch, nwl23());
+  int exchanges = 0;
+  for (const rollout_abi::RolloutResult& r : cpu)
+    for (const rollout_abi::PackedMove& m : r.moves)
+      exchanges += unpack_move(m).type() == MoveType::EXCHANGE;
+  EXPECT_GT(exchanges, 0);
+  EXPECT_EQ(mismatches(batch, cpu, gpu().run(batch, nwl23())), "");
+}
+
 TEST(GpuRolloutKernel, DeviceLeafRowsMatchTheCpuEncoder) {
   if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
   const RolloutBatch batch = batch_at(16);
