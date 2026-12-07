@@ -164,9 +164,23 @@ def _row_count(conn: sqlite3.Connection, table: str) -> int:
         return 0
 
 
+def _pairs_in_play(conn: sqlite3.Connection) -> int:
+    """The pairs the match_arms tallies count: they advance by a round in
+    place, which a row count would not see."""
+    try:
+        return conn.execute(
+            "SELECT COALESCE(SUM(pairs_done), 0) FROM match_arm_progress"
+        ).fetchone()[0]
+    except sqlite3.OperationalError:
+        return 0
+
+
 def version_token(conn: sqlite3.Connection) -> dict:
-    """Per-tag row counts the client polls to decide when to refetch figures."""
-    return {table: _row_count(conn, table) for table in VERSION_TABLES}
+    """Per-tag change counters the client polls to decide when to refetch
+    figures: the VERSION_TABLES row counts, and match_arms' pairs in play."""
+    token = {table: _row_count(conn, table) for table in VERSION_TABLES}
+    token["match_arm_pairs_in_play"] = _pairs_in_play(conn)
+    return token
 
 
 def build_figure_item(conn: sqlite3.Connection, name: str, params: dict, mount_root: str):

@@ -3,16 +3,25 @@ the runner's per-arm cycle discipline, and the db/figure plumbing."""
 
 import json
 
+import numpy as np
 import pytest
 from scribblez import params as params_mod
-from scribblez.dashboard import api, db, match_arms_api
+from scribblez.dashboard import api, db, match_arms_api, plots
+from scribblez.ffi import struct_dtype
 from scribblez.match_eval import arms as arms_runner
 from scribblez.match_eval.harness import RoundResult
 from scribblez.params import ParamsError
+from scribblez.sim_evidence.slog_meta import GAME_METADATA, SLOG_MAGIC
 from scribblez.workloads import resolve
 from scribblez.workloads.base import WorkerContext
-from scribblez.workloads.match_arms import SPEC, MatchArmsParams, complete, parse_arms
-from scribblez.workloads.worker import WorkerStopped
+from scribblez.workloads.match_arms import (
+    SPEC,
+    MatchArmsParams,
+    complete,
+    parse_arms,
+    progress,
+)
+from scribblez.workloads.worker import WorkerFatal, WorkerStopped
 
 # ---------------------------------------------------------------------------
 # The arms mini-format
@@ -117,27 +126,62 @@ def _ctx(tmp_path, monkeypatch, max_cycles=0, **param_overrides) -> WorkerContex
     )
 
 
+def _write_slog(path, games: list[tuple[int, tuple[int, int], tuple[int, int]]]):
+    """A .slog holding just the header and per-game metadata the runner reads:
+    (seed, (seat0 player, seat1 player), (seat0 score, seat1 score)) a game."""
+    header = np.zeros(1, struct_dtype("SlogFileHeader"))
+    header["magic"] = SLOG_MAGIC
+    header["num_games"] = len(games)
+    metas = np.zeros(len(games), GAME_METADATA)
+    for m, (seed, players, scores) in zip(metas, games, strict=True):
+        m["seed"], (m["seat0_player"], m["seat1_player"]) = seed, players
+        m["final_score_p0"], m["final_score_p1"] = scores
+    path.write_bytes(header.tobytes() + metas.tobytes())
+
+
 def _scripted_round(calls, score_by_spec):
-    """A play_round stand-in recording (player0_spec, seed) and returning each
-    pair at a fixed score for that spec."""
+    """A play_round stand-in recording (player0_spec, seed) and writing one
+    .slog of `num_pairs` pairs in which the arm (player 0) wins both games, draws
+    both, or loses both, as its spec's pair score says."""
 
     def fake_round(spec0, spec1, num_pairs, threads, seed, results_file, face_up_leaves, slog_dir):
         calls.append((spec0, seed))
+        own = {1.0: 400, 0.5: 350, 0.0: 300}[score_by_spec[spec0]]
+        games = []
+        for i in range(num_pairs):
+            deal = 1000 * seed + i
+            games += [(deal, (0, 1), (own, 350)), (deal, (1, 0), (350, own))]
         slog_dir.mkdir(parents=True, exist_ok=True)
-        (slog_dir / f"{seed}.slog").write_text("")
-        score = score_by_spec[spec0]
-        wins = num_pairs * 2 if score == 1.0 else 0
-        losses = num_pairs * 2 if score == 0.0 else 0
-        draws = num_pairs * 2 - wins - losses
-        return RoundResult([score] * num_pairs, wins=wins, draws=draws, losses=losses)
+        _write_slog(slog_dir / f"{seed}.slog", games)
+        return RoundResult([], wins=0, draws=0, losses=0)  # the runner reads the .slog
 
     return fake_round
 
 
+def _stopping_after(rounds: int, scripted):
+    """`scripted`, stopped (as by SIGTERM) when asked for round `rounds` + 1,
+    after that round has written part of its games."""
+    played = []
+
+    def fake_round(spec0, spec1, num_pairs, threads, seed, results_file, face_up_leaves, slog_dir):
+        if len(played) == rounds:
+            slog_dir.mkdir(parents=True, exist_ok=True)
+            (slog_dir / "partial.slog").write_bytes(b"")
+            raise WorkerStopped
+        played.append(seed)
+        return scripted(
+            spec0, spec1, num_pairs, threads, seed, results_file, face_up_leaves, slog_dir
+        )
+
+    return fake_round
+
+
+_SCORES = {"--type=greedy --name=A": 1.0, "--type=sim --top-k=4": 0.5}
+
+
 def test_runner_measures_every_arm_with_shared_seeds(tmp_path, monkeypatch):
     calls = []
-    scores = {"--type=greedy --name=A": 1.0, "--type=sim --top-k=4": 0.5}
-    monkeypatch.setattr(arms_runner.harness, "play_round", _scripted_round(calls, scores))
+    monkeypatch.setattr(arms_runner.harness, "play_round", _scripted_round(calls, _SCORES))
     ctx = _ctx(tmp_path, monkeypatch)
 
     assert arms_runner.run(ctx) == 0
@@ -151,14 +195,23 @@ def test_runner_measures_every_arm_with_shared_seeds(tmp_path, monkeypatch):
     rows = db.read_all_match_arms(db.connect(ctx.tag_paths().dashboard_db))
     assert [r["arm"] for r in rows] == ["a", "b"]
     assert rows[0]["score"] == 1.0 and rows[0]["games"] == 8  # 4 pairs = 8 games
+    assert (rows[0]["wins"], rows[0]["draws"], rows[0]["losses"]) == (8, 0, 0)
     assert rows[1]["score"] == 0.5
     assert rows[1]["pair_counts"] == [0, 0, 4, 0, 0]
 
 
+def test_runner_records_stats_every_round(tmp_path, monkeypatch):
+    monkeypatch.setattr(arms_runner.harness, "play_round", _scripted_round([], _SCORES))
+    ctx = _ctx(tmp_path, monkeypatch)
+    assert arms_runner.run(ctx) == 0
+    record = json.loads((ctx.tag_paths().root / "stats" / "w0.json").read_text())
+    assert (record["cycles_total"], record["units_total"]) == (4, 16)  # 2 arms x 2 rounds
+    assert [s["units"] for s in record["recent"]] == [4, 4, 4, 4]
+
+
 def test_runner_skips_measured_arms_and_exits_when_done(tmp_path, monkeypatch):
     calls = []
-    scores = {"--type=greedy --name=A": 1.0, "--type=sim --top-k=4": 0.5}
-    monkeypatch.setattr(arms_runner.harness, "play_round", _scripted_round(calls, scores))
+    monkeypatch.setattr(arms_runner.harness, "play_round", _scripted_round(calls, _SCORES))
 
     # First run measures only arm 'a' (one cycle); the rerun -- the
     # reconciler's respawn -- resumes at 'b', then a third run is a no-op.
@@ -176,50 +229,52 @@ def test_runner_skips_measured_arms_and_exits_when_done(tmp_path, monkeypatch):
     assert len(calls) == before  # nothing left: no matches played
 
 
-def test_runner_keeps_each_arms_games_and_drops_a_discarded_attempts(tmp_path, monkeypatch):
+def test_runner_resumes_a_stopped_arm_at_its_first_unsaved_round(tmp_path, monkeypatch):
     calls = []
-    scores = {"--type=greedy --name=A": 1.0, "--type=sim --top-k=4": 0.5}
-    monkeypatch.setattr(arms_runner.harness, "play_round", _scripted_round(calls, scores))
-    ctx = _ctx(tmp_path, monkeypatch)
-    # A file left by an attempt at 'a' that was stopped before its row landed.
-    stale = ctx.tag_paths().arm_games_dir("a") / "stale.slog"
-    stale.parent.mkdir(parents=True)
-    stale.write_text("")
-
-    assert arms_runner.run(ctx) == 0
-
-    for arm in ("a", "b"):
-        games = sorted(p.name for p in ctx.tag_paths().arm_games_dir(arm).iterdir())
-        assert games == ["1.slog", "3.slog"]  # one file per round in the fake
-
-
-def test_runner_tallies_an_arm_in_play_and_replays_a_stopped_one(tmp_path, monkeypatch):
-    calls = []
-    scores = {"--type=greedy --name=A": 1.0, "--type=sim --top-k=4": 0.5}
-    scripted = _scripted_round(calls, scores)
-
-    def stop_after_one_round(*args, **kwargs):
-        if len(calls) == 1:
-            raise WorkerStopped
-        return scripted(*args, **kwargs)
-
-    monkeypatch.setattr(arms_runner.harness, "play_round", stop_after_one_round)
+    scripted = _scripted_round(calls, _SCORES)
+    monkeypatch.setattr(arms_runner.harness, "play_round", _stopping_after(1, scripted))
     ctx = _ctx(tmp_path, monkeypatch)
     assert arms_runner.run(ctx) == 0
 
-    # Stopped after a's first round: its tally shows, and it is not measured.
+    # Stopped in a's second round: its first is saved and tallied, the
+    # partial round's games are not, and the arm is not measured.
     conn = db.connect(ctx.tag_paths().dashboard_db)
     tally = db.read_match_arm_progress(conn)["a"]
     assert (tally["pairs_done"], tally["pairs_total"], tally["games"]) == (2, 4, 4)
     assert tally["score"] == 1.0
     assert db.read_all_match_arms(conn) == []
+    assert [p.name for p in ctx.tag_paths().arm_games_dir("a").iterdir()] == ["1.slog"]
 
-    # The restart replays a from its first seed; finished arms keep no tally.
+    # The restart plays only a's missing round, on the same deals, and the
+    # arm's result covers both rounds; finished arms keep no tally.
     monkeypatch.setattr(arms_runner.harness, "play_round", scripted)
     assert arms_runner.run(_ctx(tmp_path, monkeypatch)) == 0
-    assert [c[1] for c in calls[1:3]] == [1, 3]
+    assert [c[1] for c in calls] == [1, 3, 1, 3]
     assert db.read_match_arm_progress(conn) == {}
-    assert [r["arm"] for r in db.read_all_match_arms(conn)] == ["a", "b"]
+    row = db.read_all_match_arms(conn)[0]
+    assert (row["arm"], row["games"], row["score"]) == ("a", 8, 1.0)
+    games = sorted(p.name for p in ctx.tag_paths().arm_games_dir("a").iterdir())
+    assert games == ["1.slog", "3.slog"]
+
+
+def test_runner_refuses_saved_games_that_are_not_whole_rounds(tmp_path, monkeypatch):
+    monkeypatch.setattr(arms_runner.harness, "play_round", _scripted_round([], _SCORES))
+    ctx = _ctx(tmp_path, monkeypatch)
+    games_dir = ctx.tag_paths().arm_games_dir("a")
+    games_dir.mkdir(parents=True)
+    _write_slog(games_dir / "odd.slog", [(7, (0, 1), (400, 350)), (7, (1, 0), (350, 400))])
+    # One pair of a two-pair round: resuming would shift every later deal.
+    with pytest.raises(WorkerFatal):
+        arms_runner.run(ctx)
+
+
+def test_progress_names_the_arm_in_play(tmp_path, monkeypatch):
+    scripted = _scripted_round([], _SCORES)
+    monkeypatch.setattr(arms_runner.harness, "play_round", _stopping_after(1, scripted))
+    ctx = _ctx(tmp_path, monkeypatch)
+    assert arms_runner.run(ctx) == 0
+    rows = progress(SPEC, ctx.tag_paths(), ctx.params)
+    assert rows == [("arms", "0/2 measured"), ("arm a", "2/4 pairs, score 1.000")]
 
 
 # ---------------------------------------------------------------------------
@@ -276,6 +331,18 @@ def test_match_arms_figure_is_serializable(tmp_path):
     item, _structure = api.build_figure_item(conn, "match_arms", {}, str(tmp_path))
     assert item is not None
     assert {"doc", "root_id", "target_id"} <= set(item)
+
+
+def test_match_arms_chart_shows_an_arm_in_play_before_any_finishes(tmp_path):
+    conn = db.connect(tmp_path / "dashboard.db")
+    tally = {k: v for k, v in _arm_record().items() if k in match_arms_api._TALLY}
+    db.write_match_arm_progress(conn, "search", {**tally, "pairs_done": 25, "pairs_total": 500})
+    fig = plots.match_arms_grid(conn)
+    assert list(fig.y_range.factors) == ["search"]
+    db.write_match_arm(conn, "greedy", _arm_record())
+    fig = plots.match_arms_grid(conn)
+    # Measured arms come first (the runner plays in declared order), drawn on top.
+    assert list(fig.y_range.factors) == ["search", "greedy"]
 
 
 def test_arms_table_lists_every_declared_arm_by_status(tmp_path):
