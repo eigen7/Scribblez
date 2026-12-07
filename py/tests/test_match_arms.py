@@ -12,6 +12,7 @@ from scribblez.params import ParamsError
 from scribblez.workloads import resolve
 from scribblez.workloads.base import WorkerContext
 from scribblez.workloads.match_arms import SPEC, MatchArmsParams, complete, parse_arms
+from scribblez.workloads.worker import WorkerStopped
 
 # ---------------------------------------------------------------------------
 # The arms mini-format
@@ -190,6 +191,35 @@ def test_runner_keeps_each_arms_games_and_drops_a_discarded_attempts(tmp_path, m
     for arm in ("a", "b"):
         games = sorted(p.name for p in ctx.tag_paths().arm_games_dir(arm).iterdir())
         assert games == ["1.slog", "3.slog"]  # one file per round in the fake
+
+
+def test_runner_tallies_an_arm_in_play_and_replays_a_stopped_one(tmp_path, monkeypatch):
+    calls = []
+    scores = {"--type=greedy --name=A": 1.0, "--type=sim --top-k=4": 0.5}
+    scripted = _scripted_round(calls, scores)
+
+    def stop_after_one_round(*args, **kwargs):
+        if len(calls) == 1:
+            raise WorkerStopped
+        return scripted(*args, **kwargs)
+
+    monkeypatch.setattr(arms_runner.harness, "play_round", stop_after_one_round)
+    ctx = _ctx(tmp_path, monkeypatch)
+    assert arms_runner.run(ctx) == 0
+
+    # Stopped after a's first round: its tally shows, and it is not measured.
+    conn = db.connect(ctx.tag_paths().dashboard_db)
+    tally = db.read_match_arm_progress(conn)["a"]
+    assert (tally["pairs_done"], tally["pairs_total"], tally["games"]) == (2, 4, 4)
+    assert tally["score"] == 1.0
+    assert db.read_all_match_arms(conn) == []
+
+    # The restart replays a from its first seed; finished arms keep no tally.
+    monkeypatch.setattr(arms_runner.harness, "play_round", scripted)
+    assert arms_runner.run(_ctx(tmp_path, monkeypatch)) == 0
+    assert [c[1] for c in calls[1:3]] == [1, 3]
+    assert db.read_match_arm_progress(conn) == {}
+    assert [r["arm"] for r in db.read_all_match_arms(conn)] == ["a", "b"]
 
 
 # ---------------------------------------------------------------------------

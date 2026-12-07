@@ -3,13 +3,16 @@ against one opponent, one arm per cycle.
 
 Each cycle takes the first arm without a match_arm row, plays its full pair
 budget through the match harness, and writes the row the dashboard's Arms tab
-reads. The arm's games are kept as .slog files (TagPaths.arm_games_dir) for
-later analysis. Every arm starts from the same base seed, so all arms face the same
-deals pair for pair (common random numbers) and their scores compare directly.
+reads. After every round it also writes the arm's running tally
+(match_arm_progress), so the tab follows an arm while it plays. The arm's
+games are kept as .slog files (TagPaths.arm_games_dir) for later analysis.
+Every arm starts from the same base seed, so all arms face the same deals pair
+for pair (common random numbers) and their scores compare directly.
 
 Once every arm has a row the runner exits; when the dashboard respawns it, it
 finds nothing to do and exits again. A stop mid-arm discards that arm's
-partial results and games, and the next start replays it from the same seeds.
+partial results, running tally and games, and the next start replays it from
+the same seeds.
 """
 
 import shutil
@@ -32,13 +35,16 @@ def _pending_arm(conn, arms: list[Arm]) -> Arm | None:
     return None
 
 
-def _play_arm(ctx: WorkerContext, arm: Arm) -> dict:
-    """Play one arm's full pair budget in rounds; returns its match_arm record
-    without elapsed_s, which the caller adds."""
+def _play_arm(ctx: WorkerContext, conn, arm: Arm) -> dict:
+    """Play one arm's full pair budget in rounds, recording its running tally
+    after each; returns its match_arm record."""
     p = ctx.params
+    t0 = time.monotonic()
     results_file = ctx.tag_paths().work_dir(ctx.worker_id) / "match_results.jsonl"
     games_dir = ctx.tag_paths().arm_games_dir(arm.name)
-    shutil.rmtree(games_dir, ignore_errors=True)  # a discarded earlier attempt's
+    # A discarded earlier attempt's.
+    shutil.rmtree(games_dir, ignore_errors=True)
+    db.clear_match_arm_progress(conn, arm.name)
     counts = [0] * 5
     wins = draws = losses = 0
     pairs_done = 0
@@ -60,19 +66,24 @@ def _play_arm(ctx: WorkerContext, arm: Arm) -> dict:
         draws += round_result.draws
         losses += round_result.losses
         pairs_done += num_pairs
-        mean, _ = stats.mean_and_variance(counts)
+        mean, ci = stats.score_confidence_interval(counts)
+        tally = {
+            "games": wins + draws + losses,
+            "wins": wins,
+            "draws": draws,
+            "losses": losses,
+            "score": mean,
+            "ci_half_width": ci,
+            "elapsed_s": time.monotonic() - t0,
+        }
+        progress = {"pairs_done": pairs_done, "pairs_total": p.pairs_per_arm}
+        db.write_match_arm_progress(conn, arm.name, {**tally, **progress})
         print(f"[{arm.name}] {pairs_done}/{p.pairs_per_arm} pairs: score={mean:.3f}")
-    mean, ci = stats.score_confidence_interval(counts)
     return {
+        **tally,
         "player_spec": arm.player_spec,
         "opponent": p.opponent,
-        "games": wins + draws + losses,
-        "wins": wins,
-        "draws": draws,
-        "losses": losses,
         "pair_counts": counts,
-        "score": mean,
-        "ci_half_width": ci,
     }
 
 
@@ -91,9 +102,7 @@ def run(ctx: WorkerContext) -> int:
                 print("all arms measured; exiting")
                 break
             cycles += 1
-            t0 = time.monotonic()
-            record = _play_arm(ctx, arm)
-            record["elapsed_s"] = time.monotonic() - t0
+            record = _play_arm(ctx, conn, arm)
             db.write_match_arm(conn, arm.name, record)
             stats_rec.cycle_done({"match_s": record["elapsed_s"]}, units=record["games"], nbytes=0)
             print(
