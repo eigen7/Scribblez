@@ -31,7 +31,9 @@ namespace scribblez {
 
 // See rollout_abi::GroupAbi.
 struct RolloutGroup {
-  TileCounts pool;  // everything the chooser could not see before moving
+  // Everything the chooser could not see before moving, less its starts'
+  // opp_returned.
+  TileCounts pool;
   uint64_t seed = 0;
   // Rollout i's opponent leave for i < size(); empty means the opponent's
   // whole rack is drawn.
@@ -43,8 +45,9 @@ struct RolloutStart {
   Board board;    // natural frame, after the move
   Rack leave;     // ours
   Rack returned;  // the tiles an exchange put back in the bag
-  // The opponent's, when it reached `board` by exchanging: back in the bag
-  // after its refill.
+  // The opponent's, when its move just before ours was an exchange: out of
+  // the group's pool, they join the bag after its refill, so the opponent
+  // cannot redraw them. The same for every start of a group.
   Rack opp_returned;
   int my_score = 0;
   int opp_score = 0;
