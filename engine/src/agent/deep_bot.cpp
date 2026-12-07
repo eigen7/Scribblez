@@ -173,21 +173,32 @@ bool DeepBot::tests_this_turn(const MoveRequest& req) const {
 }
 
 PrefilterTurn DeepBot::prefilter_test(const MoveRequest& req, const belief::LeaveQuery& q) const {
+  const PrefilterRanking ranking = prefilter_ranking(req, q);
+  if (ranking.moves.size() == 1) return {.legal = 1, .valued = 1, .best_rank = 1};
+  PrefilterTurn r = prefilter_turn(ranking.moves);
+  r.valued = int(std::ranges::count(ranking.kept, true));
+  return r;
+}
+
+DeepBot::PrefilterRanking DeepBot::prefilter_ranking(const MoveRequest& req,
+                                                     const belief::LeaveQuery& q) const {
   const std::vector<Move> all = equity_top_k(req, INT_MAX);
-  if (all.size() == 1) return {.legal = 1, .valued = 1, .best_rank = 1};
+  PrefilterRanking out;
+  out.moves.reserve(all.size());
+  for (const Move& m : all) out.moves.push_back({m, 0.0});
+  out.kept.assign(all.size(), false);
+  // A lone legal move is played without valuing.
+  if (all.size() == 1) return out;
   const std::vector<size_t> kept = blank_rule_kept(all);
   std::vector<Move> moves;
   moves.reserve(kept.size());
   for (size_t i : kept) moves.push_back(all[i]);
   const std::vector<CandidateValue> v = valued(req, moves, q);
-  // Every legal move in static equity's order, those left unvalued at 0.
-  std::vector<CandidateValue> ranked;
-  ranked.reserve(all.size());
-  for (const Move& m : all) ranked.push_back({m, 0.0});
-  for (size_t j = 0; j < kept.size(); ++j) ranked[kept[j]].value = v[j].value;
-  PrefilterTurn r = prefilter_turn(ranked);
-  r.valued = int(kept.size());
-  return r;
+  for (size_t j = 0; j < kept.size(); ++j) {
+    out.moves[kept[j]].value = v[j].value;
+    out.kept[kept[j]] = true;
+  }
+  return out;
 }
 
 MoveDecision DeepBot::exploratory_move(const MoveRequest& req, std::mt19937_64& rng) {

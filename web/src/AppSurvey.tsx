@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import Board from './components/Board';
+import {
+  BoardColumn,
+  Previews,
+  SECTIONS,
+  Section,
+  UnseenPane,
+  useArrowKeys,
+} from './components/ComparisonBoard';
 import { BagFilter, NavState, formatNav, parseNav, passesBag } from './lib/surveyNav';
-import Rack from './components/Rack';
-import UnseenTiles from './components/UnseenTiles';
-import { oppRackTiles } from './lib/oppRack';
-import { TileInfo } from './types';
 import {
   SurveyData,
   SurveyMove,
@@ -13,19 +16,7 @@ import {
   isOutsidePlay,
 } from './lib/surveyTypes';
 
-const NOOP = () => {};
-const DIM = 15;
-// Board tints of the two sections' previewed moves (index.css carries the same
-// two colors as --survey-outside / --survey-hasty).
-const SECTION_TINT: Record<Section, string> = {
-  outside: 'rgba(230, 126, 34, 0.55)',
-  hasty: 'rgba(142, 110, 220, 0.6)',
-};
-// How long each of two selected moves holds the board before the other fades in.
-const SHOW_MS = 3000;
-
-// The list's two sections; at most one move is selected in each.
-type Section = 'outside' | 'hasty';
+// At most one move is selected in each section of the list.
 type Selection = Record<Section, number | null>; // an index into position.moves
 
 const SECTION_TITLE: Record<Section, string> = {
@@ -39,24 +30,6 @@ const signed = (v: number, digits = 1) => `${v >= 0 ? '+' : ''}${v.toFixed(digit
 // panel, a dash in the narrow list column.
 const rankLabel = (rank: number) => (rank > 0 ? `#${rank}` : 'unranked');
 const rankCell = (rank: number) => (rank > 0 ? `#${rank}` : '—');
-
-function rackTiles(rack: string, tileScores: Record<string, number>): TileInfo[] {
-  return [...rack].map((ch) =>
-    ch === '?' ? { letter: '', score: 0, isBlank: true } : { letter: ch, score: tileScores[ch] ?? 0 },
-  );
-}
-
-// The rack slots a move's tiles come from (a blank's slot is '?'), so the rack
-// under the board shows the leave.
-function usedRackIndices(rack: string, move: SurveyMove | null): Set<number> {
-  const used = new Set<number>();
-  for (const t of move?.tiles ?? []) {
-    const want = t.isBlank ? '?' : t.letter;
-    const slot = [...rack].findIndex((ch, i) => ch === want && !used.has(i));
-    if (slot >= 0) used.add(slot);
-  }
-  return used;
-}
 
 // A position opens on its best outside play beside HastyBot's own first choice.
 function openingSelection(position: SurveyPosition): Selection {
@@ -359,127 +332,11 @@ function PositionHeader({
   );
 }
 
-const squaresOf = (m: SurveyMove) => new Set(m.tiles.map((t) => `${t.row},${t.col}`));
-
-function overlap(a: SurveyMove, b: SurveyMove): boolean {
-  const mine = squaresOf(a);
-  return b.tiles.some((t) => mine.has(`${t.row},${t.col}`));
-}
-
-// The sections whose selected moves the board shows right now. Two moves that
-// share no square are simply shown together; two that collide cannot be, so
-// they take the board in turn, SHOW_MS apiece.
-function useShownSections(position: SurveyPosition, selection: Selection): Section[] {
-  const selected = (['outside', 'hasty'] as const).filter((s) => selection[s] !== null);
-  const colliding =
-    selected.length === 2 &&
-    overlap(position.moves[selection.outside!], position.moves[selection.hasty!]);
-  const [turn, setTurn] = useState<Section>('outside');
-  useEffect(() => {
-    if (!colliding) return undefined;
-    setTurn('outside');
-    const id = setInterval(() => setTurn((t) => (t === 'outside' ? 'hasty' : 'outside')), SHOW_MS);
-    return () => clearInterval(id);
-  }, [colliding, selection.outside, selection.hasty]);
-  return colliding ? [turn] : selected;
-}
-
-// The per-cell tint grid <Board> draws: each shown move's squares in its
-// section's color.
-function moveTints(position: SurveyPosition, selection: Selection, shown: Section[]) {
-  const grid: ({ color: string } | null)[][] = Array.from({ length: DIM }, () =>
-    Array.from({ length: DIM }, () => null),
-  );
-  for (const section of shown)
-    for (const t of position.moves[selection[section]!].tiles)
-      grid[t.row][t.col] = { color: SECTION_TINT[section] };
-  return grid;
-}
-
-// The opponent's rack: under face-up leaves their kept tiles, then the tiles
-// drawn since, shaded apart; under hidden leaves, unknown tiles alone.
-function OppRack({ data, position }: { data: SurveyData; position: SurveyPosition }) {
-  const known = position.opp_known_leave;
-  const theirs = position.scores[1 - position.mover];
-  const tiles = known
-    ? oppRackTiles(known, known.length, position.opp_rack_count, data.tile_scores)
-    : Array.from({ length: position.opp_rack_count }, () => ({ letter: '?', score: 0, isUnknown: true }));
-  const note = known ? ' (green: drawn since their last move)' : '';
-  return (
-    <Rack
-      tiles={tiles}
-      usedIndices={new Set()}
-      label={`Opponent · ${theirs} points${note}`}
-      interactive={false}
-      hideScoreForQuestion
-    />
-  );
-}
-
-function BoardColumn({
-  data, position, selection,
-}: { data: SurveyData; position: SurveyPosition; selection: Selection }) {
-  const shown = useShownSections(position, selection);
-  const moves = shown.map((section) => position.moves[selection[section]!]);
-  const alternating = shown.length === 1 && selection.outside !== null && selection.hasty !== null;
-  const mine = position.scores[position.mover];
-  const lastMove = position.last_move;
-  return (
-    <div className={`survey-board${alternating ? ' alternating' : ''}`}>
-      <OppRack data={data} position={position} />
-      {/* Keyed by what is shown, so an alternating move's tiles mount afresh and
-          the fade-in restarts even on the squares both moves use. */}
-      <div key={moves.map((m) => m.move).join('|')}>
-        <Board
-          board={position.board}
-          bonuses={data.bonuses}
-          candidateTiles={moves.flatMap((m) => m.tiles)}
-          tileScores={data.tile_scores}
-          cursorRow={null}
-          cursorCol={null}
-          cursorDir={null}
-          interactive={false}
-          onCellClick={NOOP}
-          onCellDrop={NOOP}
-          cellHighlights={moveTints(position, selection, shown)}
-          lastMoveCells={new Set(lastMove?.squares.map(([r, c]) => `${r},${c}`))}
-        />
-      </div>
-      {lastMove && <div className="survey-last-move">Last move: {lastMove.text}</div>}
-      {/* With one move on the board the rack shows its leave; with two, whole. */}
-      <Rack
-        tiles={rackTiles(position.rack, data.tile_scores)}
-        usedIndices={usedRackIndices(position.rack, moves.length === 1 ? moves[0] : null)}
-        label={`To move · ${mine} points`}
-        interactive={false}
-        onTileClick={NOOP}
-      />
-    </div>
-  );
-}
-
-function UnseenPane({ data, position }: { data: SurveyData; position: SurveyPosition }) {
-  return (
-    <UnseenTiles
-      alsoSeen={position.opp_known_leave}
-      state={{
-        type: 'state',
-        board: position.board,
-        bonuses: data.bonuses,
-        rack: rackTiles(position.rack, data.tile_scores).map((t) => ({
-          ...t,
-          letter: t.isBlank ? '?' : t.letter,
-        })),
-        scores: position.scores,
-        player_names: ['Player 1', 'Player 2'],
-        bag_count: position.bag_size,
-        opponent_rack_count: position.opp_rack_count,
-        your_turn: false,
-        game_over: false,
-      }}
-    />
-  );
-}
+// The selected moves, as the board previews them.
+const previewsOf = (position: SurveyPosition, selection: Selection): Previews => ({
+  outside: selection.outside === null ? null : position.moves[selection.outside],
+  hasty: selection.hasty === null ? null : position.moves[selection.hasty],
+});
 
 // One position's view. Mounted afresh per position (keyed by the caller), so the
 // selection always opens on that position's own comparison. ↑/↓ move the
@@ -505,26 +362,18 @@ function PositionView({ data, position }: { data: SurveyData; position: SurveyPo
     },
     [position, active],
   );
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-      nudge(e.key === 'ArrowUp' ? -1 : 1);
-      e.preventDefault();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [nudge]);
+  useArrowKeys('vertical', nudge);
 
-  const selectedSections = (['outside', 'hasty'] as const).filter((s) => selection[s] !== null);
+  const selectedSections = SECTIONS.filter((s) => selection[s] !== null);
   const peaks = histPeaks(selectedSections.map((s) => position.moves[selection[s]!]));
   return (
     <div className="survey-body">
       <div className="survey-left">
         <MoveSection section="outside" position={position} selection={selection} onToggle={toggle} />
         <MoveSection section="hasty" position={position} selection={selection} onToggle={toggle} />
-        <UnseenPane data={data} position={position} />
+        <UnseenPane style={data} position={position} />
       </div>
-      <BoardColumn data={data} position={position} selection={selection} />
+      <BoardColumn style={data} position={position} previews={previewsOf(position, selection)} />
       <div className="survey-right">
         <div className="survey-stats-columns">
           {selectedSections.map((section) => (
@@ -557,20 +406,6 @@ function useNav(): [NavState, (update: (n: NavState) => NavState) => void] {
   return [nav, setNav];
 }
 
-// ←/→ step `step`, except while typing in a field (the bag filter's).
-function useArrowKeys(step: (d: number) => void) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      if (e.target instanceof HTMLInputElement) return;
-      step(e.key === 'ArrowLeft' ? -1 : 1);
-      e.preventDefault();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [step]);
-}
-
 export default function AppSurvey() {
   const [data, setData] = useState<SurveyData | null>(null);
   const [error, setError] = useState('');
@@ -595,7 +430,7 @@ export default function AppSurvey() {
     },
     [shown, at, data, setNav],
   );
-  useArrowKeys(step);
+  useArrowKeys('horizontal', step);
 
   if (error) return <div className="survey-message">Could not load the survey: {error}</div>;
   if (!data) return <div className="survey-message">Loading…</div>;

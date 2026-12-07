@@ -359,6 +359,7 @@ target_link_libraries(belief_sidecar_tool PRIVATE
 # search itself at recorded turns.
 add_executable(search_budget_tool apps/search_budget_tool.cpp)
 target_link_libraries(search_budget_tool PRIVATE
+  scribblez_neural_agents
   scribblez_gpu_rollouts
   scribblez_nn
   scribblez_core

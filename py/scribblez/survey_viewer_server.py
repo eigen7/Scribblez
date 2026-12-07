@@ -1,6 +1,8 @@
-"""Serving the sim-survey viewer (web ?tool=survey): its data at /api/survey
-on a loopback API server, and the Vite dev server that the browser loads and
-that proxies /api to it, for py/scripts/sim_survey_viewer.py."""
+"""Serving a precomputed viewer's data: the sim-survey viewer's (web
+?tool=survey, py/scripts/sim_survey_viewer.py) and the prefilter viewer's
+(?tool=prefilter, py/scripts/deep_bot/prefilter_viewer.py). The data is
+answered at /api/<tool> on a loopback API server, and the Vite dev server
+that the browser loads proxies /api to it."""
 
 import json
 import os
@@ -16,12 +18,12 @@ DEFAULT_API_PORT = 8091
 DEFAULT_DEV_PORT = 5181
 
 
-def survey_handler(payload: bytes) -> type[BaseHTTPRequestHandler]:
-    """A request handler answering GET /api/survey with `payload`."""
+def data_handler(route: str, payload: bytes) -> type[BaseHTTPRequestHandler]:
+    """A request handler answering GET `route` with `payload`."""
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path == "/api/survey":
+            if self.path == route:
                 self._send(payload)
             else:
                 self.send_error(404)
@@ -39,17 +41,26 @@ def survey_handler(payload: bytes) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def serve(data: dict, api_port: int, dev_port: int, banner: str) -> int:
-    """Serve `data` to the viewer until the dev server exits or Ctrl-C,
-    printing `banner` beside the viewer's URL."""
+def serve(
+    data: dict,
+    api_port: int,
+    dev_port: int,
+    banner: str,
+    tool: str = "survey",
+    default_dev_port: int = DEFAULT_DEV_PORT,
+) -> int:
+    """Serve `data` to the web viewer `tool` (its devenv.toml service name and
+    ?tool= value, whose default port is `default_dev_port`) until the dev
+    server exits or Ctrl-C, printing `banner` beside the viewer's URL."""
     reclaim_port(api_port)
     reclaim_port(dev_port)
     # Loopback only: the browser reaches it through Vite's /api proxy.
-    server = ThreadingHTTPServer(("127.0.0.1", api_port), survey_handler(json.dumps(data).encode()))
+    handler = data_handler(f"/api/{tool}", json.dumps(data).encode())
+    server = ThreadingHTTPServer(("127.0.0.1", api_port), handler)
     Thread(target=server.serve_forever, daemon=True).start()
     env = {
         **os.environ,
-        "VITE_TOOL": "survey",
+        "VITE_TOOL": tool,
         "VITE_DEV_PORT": str(dev_port),
         "VITE_API_PORT": str(api_port),
     }
@@ -60,7 +71,7 @@ def serve(data: dict, api_port: int, dev_port: int, banner: str) -> int:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    url = service_url("survey", dev_port, DEFAULT_DEV_PORT)
+    url = service_url(tool, dev_port, default_dev_port)
     print(f"\n{banner} Viewer: {url}\n", file=sys.stderr)
     try:
         vite.wait()

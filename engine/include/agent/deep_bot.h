@@ -164,6 +164,16 @@ class DeepBot : public Agent {
   // otherwise hold tens of GB.
   static constexpr size_t kLeavesPerCall = 16384;
 
+  // A test turn's moves: every legal move in static equity's order, with its
+  // value where the blank rule kept it (`kept[i]`) and 0 where it did not.
+  // prefilter_test's record is made from it; public for the prefilter viewer
+  // (search_budget_tool --measure prefilter), which shows the moves.
+  struct PrefilterRanking {
+    std::vector<CandidateValue> moves;
+    std::vector<bool> kept;
+  };
+  PrefilterRanking prefilter_ranking(const MoveRequest& req, const belief::LeaveQuery& q) const;
+
  private:
   // values() of the candidates `moves`, written to `out`.
   void value_chunk(const MoveRequest& req, std::span<const Move> moves,

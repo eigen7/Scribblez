@@ -1484,6 +1484,43 @@ h1 {
   flex-direction: column;
   gap: 10px;
 }
+/* The prefilter viewer (AppPrefilter.tsx) on the survey viewer's layout: a
+   wider list with an equity column, the top K's long list scrolling. */
+.prefilter-left {
+  width: 450px;
+}
+.survey-move.prefilter-move {
+  grid-template-columns: 44px 1fr 28px 44px 48px 64px;
+}
+/* Two fact cards beside the wider list must fit the page's width. */
+.survey-stats.prefilter-facts {
+  width: 205px;
+}
+.prefilter-move-list {
+  max-height: 520px;
+  overflow-y: auto;
+}
+.prefilter-best-of-top {
+  color: rgb(var(--survey-hasty));
+}
+.prefilter-filters {
+  display: inline-flex;
+  gap: 16px;
+}
+.prefilter-filters input[type='number'] {
+  width: 52px;
+  background: #34495e;
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.prefilter-filters select {
+  background: #34495e;
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+}
 /* The opponent-rack panel (OppRackBelief.tsx): its own darker surface, which
    its two series colors are validated against. */
 .belief-panel {

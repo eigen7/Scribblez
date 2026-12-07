@@ -1,5 +1,6 @@
 #include "data/format_layout.h"
 
+#include "data/belief_log.h"
 #include "data/binary_log.h"
 #include "data/luck_log.h"
 #include "data/prefilter_log.h"
@@ -140,6 +141,7 @@ json::object build_structs() {
   s["PrefilterEntry"] = struct_json<PrefilterEntry>();
   s["LuckFileHeader"] = struct_json<LuckFileHeader>();
   s["LuckEntry"] = struct_json<LuckEntry>();
+  s["BeliefFileHeader"] = struct_json<BeliefFileHeader>();
   return s;
 }
 
