@@ -33,6 +33,12 @@ struct ParsedGcgPostMove {
   // under face-up leaves. Empty after a bingo, or if they have no recorded
   // move.
   Rack opp_leave;
+  // When the opponent's last move was an exchange, the tiles it is known
+  // under face-up leaves to have put back: those of its previous leave, on
+  // show until the exchange, that the exchange did not keep. They went back
+  // to the bag after the opponent's refill, so its rack cannot hold them.
+  // Empty otherwise. The rest of what it put back is hidden even face-up.
+  Rack opp_face_up_returned;
   // The opponent's last move as start_player saw it: the board it was played
   // on, the move, and the tiles start_player could not see at the time. A
   // hidden-leaves rollout infers the opponent's leave from this. nullopt if

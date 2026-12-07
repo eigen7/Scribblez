@@ -66,19 +66,26 @@ Rack OppLeaveSampler::leave(uint64_t seed) const {
 }
 
 // The opponent moved just before start_player's decision point, so in the
-// rollout it moves first.
+// rollout it moves first. If that move was an exchange, the tiles face-up
+// leaves show it put back join the bag only after its refill. Hidden leaves
+// show none of them: the leave posterior covers the tiles kept, not those put
+// back.
 Rollout rollout(const ParsedGcgPostMove& pos, const Dictionary& dict, Agent& a0, Agent& a1,
                 const OppLeaveSampler& sampler, bool face_up, uint64_t seed) {
   const int opponent = 1 - pos.start_player;
   std::array<Rack, 2> known;
   known[pos.start_player] = pos.leave;
   known[opponent] = sampler.leave(seed);
+  std::array<Rack, 2> returned;
+  if (face_up) returned[opponent] = pos.opp_face_up_returned;
   TileCounts pool = pos.board.unseen_tiles(pos.leave);
   const bool seated = pool.remove(known[opponent].counts());
   DEBUG_ASSERT(seated, "the sampled leave is not in the unseen pool");
+  const bool held_back = pool.remove(returned[opponent].counts());
+  DEBUG_ASSERT(held_back, "the opponent's exchanged tiles are not in the unseen pool");
   Game game(a0, a1, dict, seed);
   game.set_face_up_leaves(face_up);
-  game.play_from(pos.board, pos.scores, known, pool, /*to_move=*/opponent);
+  game.play_from(pos.board, pos.scores, known, pool, /*to_move=*/opponent, returned);
   const GameLog log = game.log();
 
   Rollout r;
