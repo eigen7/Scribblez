@@ -515,19 +515,41 @@ def _meta_payload(meta: dict) -> dict:
     }
 
 
+def _frozen_meta(mount_root: str, task: str, tag: str) -> dict | None:
+    """The Info tab's view of a tag with no meta row: its frozen params and
+    creation time from task.json, or None when it has no task.json either.
+    Only trainers record a meta row, so this is all a match_arms tag shows, and
+    all a training tag shows before its first trainer record."""
+    path = workloads.get(task).paths(tag, Path(mount_root)).root / "task.json"
+    if not path.is_file():
+        return None
+    stored = json.loads(path.read_text())
+    return {
+        "tag": tag,
+        "model_params": None,
+        "created_at": stored.get("created_at"),
+        "updated_at": None,
+        "args": stored["params"],
+    }
+
+
 class MetaHandler(_Base):
-    """A run's recorded config (training args), model size, and timestamps."""
+    """A run's recorded config (training args), model size, and timestamps;
+    the tag's frozen params where no run has recorded any."""
 
     def get(self):
         conn = self._open_conn()
-        if conn is None:
-            self.write({"meta": None})
+        meta = None
+        if conn is not None:
+            try:
+                meta = db.read_meta(conn)
+            finally:
+                conn.close()
+        if meta is not None:
+            self.write({"meta": _meta_payload(meta)})
             return
-        try:
-            meta = db.read_meta(conn)
-        finally:
-            conn.close()
-        self.write({"meta": _meta_payload(meta) if meta else None})
+        task, tag = self.get_query_argument("task"), self.get_query_argument("tag")
+        self.write({"meta": _frozen_meta(self.mount_root, task, tag)})
 
 
 class ControlsHandler(_Base):

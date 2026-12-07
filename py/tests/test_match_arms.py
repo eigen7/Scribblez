@@ -1,6 +1,8 @@
 """Tests for the match_arms workload: the arms mini-format, params validation,
 the runner's per-arm cycle discipline, and the db/figure plumbing."""
 
+import json
+
 import pytest
 from scribblez import params as params_mod
 from scribblez.dashboard import api, db
@@ -244,3 +246,15 @@ def test_match_arms_figure_is_serializable(tmp_path):
     item, _structure = api.build_figure_item(conn, "match_arms", {}, str(tmp_path))
     assert item is not None
     assert {"doc", "root_id", "target_id"} <= set(item)
+
+
+def test_info_falls_back_to_the_frozen_params(tmp_path):
+    assert api._frozen_meta(str(tmp_path), SPEC.name, "t") is None
+    root = SPEC.paths("t", tmp_path).root
+    root.mkdir(parents=True)
+    stored = {"params": {"arms": "k5=--type=greedy"}, "created_at": 1700000000.0}
+    (root / "task.json").write_text(json.dumps(stored))
+    meta = api._frozen_meta(str(tmp_path), SPEC.name, "t")
+    assert meta["args"] == {"arms": "k5=--type=greedy"}
+    assert meta["created_at"] == 1700000000.0
+    assert meta["model_params"] is None

@@ -3,8 +3,10 @@ import { TabActiveContext } from './TabActiveContext';
 import { getJSON } from '../lib/api';
 
 // The Info tab: a run's recorded configuration (the training args), model size,
-// and timestamps, read from the per-tag meta row via /api/meta. The meta is
-// rewritten each time a run (re)launches, so this polls to pick up a relaunch.
+// and timestamps, read from the per-tag meta row via /api/meta -- or, for a tag
+// no trainer has recorded (match_arms), its frozen params, with no model size or
+// update time. The meta is rewritten each time a run (re)launches, so this polls
+// to pick up a relaunch.
 
 type Meta = {
   tag: string | null;
@@ -80,12 +82,11 @@ export default function InfoTab({ task, tag }: { task: string; tag: string | nul
     <div className="card">
       <div style={{ display: 'flex', gap: 28, flexWrap: 'wrap', marginBottom: 16 }}>
         <Stat label="Tag" value={meta.tag ?? tag} />
-        <Stat
-          label="Model params"
-          value={meta.model_params != null ? meta.model_params.toLocaleString() : '—'}
-        />
+        {meta.model_params != null && (
+          <Stat label="Model params" value={meta.model_params.toLocaleString()} />
+        )}
         <Stat label="Started" value={fmtTime(meta.created_at)} />
-        <Stat label="Updated" value={fmtTime(meta.updated_at)} />
+        {meta.updated_at != null && <Stat label="Updated" value={fmtTime(meta.updated_at)} />}
       </div>
       <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%', maxWidth: 760 }}>
         <thead>
