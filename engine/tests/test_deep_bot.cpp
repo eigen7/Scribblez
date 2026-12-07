@@ -605,6 +605,47 @@ TEST(DeepBot, AGreedyPlayerRecordsEveryTurnsPrefilterAndACappedOneNone) {
 
 namespace {
 
+DeepBot::Params searching_params() {
+  DeepBot::Params p = belief_params(4);
+  p.search = true;
+  p.search_params = {.candidates = 3, .deals = 2, .first_deals = 2, .plies = 2, .ply_moves = 3};
+  return p;
+}
+
+std::vector<Move> moves_of(const GameLogStorage& log) {
+  std::vector<Move> out;
+  for (const TurnRecord& t : log.turns) out.push_back(t.move);
+  return out;
+}
+
+}  // namespace
+
+// The search, not the greedy values, picks the move: the same deal played
+// greedily goes another way, and a seed replays the searched game exactly.
+TEST(DeepBot, ASearchingBotPlaysTheSearchsBestTheSameForASeed) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  const auto make = [](const DeepBot::Params& p) {
+    return DeepBot(p, backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
+  };
+  DeepBot greedy = make(belief_params(4));
+  DeepBot searching = make(searching_params());
+  DeepBot again = make(searching_params());
+  const std::vector<Move> searched = moves_of(play_log(searching));
+  EXPECT_GT(searched.size(), 10u);
+  EXPECT_NE(searched, moves_of(play_log(greedy)));
+  EXPECT_EQ(moves_of(play_log(again)), searched);
+}
+
+TEST(DeepBot, TheSearchNeedsBeliefMode) {
+  if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
+  DeepBot::Params p = searching_params();
+  p.belief_mode = false;
+  EXPECT_THROW(DeepBot(p, backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf()))),
+               util::Exception);
+}
+
+namespace {
+
 // A play of `n` tiles at row 7 from column 0 scoring `score`, the first a
 // blank if `blank`.
 Move row_play(int score, bool blank, int n = 2) {
