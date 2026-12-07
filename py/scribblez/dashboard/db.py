@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS match_arm_progress (
   pairs_done INTEGER, pairs_total INTEGER,
   games INTEGER, wins INTEGER, draws INTEGER, losses INTEGER,
   score REAL, ci_half_width REAL,  -- as in match_arm, over the pairs done so far
-  elapsed_s REAL                -- wall time since the arm started
+  elapsed_s REAL                -- wall time of the rounds played so far
 );
 CREATE TABLE IF NOT EXISTS control (
   name       TEXT PRIMARY KEY,  -- live operator knob (e.g. 'dataloader_workers')
@@ -480,12 +480,6 @@ def write_match_arm_progress(conn: sqlite3.Connection, arm: str, record: dict):
             float(record["elapsed_s"]),
         ),
     )
-    conn.commit()
-
-
-def clear_match_arm_progress(conn: sqlite3.Connection, arm: str):
-    """Drop an arm's running tally: an interrupted attempt's, as its replay starts."""
-    conn.execute("DELETE FROM match_arm_progress WHERE arm = ?", (arm,))
     conn.commit()
 
 

@@ -93,23 +93,34 @@ class MatchArmsParams:
             raise ParamsError("round_pairs must be >= 1")
 
 
-def _arms_measured(paths: TagPaths, params) -> tuple[int, int]:
-    """(arms measured, arms total), read the same way the runner decides what
-    is left."""
+def _arms_state(paths: TagPaths, params) -> tuple[int, int, list[dict]]:
+    """(arms measured, arms total, running tallies of arms not measured), read
+    the same way the runner decides what is left."""
     total = len(parse_arms(params.arms))
-    db_path = paths.dashboard_db
-    done = len(db.read_all_match_arms(db.connect(db_path))) if db_path.is_file() else 0
-    return done, total
+    if not paths.dashboard_db.is_file():
+        return 0, total, []
+    conn = db.connect(paths.dashboard_db)
+    done = {r["arm"] for r in db.read_all_match_arms(conn)}
+    playing = [t for arm, t in db.read_match_arm_progress(conn).items() if arm not in done]
+    return len(done), total, playing
 
 
 def progress(spec: WorkloadSpec, paths: TagPaths, params) -> list[tuple[str, object]]:
-    done, total = _arms_measured(paths, params)
-    return [("arms", f"{done}/{total} measured")]
+    done, total, playing = _arms_state(paths, params)
+    rows: list[tuple[str, object]] = [("arms", f"{done}/{total} measured")]
+    for t in playing:
+        rows.append(
+            (
+                f"arm {t['arm']}",
+                f"{t['pairs_done']}/{t['pairs_total']} pairs, score {t['score']:.3f}",
+            )
+        )
+    return rows
 
 
 def complete(spec: WorkloadSpec, paths: TagPaths, params) -> bool:
     """The WorkloadSpec.complete entry: whether every arm is measured."""
-    done, total = _arms_measured(paths, params)
+    done, total, _ = _arms_state(paths, params)
     return done >= total
 
 
