@@ -568,91 +568,68 @@ def release_match_grid(conn):
     )
 
 
+# The Arms chart's bar colors: an arm measured, and one partway through.
+_ARM_DONE = "#1f77b4"
+_ARM_PARTIAL = "#9ecae1"
+
+
 def match_arms_grid(conn):
-    """The Arms tab: each arm's mean pair score against the fixed opponent, with
-    its CI whisker, and under it the arm's throughput, in declared arm order.
-    None when no arm has been measured."""
-    rows = db.read_all_match_arms(conn)
+    """The Arms tab chart: each arm's pair score as a bar from the even line
+    (0.5), with its CI whisker, one row per arm in declared order. An arm
+    partway through shows its running tally, lighter. None when no arm has
+    played a round."""
+    done = db.read_all_match_arms(conn)
+    measured = {r["arm"] for r in done}
+    partial = [r for a, r in db.read_match_arm_progress(conn).items() if a not in measured]
+    rows = [(r, False) for r in done] + [(r, True) for r in partial]
     if not rows:
         return None
-    scores = _arm_scores(rows)
-    return column(scores, _arm_throughput(rows, scores.x_range), sizing_mode="stretch_width")
-
-
-def _arm_scores(rows: list[dict]):
-    """Each arm's mean pair score, with its CI whisker."""
-    names = [r["arm"] for r in rows]
+    names = [r["arm"] for r, _ in rows]
     src = ColumnDataSource(
         {
-            "x": names,
-            "score": [r["score"] for r in rows],
-            "lower": [r["score"] - r["ci_half_width"] for r in rows],
-            "upper": [r["score"] + r["ci_half_width"] for r in rows],
-            "games": [r["games"] for r in rows],
-            "wdl": [f"{r['wins']}/{r['draws']}/{r['losses']}" for r in rows],
-            "spec": [r["player_spec"] for r in rows],
-        }
-    )
-    opponents = " / ".join(sorted({r["opponent"] for r in rows}))
-    fig = figure(
-        sizing_mode="scale_width",
-        aspect_ratio=WIDE,
-        x_range=names,
-        y_range=(0, 1),  # a pair score's whole range: auto-ranging blows one arm's CI up
-        title=f"Arm win rates vs {opponents}",
-        x_axis_label="arm",
-        y_axis_label="pair score",
-        tools="pan,box_zoom,wheel_zoom,reset,save",
-    )
-    fig.add_layout(Whisker(source=src, base="x", upper="upper", lower="lower"))
-    dots = fig.scatter(x="x", y="score", source=src, size=9)
-    fig.add_tools(
-        HoverTool(
-            tooltips=[
-                ("arm", "@x"),
-                ("score", "@score{0.000}"),
-                ("games", "@games"),
-                ("W/D/L", "@wdl"),
-                ("player", "@spec"),
+            "y": names,
+            "score": [r["score"] for r, _ in rows],
+            "lower": [r["score"] - r["ci_half_width"] for r, _ in rows],
+            "upper": [r["score"] + r["ci_half_width"] for r, _ in rows],
+            "color": [_ARM_PARTIAL if p else _ARM_DONE for _, p in rows],
+            "games": [r["games"] for r, _ in rows],
+            "wdl": [f"{r['wins']}/{r['draws']}/{r['losses']}" for r, _ in rows],
+            "status": [
+                f"{r['pairs_done']}/{r['pairs_total']} pairs" if p else "done" for r, p in rows
             ],
-            renderers=[dots],
-        )
-    )
-    _dashed_hline(fig, 0.5)
-    return fig
-
-
-def _arm_throughput(rows: list[dict], x_range):
-    """Each arm's games per minute: its games over the wall time of its whole
-    match, both players' moves and each round's play_game start included. The
-    opponent's share is the same for every arm, so differences are the arm's."""
-    src = ColumnDataSource(
-        {
-            "x": [r["arm"] for r in rows],
-            "rate": [60.0 * r["games"] / r["elapsed_s"] for r in rows],
-            "per_game": [r["elapsed_s"] / r["games"] for r in rows],
-            "minutes": [r["elapsed_s"] / 60.0 for r in rows],
-            "games": [r["games"] for r in rows],
         }
     )
+    reach = max(max(abs(r["score"] - 0.5) + r["ci_half_width"] for r, _ in rows), 0.05)
+    half = min(0.5, 1.15 * reach)
+    opponents = " / ".join(sorted({r["opponent"] for r in done})) or "the opponent"
     fig = figure(
-        sizing_mode="scale_width",
-        aspect_ratio=WIDE,
-        x_range=x_range,
-        title="Arm throughput",
-        x_axis_label="arm",
-        y_axis_label="games per minute",
-        tools="pan,box_zoom,wheel_zoom,reset,save",
+        sizing_mode="stretch_width",
+        height=90 + 44 * len(rows),
+        y_range=list(reversed(names)),  # the first declared arm on top
+        x_range=(0.5 - half, 0.5 + half),
+        title=f"Pair score vs {opponents} (0.5 is even)",
+        x_axis_label="pair score",
+        tools="pan,xbox_zoom,reset,save",
+        toolbar_location="right",
     )
-    bars = fig.vbar(x="x", top="rate", source=src, width=0.6)
-    fig.y_range.start = 0
+    bars = fig.hbar(
+        y="y", left=0.5, right="score", height=0.6, color="color", source=src, line_color=None
+    )
+    # Over the bars: a Whisker's default level is under them, where a bar hides
+    # the half of its interval inside it.
+    whisker = Whisker(source=src, base="y", upper="upper", lower="lower", dimension="width")
+    whisker.level = "overlay"
+    fig.add_layout(whisker)
+    fig.add_layout(Span(location=0.5, dimension="height", line_color="#555555", line_width=1))
+    fig.ygrid.grid_line_color = None
     fig.add_tools(
         HoverTool(
             tooltips=[
-                ("arm", "@x"),
-                ("games/min", "@rate{0.0}"),
-                ("s/game", "@per_game{0.00}"),
-                ("match", "@games games in @minutes{0.0} min"),
+                ("arm", "@y"),
+                ("score", "@score{0.000} [@lower{0.000}, @upper{0.000}]"),
+                ("W/D/L", "@wdl"),
+                ("games", "@games"),
+                ("status", "@status"),
             ],
             renderers=[bars],
         )

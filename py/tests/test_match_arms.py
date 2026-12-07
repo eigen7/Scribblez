@@ -6,7 +6,7 @@ import json
 import numpy as np
 import pytest
 from scribblez import params as params_mod
-from scribblez.dashboard import api, db, match_arms_api
+from scribblez.dashboard import api, db, match_arms_api, plots
 from scribblez.ffi import struct_dtype
 from scribblez.match_eval import arms as arms_runner
 from scribblez.match_eval.harness import RoundResult
@@ -331,6 +331,18 @@ def test_match_arms_figure_is_serializable(tmp_path):
     item, _structure = api.build_figure_item(conn, "match_arms", {}, str(tmp_path))
     assert item is not None
     assert {"doc", "root_id", "target_id"} <= set(item)
+
+
+def test_match_arms_chart_shows_an_arm_in_play_before_any_finishes(tmp_path):
+    conn = db.connect(tmp_path / "dashboard.db")
+    tally = {k: v for k, v in _arm_record().items() if k in match_arms_api._TALLY}
+    db.write_match_arm_progress(conn, "search", {**tally, "pairs_done": 25, "pairs_total": 500})
+    fig = plots.match_arms_grid(conn)
+    assert list(fig.y_range.factors) == ["search"]
+    db.write_match_arm(conn, "greedy", _arm_record())
+    fig = plots.match_arms_grid(conn)
+    # Measured arms come first (the runner plays in declared order), drawn on top.
+    assert list(fig.y_range.factors) == ["search", "greedy"]
 
 
 def test_arms_table_lists_every_declared_arm_by_status(tmp_path):

@@ -4,10 +4,11 @@ import { TabActiveContext } from './TabActiveContext';
 import { FigureTab } from './TrainingTabs';
 
 // match_arms' Arms tab: a table of every declared arm -- its W/D/L and pair
-// score once played, its running tally while it plays, or pending -- above the
-// score and throughput figure of the arms done. The table polls
+// score once played, its running tally while it plays, or pending -- above a
+// chart of the arms' pair scores (plots.match_arms_grid). The table polls
 // /api/match_arms/arms (dashboard/match_arms_api.py) while the tab is shown;
-// the runner records an arm's tally after each round of its match.
+// the runner records an arm's tally after each round of its match, which the
+// chart follows through the version token's match_arm_pairs_in_play.
 
 type ArmRow = {
   name: string;
@@ -27,6 +28,8 @@ type ArmRow = {
 type ArmsTable = { opponent: string; pairs_per_arm: number; arms: ArmRow[] };
 
 const POLL_MS = 3000;
+// The version-token entries whose change means the chart's data advanced.
+const VERSION_KEYS = ['match_arm', 'match_arm_pairs_in_play'];
 const EMPTY: React.CSSProperties = { color: '#556070', fontStyle: 'italic', padding: 20 };
 const CELL: React.CSSProperties = { padding: '4px 14px 4px 0', whiteSpace: 'nowrap' };
 const MONO: React.CSSProperties = { ...CELL, fontFamily: 'monospace', whiteSpace: 'normal' };
@@ -37,6 +40,11 @@ function fmtDuration(s: number): string {
   if (s < 60) return `${Math.round(s)} s`;
   if (s < 3600) return `${Math.round(s / 60)} m`;
   return `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')} m`;
+}
+
+// Games per minute of match wall time; blank before any time is recorded.
+function fmtRate(games: number, elapsedS: number): string {
+  return elapsedS > 0 ? (60 * games / elapsedS).toFixed(1) : '';
 }
 
 function statusText(a: ArmRow): string {
@@ -57,6 +65,7 @@ function ArmTableRow({ arm }: { arm: ArmRow }) {
       </td>
       <td style={NUM}>{played ? arm.games : ''}</td>
       <td style={NUM}>{played ? fmtDuration(arm.elapsed_s!) : ''}</td>
+      <td style={NUM}>{played ? fmtRate(arm.games!, arm.elapsed_s!) : ''}</td>
       <td style={MONO}>{arm.player_spec}</td>
     </tr>
   );
@@ -78,6 +87,7 @@ function ArmsTableCard({ table }: { table: ArmsTable }) {
             <th style={{ ...NUM, fontWeight: 600 }}>Score</th>
             <th style={{ ...NUM, fontWeight: 600 }}>Games</th>
             <th style={{ ...NUM, fontWeight: 600 }}>Time</th>
+            <th style={{ ...NUM, fontWeight: 600 }}>Games/min</th>
             <th style={CELL}>Player</th>
           </tr>
         </thead>
@@ -112,8 +122,8 @@ export default function MatchArmsTab({ task, tag }: { task: string; tag: string 
     <>
       {table ? <ArmsTableCard table={table} /> : <div className="card"><div style={EMPTY}>Loading…</div></div>}
       <FigureTab
-        task={task} tag={tag} figure="match_arms" versionKey="match_arm"
-        emptyText="No arm finished yet."
+        task={task} tag={tag} figure="match_arms"
+        versionKey={VERSION_KEYS} emptyText="No round played yet."
       />
     </>
   );
