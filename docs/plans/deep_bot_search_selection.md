@@ -1,6 +1,6 @@
 # DeepBot: choosing the search's move through its deals' noise
 
-**Status: proposed 2026-12-07; phase A read 2026-12-08, PR 1 built.** This revises how
+**Status: proposed 2026-12-07; phase A read 2026-12-08, PR 1 landed (#591).** This revises how
 [deep_bot.md](deep_bot.md)'s labeled-turn search (`sim/labeled_turn_search.h`)
 picks the move DeepBot plays with `--search`. The search's lines and the
 labels it records stay as they are. What each phase measures shapes the next
@@ -61,10 +61,14 @@ greedy's games:
 - **The race barely prunes.** At 3 standard errors a median of about 33 of
   50 candidates get all 16 deals, so the maximum is taken over about 33
   noisy means.
-- **The size matches.** Picking with half of 128 deals and scoring with the
-  other half, the current search loses 0.0097 of win probability a decision
-  to greedy's best. Over the 10.4 turns a game the search plays with tiles
-  in the bag, that is 0.10, against 0.095 measured on the same games.
+- **By the search's own values, the noise accounts for about half the
+  loss.** Picking with half of 128 deals and scoring with the other half,
+  the search as played loses 0.0048 of win probability a decision to
+  greedy's best over phase A's 200 turns. Over the 10.4 turns a game the
+  search plays with tiles in the bag, that is 0.05, against 0.095 ± 0.021
+  measured on the same games (700, paired). At the 40 first divergences the
+  loss is 0.0097 a decision, but 27 of those are a game's first or second
+  move, where τ is smallest.
 - **No sign of a bias.** The search's values match greedy's on average
   (offset 0.0002) and move one for one with them (slope 1.01 to 1.05 at 1,
   2 and 4 plies). Exchanges gain only 0.0012 on plays. The five bingos it
@@ -74,6 +78,15 @@ greedy's games:
   each (no code change) on the tag's first 200 deals: 0.580, against greedy's
   0.517 and the search's 0.435. That is level with greedy, not clearly above
   it (score +0.062 ± 0.036, spread −8.3 ± 6.8).
+- **In play the differences ran about twice what the values predict.** By
+  the search's values the variant gains 0.0008 a decision over greedy
+  (phase A's turns), about 0.01 a game, and so about 0.06 a game over the
+  search. It scored 0.062 ± 0.036 above greedy and 0.145 ± 0.039 above the
+  search. Each gap is 1.5 to 2 standard errors from its prediction. Chance
+  would explain that, and so would a value network whose differences between
+  moves are smaller than the real ones. Values that misjudge the search's own
+  picks would not: the variant picks by those values and did better than
+  they predict.
 
 **The design was right for labels and wrong for play.**
 [deep_bot_phase0_results.md](../deep_bot_phase0_results.md) found that the
@@ -220,9 +233,10 @@ well short of what the network could do with it, which phase B shows.
     Standard errors are 0.0002 to 0.0006.
     - **The posterior removes the loss.** At 16 deals it is level with
       greedy at both depths, where the raw pick loses at 2 plies.
-    - **Little more is there to win.** Even at 64 deals the search gains
-      about 0.001 a decision by its own values, near 0.01 of score a game:
-      at 1 ply and at 2 alike, and in every bag range.
+    - **The gain is small and grows slowly with deals.** At 64 deals the
+      search gains about 0.001 a decision by its own values, near 0.01 of
+      score a game: at 1 ply and at 2 alike, and in every bag range. Past 64
+      deals, 2 plies keep gaining about 0.0005 a doubling (below).
     - **τ by bag size and τ per turn are level** within their errors. PR 1
       takes the table: a per-turn estimate from a race's first four deals
       is mostly noise, and the race needs τ then. The table belongs to the
@@ -235,7 +249,7 @@ well short of what the network could do with it, which phase B shows.
     - **The posterior's race** spends 8.5 deals a candidate of 16 at 2
       plies, where the raw race spends 11.6 (6.8 against 7.7 at 1 ply), and
       gains as much as the posterior without a race.
-    - **Why the ceiling is low: near its best, greedy agrees with the
+    - **Why the gain is small: near its best, greedy agrees with the
       search.** The disagreement is heavy-tailed (kurtosis 35 to 62): about
       a fifth of candidates differ by an SD near 0.028, and the rest barely.
       The large differences are real, since they replicate across the
@@ -256,25 +270,58 @@ well short of what the network could do with it, which phase B shows.
       0.005 to 0.008 within 0.03 of the best, and about 1% exceed +0.02. They
       break near-ties rather than overturn clear choices. Whether that wins
       games is for the matches.
+  - **Past 64 deals** (`/workspace/mount/search-selection/deals512`): the
+    same 200 turns at 2 plies, greedy's best 25 at 512 deals, split into
+    halves of 256. Cost is deals a turn against the search as matched in
+    `deepbot-search-vs-hasty` (50 candidates raced to 16 deals: 545), with
+    the race as the test models it:
+
+    | Deals | Raw pick | Posterior, τ by bag | Posterior + race: deals a candidate | Cost |
+    |---|---|---|---|---|
+    | 16 | −0.0052 | −0.0001 | 8.5 | 0.4× |
+    | 32 | −0.0019 | +0.0002 | 13.6 | 0.6× |
+    | 64 | −0.0002 | +0.0007 | 22.3 | 1.0× |
+    | 128 | +0.0010 | +0.0012 | 36.0 | 1.7× |
+    | 256 | +0.0015 | +0.0016 | 57.1 | 2.6× |
+
+    Standard errors are 0.0002 to 0.0004.
+    - **Still climbing at 256 deals,** by about 0.0005 a doubling past 32,
+      and in every bag range. At 256 deals the search gains about 0.017 of
+      score a game by its own values. Where it levels off is not measured:
+      picks at 1024 deals need 2048-deal searches.
+    - **The posterior's race keeps the full gain at every count,** and holds
+      256 deals to 2.6 times the matched search's cost.
+    - **The prior matters less as deals grow:** by 256 deals the raw pick
+      nearly catches up (0.0015 against 0.0016), since the deals then
+      outweigh `n0` (15 to 73).
+    - **The 64-deal readings agree** (+0.0007 here, +0.0010 in phase A, with
+      most deals shared).
 - **PR 1: the posterior pick and race,** with τ by bag size at 2 plies'
   values and 25 candidates.
-- **Match 1 (David launches):** the posterior search at 1 and at 2 plies,
-  each against greedy directly. Mirrored pairs cancel the deals' luck there,
-  and "stronger than greedy" is the question. By the search's own values
-  the gain is near 0.01 of score, which a match of a few thousand games
-  cannot resolve. A match tests two other things: that the posterior search
-  is not worse than greedy in real play, and whether real play credits the
-  second ply's lexical foresight more than the cutoff's values do. At 64
-  deals the 2-ply search costs about what today's search does.
+- **Match 1 (David launches):** the posterior search against greedy
+  directly: 1 ply and 2 plies at 64 deals, and 2 plies at 256. Mirrored pairs cancel the deals' luck there, and "stronger than
+  greedy" is the question. By the search's own values the gain is 0.01 of
+  score at 64 deals and 0.017 at 256, which a match of a few thousand games
+  barely resolves. A match tests three other things:
+  - that the posterior search is not worse than greedy in real play;
+  - whether real play credits the second ply's lexical foresight more than
+    the cutoff's values do;
+  - the values' scale in play. If the search gains about twice what its
+    values predict, as the top-4 variant did, the value network's
+    differences between moves are smaller than the real ones, and the
+    gains measured here are about doubled in play. If it loses where its values say it is level,
+    its values misjudge its own picks.
 - **B1: measure the raters.** The tool writes each deal's luck under each
   rater above, at N = 16. The readings are the noise each removes, the `n0`
   it leaves, the CPU time per line, and whether the search stays bound by
   the GPU.
 - **B2: the correction in the search (PR 2),** with the rater B1 favors.
-  Then `n0` is recalibrated and match 2 is played. Phase A bounds what B
-  can buy: a 16-deal search brought near the 64-deal one's gain, about
-  0.001 a decision, at a quarter of the cost. Its case grows only if a match
-  shows the search's value in play exceeds its own values' reading.
+  Then `n0` is recalibrated and match 2 is played. The correction has mean
+  zero, so it leaves τ alone, and removing a share of σ² is worth as much as
+  adding deals in proportion: halving σ² makes each deal count as two. With
+  the gain growing about 0.0005 a doubling, each halving of σ² is worth
+  about 0.0005 a decision at a fixed cost, or the same gain at half the
+  cost.
 - **C: the depth.** The two depths are compared in matches at equal cost,
   where a 1-ply deal costs about half a 2-ply one. Phase A's first look at
   the second ply's own signal is above; checking whether the lines'
@@ -291,3 +338,5 @@ well short of what the network could do with it, which phase B shows.
 - **The search's price.** It costs about 130 times greedy per game (7.1 s
   a game against 0.054 s, 28 threads). Each phase
   shows how much of its ceiling the noise was hiding.
+- **Where the gain levels off** past 256 deals, and whether the values'
+  scale in play (Match 1) makes the search worth its price there.
