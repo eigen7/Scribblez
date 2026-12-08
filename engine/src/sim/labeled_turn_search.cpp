@@ -432,7 +432,8 @@ LabeledSearch search_labeled_turn(const SearchRoot& root, const std::vector<Cand
   LabeledSearch out{.params = params, .legal = int(greedy.size())};
   for (const CandidateValue& c : cands)
     out.candidates.push_back({.move = c.move, .greedy = c.value, .deals = {}});
-  out.opp_leaves = ctx.group.opp_leaves;
+  out.group = ctx.group;
+  out.starts = ctx.starts;
 
   const double tau = params.tau_at(root.req.bag_size);
   CandidateRollouts rollouts(cands.size());

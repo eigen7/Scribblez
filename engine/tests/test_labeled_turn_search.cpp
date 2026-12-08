@@ -207,13 +207,13 @@ TEST(LabeledTurnSearch, ZeroPliesIsTheLeafRightAfterTheCandidateOverEachDealsLea
   const Searched s = search_game(6, INT_MAX, leaf, {p});
   const LabeledSearch& r = s.results[0];
   ASSERT_EQ(r.candidates.size(), 6u);
-  ASSERT_EQ(r.opp_leaves.size(), 8u);
+  ASSERT_EQ(r.group.opp_leaves.size(), 8u);
   s.board.ensure_movegen_caches(nwl23());
   for (const SearchedCandidate& c : r.candidates) {
     ASSERT_EQ(c.deals.size(), 8u);
     const RolloutStart st = make_rollout_start(s.board, s.rack, s.my_score, s.opp_score, c.move, 0);
     for (size_t i = 0; i < c.deals.size(); ++i) {
-      const CpuLeaf want{st.board, {st.leave, r.opp_leaves[i]}, {st.my_score, st.opp_score}};
+      const CpuLeaf want{st.board, {st.leave, r.group.opp_leaves[i]}, {st.my_score, st.opp_score}};
       EXPECT_FLOAT_EQ(c.deals[i][0], ProbeLeaf::value(want)[0]);
     }
   }
@@ -226,7 +226,7 @@ TEST(LabeledTurnSearch, DealsSeatLeavesOfTheLengthTheOpponentKeptFromTheUnseenTi
   ProbeLeaf leaf;
   const Searched s = search_game(6, INT_MAX, leaf, {small(0)});
   const TileCounts unseen = s.board.unseen_tiles(s.rack);
-  for (const Rack& leave : s.results[0].opp_leaves) {
+  for (const Rack& leave : s.results[0].group.opp_leaves) {
     EXPECT_EQ(leave.size(), s.query_length);
     TileCounts pool = unseen;
     EXPECT_TRUE(pool.remove(leave.counts()));

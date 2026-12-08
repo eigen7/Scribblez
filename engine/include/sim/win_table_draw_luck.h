@@ -22,7 +22,9 @@
 #include "nn/model_specs.h"
 #include "sim/win_pct_table.h"
 
+#include <array>
 #include <memory>
+#include <span>
 #include <string>
 
 namespace scribblez {
@@ -57,11 +59,14 @@ class WinTableDrawLuck : public DrawLuckRater {
   // The baseline's rating of `drawn` as the refill `draw`'s draw.
   float rating(const RefillDraw& draw, const Rack& drawn) const;
 
- private:
-  // The network's luck of `draw`, whose kDrawRatings draws (the actual one
-  // first) the baseline rated `ratings`.
-  float network_luck(const RefillDraw& draw, const Rack* draws, const float* ratings) const;
+  // The network's ratings, as win probabilities, of `draws` (kDrawRatings of
+  // them, the actual draw first) as `draw`'s draw, which the baseline rated
+  // `ratings`. Needs the network.
+  std::array<float, nn::kDrawRatings> network_ratings(const RefillDraw& draw,
+                                                      std::span<const Rack> draws,
+                                                      std::span<const float> ratings) const;
 
+ private:
   int samples_;
   const WinPctTable& table_;
   std::shared_ptr<DrawNetwork> network_;
