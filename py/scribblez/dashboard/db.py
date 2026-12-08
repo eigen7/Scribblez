@@ -5,13 +5,11 @@ metric and eval result the dashboard shows. Training never renders anything
 itself: the dashboard API builds its figures from these rows on each request
 (plots.py) and the React app embeds them.
 
-The dashboard process writes nearly everything. Trainers deliver records that
-its ingest tick writes (generational/train_ingest.py), match-eval results
-arrive the same way (match_eval/dispatch.py), and operator controls are set
-through the API. The exception is the local-only match_arms runner, which
-writes its match_arm and match_arm_progress rows directly
-(match_eval/arms.py). WAL mode lets
-requests read while a write is in progress.
+The dashboard process writes everything. Trainers deliver records that its
+ingest tick writes (generational/train_ingest.py), match results arrive the
+same way (match_eval/dispatch.py, match_eval/arms_dispatch.py), and operator
+controls are set through the API. WAL mode lets requests read while a write is
+in progress.
 
 Tables:
   meta            one row of run config (args, model size, timestamps)
@@ -20,7 +18,7 @@ Tables:
   match_eval      per-generation match result vs a fixed opponent
   release_match   per-release match result vs each of a release's opponents
   match_arm       per-arm match result of a match_arms experiment
-  match_arm_progress  the running tally of the arm being played, until its
+  match_arm_progress  the running tally of each arm in play, until its
                   match_arm row replaces it
   control         live operator controls and their current values
   control_event   when each control change took effect, on the rows clock
@@ -462,7 +460,7 @@ def write_match_arm(conn: sqlite3.Connection, arm: str, record: dict):
 
 
 def write_match_arm_progress(conn: sqlite3.Connection, arm: str, record: dict):
-    """Store the running tally of the arm being played, replacing its last."""
+    """Store the running tally of an arm in play, replacing its last."""
     conn.execute(
         "INSERT OR REPLACE INTO match_arm_progress "
         "(arm, pairs_done, pairs_total, games, wins, draws, losses, score, ci_half_width, "
@@ -489,8 +487,7 @@ def read_match_arm_progress(conn: sqlite3.Connection) -> dict[str, dict]:
 
 
 def read_all_match_arms(conn: sqlite3.Connection) -> list[dict]:
-    """Every arm row, pair_counts decoded, in insertion order. The runner measures
-    arms in the experiment's declared order, so this is that order."""
+    """Every arm row, pair_counts decoded, in the order the arms finished."""
     rows = [dict(r) for r in conn.execute("SELECT * FROM match_arm ORDER BY rowid")]
     for r in rows:
         r["pair_counts"] = json.loads(r["pair_counts"])

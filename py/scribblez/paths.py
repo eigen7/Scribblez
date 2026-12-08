@@ -16,8 +16,10 @@ artifact tied to a tag lives under one root, `<mount_root>/tags/<task>/<tag>/`:
       data/
         staging/                  generator chunks awaiting generation assignment
         work/<worker_id>/         a generator's private in-progress cycle output
-        match_inbox/<worker_id>/  the model a match-eval slot was assigned
+        match_inbox/<worker_id>/  what a match slot was assigned (a model to play, a round)
+        match_games/              a delivered match's games, beside its result
         match_results/            finished matches awaiting ingest into dashboard.db
+        arm_games/<arm>/          a match_arms arm's recorded rounds, as .slog files
         test/                     *.slog  -- frozen held-out games (+ manifest.json)
         generations/gen_NNNNNN/   *.slog  -- one generation (+ manifest.json)
       checkpoints/                model.pt (rolling resume checkpoint)
