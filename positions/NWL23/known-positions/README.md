@@ -19,7 +19,9 @@ not a real one.
   through five tiles on the board, `-EELLT` exchanges, `-` passes); empty
   where it favours none.
 - `reference_equity_rank`: where static equity ranks that move among the
-  legal moves, HastyBot's own being 1. Every one is past 10.
+  legal moves, HastyBot's own being 1. Every one is past 10 but TR(E)Y's,
+  11th when it was added and 10th since HastyBot took up MAGPIE's
+  pre-endgame table.
 - `evidence`: the reason to believe it.
 - `static_equity_best`: HastyBot's move there.
 - `source`: where the position is worked through, and `origin`: the game it
