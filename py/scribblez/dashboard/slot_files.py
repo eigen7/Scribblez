@@ -2,11 +2,12 @@
 
 Dispatch-driven roles (RoleSpec.dispatch) do not pick their own work: the
 controller puts each assignment where the worker will find it (for match eval,
-the ONNX export of the generation to play), lists the directory to learn
-whether the work is still in flight, and removes what the exchange is finished
-with. That place is the tag's own tree for a local slot and a container on
-another machine for an ssh slot, so both expose the same three calls and the
-dispatch code (scribblez/match_eval/dispatch.py) never branches on kind.
+the ONNX export of the generation to play; for match arms, a small record it
+writes), lists the directory to learn whether the work is still in flight, and
+removes what the exchange is finished with. That place is the tag's own tree
+for a local slot and a container on another machine for an ssh slot, so both
+expose the same calls and the dispatch code (scribblez/match_eval/dispatch.py)
+never branches on kind.
 
 Paths are relative to the tag root. A container runs the controller's own
 layout under the same mount root, so a relative path names the same thing on
@@ -17,6 +18,7 @@ role's container keeps its results for the reconcile pass to pull over ssh.
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 from cloud.ssh_transfer import list_dir, push_file, remove_file
@@ -50,6 +52,14 @@ class LocalSlotFiles:
         tmp.symlink_to(src)
         os.replace(tmp, dest)
 
+    def write_text(self, rel: str, text: str):
+        """Write `text` to `rel`, renamed into place as put's link is."""
+        dest = self._root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(f".{dest.name}.part")
+        tmp.write_text(text)
+        os.replace(tmp, dest)
+
     def remove(self, rel: str):
         (self._root / rel).unlink(missing_ok=True)
 
@@ -69,6 +79,12 @@ class SshSlotFiles:
 
     def put(self, src: Path, rel: str):
         push_file(self._machine, self._container, remote_root=self._root, rel_dest=rel, src=src)
+
+    def write_text(self, rel: str, text: str):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "text"
+            src.write_text(text)
+            self.put(src, rel)
 
     def remove(self, rel: str):
         remove_file(self._machine, self._container, remote_root=self._root, rel=rel)

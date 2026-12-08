@@ -554,6 +554,29 @@ def test_dispatch_finishes_its_role_once_the_trainer_is_done_and_nothing_is_owed
     assert match.desired_state == ("paused" if finishes else "running")
 
 
+def test_dispatch_keeps_its_role_while_the_trainer_is_yet_to_be_added(manager, monkeypatch):
+    task = _dispatch_task(train_finished=True)
+    task.workers = [w for w in task.workers if w.role != "train"]
+    monkeypatch.setattr(workers_mod.workloads, "resolve", lambda path: lambda *a: False)
+    manager._dispatch_role(POSITION_EVAL_SPEC, task, POSITION_EVAL_SPEC.role("match_eval"), [])
+    assert not task.worker("me").finished
+
+
+@pytest.mark.parametrize("outstanding", [False, True])
+def test_dispatch_finishes_a_trainerless_role_once_nothing_is_owed(
+    manager, monkeypatch, outstanding
+):
+    """match_arms has no trainer to make more work: once its fixed work is
+    done, its slots finish."""
+    spec = workloads.get("match_arms")
+    task = tasks.TaskRecord(workload="match_arms", tag="t", params={}, created_at=0.0)
+    arms = tasks.WorkerRecord(worker_id="a", role="arms", kind="local", desired_state="running")
+    task.workers = [arms]
+    monkeypatch.setattr(workers_mod.workloads, "resolve", lambda path: lambda *a: outstanding)
+    manager._dispatch_role(spec, task, spec.role("arms"), [])
+    assert arms.finished == (not outstanding)
+
+
 def test_a_rented_machine_without_a_name_gets_one(rented, manager, spec, task):
     provider, m = rented
     second = manager.rent_machine(spec, task, "", "c7a.4xlarge")
