@@ -8,9 +8,9 @@
     "reference": [
       "-EELLT"
     ],
-    "reference_equity_rank": 158,
+    "reference_equity_rank": 172,
     "evidence": "the play made, as the commentary in the source explains it",
-    "static_equity_best": "8K ..NTE",
+    "static_equity_best": "B6 ALLEE",
     "note": "Mike Johnson's racks before the position are adjusted so that the record replays; the position is the record's."
   },
   {
@@ -22,9 +22,9 @@
     "reference": [
       "8K ..TI"
     ],
-    "reference_equity_rank": 42,
+    "reference_equity_rank": 79,
     "evidence": "David's reading: (YE)TI keeps an S for YETIS through the triple word square at O8, a lane that cannot be blocked; not simmed",
-    "static_equity_best": "A5 IDEA",
+    "static_equity_best": "9I .I",
     "note": "Hypothetical: the record to move 21, then B6 ALLEE and Mike Johnson to move with ADEIIST. His rack at move 21 is adjusted so that the racks follow from one another."
   },
   {
@@ -64,7 +64,7 @@
     "reference": [
       "K12 NIM"
     ],
-    "reference_equity_rank": 124,
+    "reference_equity_rank": 125,
     "evidence": "David's reading and a 5,000-rollout sim against HastyBot: it beats the best of HastyBot's top 10 by 5.5 +- 0.4 points of win %",
     "static_equity_best": "M12 FIN",
     "note": ""
@@ -176,7 +176,7 @@
     "reference": [
       "L10 Q."
     ],
-    "reference_equity_rank": 75,
+    "reference_equity_rank": 18,
     "evidence": "a 5,000-rollout sim against HastyBot: it beats the best of HastyBot's top 10 by 73.6 +- 0.6 points of win %",
     "static_equity_best": "1A A.I",
     "note": ""
@@ -190,7 +190,7 @@
     "reference": [
       "C10 AVERT"
     ],
-    "reference_equity_rank": 77,
+    "reference_equity_rank": 278,
     "evidence": "David's reading and a 5,000-rollout sim against HastyBot: it beats the best of HastyBot's top 10 by 40.5 +- 0.9 points of win %",
     "static_equity_best": "O8 ...E",
     "note": ""
@@ -204,24 +204,10 @@
     "reference": [
       "J11 DINER"
     ],
-    "reference_equity_rank": 37,
+    "reference_equity_rank": 13,
     "evidence": "David's reading and a 5,000-rollout sim against HastyBot: it beats the best of HastyBot's top 10 by 13.3 +- 0.5 points of win %; the other four references, which also block the S hook at I15 (LAKEBEDS) into the triple word square at H15, sim the same",
-    "static_equity_best": "3I C.NID",
+    "static_equity_best": "2A DI.INER",
     "note": "reference_equity_rank is J11 DINER's; the others rank 40, 66, 135 and 143."
-  },
-  {
-    "id": "TR(E)Y",
-    "title": "consonant-heavy bag on closed board",
-    "gcg": "trey.gcg",
-    "source": "the hidden_blind_spots tag v1 (/workspace/mount/tags/hidden_blind_spots/v1)",
-    "origin": "hidden_blind_spots v1 1792935012079129504-local-0-g99-turn17",
-    "reference": [
-      "M10 TR.Y"
-    ],
-    "reference_equity_rank": 11,
-    "evidence": "David's reading and a 5,000-rollout sim against HastyBot: it beats the best of HastyBot's top 10 by 10.5 +- 0.7 points of win %",
-    "static_equity_best": "14F Y.",
-    "note": ""
   },
   {
     "id": "AN(N)EAL",
@@ -232,7 +218,7 @@
     "reference": [
       "11B AN.EAL"
     ],
-    "reference_equity_rank": 33,
+    "reference_equity_rank": 32,
     "evidence": "David's reading and a 5,000-rollout sim against HastyBot: it beats the best of HastyBot's top 10 by 11.5 +- 0.7 points of win %",
     "static_equity_best": "C9 AA",
     "note": ""
@@ -246,9 +232,9 @@
     "reference": [
       "J3 H..S"
     ],
-    "reference_equity_rank": 107,
+    "reference_equity_rank": 60,
     "evidence": "David's reading and a 5,000-rollout sim against HastyBot: it beats the best of HastyBot's top 10 by 5.5 +- 0.7 points of win %",
-    "static_equity_best": "6E SHE.LS",
+    "static_equity_best": "6E SH",
     "note": ""
   }
 ]

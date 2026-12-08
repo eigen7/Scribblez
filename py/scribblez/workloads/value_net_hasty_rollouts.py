@@ -58,8 +58,8 @@ class ValueNetHastyRolloutsParams:
     )
     # About 12 thread-seconds a move at the default (12 ms a playout, measured
     # 2026-11-19 with monte_carlo_sim_tool over the known positions), so the
-    # known positions' 14,191 legal moves cost about 47 thread-hours, and
-    # their best 600 each about 28. Every move by default, as the Positions
+    # known positions' 13,639 legal moves cost about 45 thread-hours, and
+    # their best 600 each about 26. Every move by default, as the Positions
     # tab's analysis values every move.
     candidates: int = param(
         0,

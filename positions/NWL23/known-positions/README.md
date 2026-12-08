@@ -53,3 +53,6 @@ one another, leaving the moves, the scores and the position untouched.
   copied from the `hidden_blind_spots` tag `v1`. That page's three passes
   (CHORD, INDIGENE, ACDEINT) are the ones left out, and A(I)M, O(I) and
   exchange seven were dropped later; their GCGs remain.
+- `trey` (TR(E)Y) was dropped when HastyBot took up MAGPIE's pre-endgame
+  table, which put its reference move tenth by static equity; its GCG
+  remains.
