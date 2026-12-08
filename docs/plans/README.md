@@ -140,6 +140,13 @@ moved on. New plans go here, not in `docs/` proper.
   see, with a mean-squared-error value loss. A baseline, the win table over the
   rack's leave value, comes first; a draw network, a trunk per refill and a
   head per draw, has to beat it on the corrected targets' variance.
+- **[deep_bot_search_selection.md](deep_bot_search_selection.md)**:
+  *proposed; phase A under way.* Why `--search` loses to greedy (it plays
+  the best raw mean of 30-odd noisy candidates), and the fix: pick by a
+  posterior that counts greedy's value as `n0 = σ²/τ²` deals, search about 25
+  candidates, correct each line for the luck of its draws (a rater that may
+  read each draw's best play on the line's board), and settle one ply against
+  two in matches.
 
 ## Cloud compute
 

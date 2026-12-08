@@ -1,0 +1,293 @@
+# DeepBot: choosing the search's move through its deals' noise
+
+**Status: proposed 2026-12-07; phase A read 2026-12-08, PR 1 built.** This revises how
+[deep_bot.md](deep_bot.md)'s labeled-turn search (`sim/labeled_turn_search.h`)
+picks the move DeepBot plays with `--search`. The search's lines and the
+labels it records stay as they are. What each phase measures shapes the next
+one. No pass or kill thresholds are fixed in advance.
+
+**Decision.**
+
+- **Pick by a posterior, not by the deals' raw mean.** Greedy's value of a
+  candidate is a prior worth `n0` deals, and `n0 = σ² / τ²` is a ratio of two
+  variances the search can measure, not a tuned constant. The race stops
+  candidates by the same posterior.
+- **Search about 25 candidates rather than 50**, if phase A confirms that
+  little is lost.
+- **Correct each line's value for the luck of its draws** (AIVAT, as
+  [deep_bot_luck_correction.md](deep_bot_luck_correction.md) does for game
+  results). The rater may read the best play each draw permits on the line's
+  board, which the search can afford where self-play could not.
+- **Settle the depth, one ply or two, in matches** once the first three are
+  in. The second ply is there to see setup plays through to a concrete
+  follow-up, which the value network's lexical blindness may miss; whether its
+  signal outweighs its noise is measured, not assumed.
+
+## Why
+
+**The search loses to greedy.** In match_arms tag `deepbot-search-vs-hasty`
+(`deep_bot` `mse-net-1` release 420, static equity's top 50 as candidates, 25
+mirrored pairs a round against `hastybot-endgame`):
+
+| Arm | Pairs | Score | Spread over the 700 games both played |
+|---|---|---|---|
+| greedy | 500 | 0.563 ± 0.023 | +1.1 |
+| `--search` | 350 (stopped) | 0.464 ± 0.032 | −22.7 |
+
+The arms play the same deals, and the two arms' games first differ at the
+search's first move in over half of them, so the loss accrues turn by
+turn.
+
+**The cause is the deals' noise, not a bug or a bias.** The search values
+each of 50 candidates over 16 deals at 2 plies and plays the best raw mean.
+Measured at 40 of those first divergences, and at 40 turns sampled across
+greedy's games:
+
+- **Its pick is mostly noise.** Searching the same position with another
+  seed picks the same move 22% of the time. Its pick is greedy's best 37% of
+  the time, and often ranks 15th to 49th by greedy's value.
+- **Signal and noise.** τ, the spread of the search's noise-free value about
+  greedy's across a turn's candidates, is small against σ, a deal's noise in
+  a candidate's value once the deal's common luck is removed (128 deals, no
+  race):
+
+  | Plies | τ | σ | `n0 = σ²/τ²` | τ² / (σ²/16) |
+  |---|---|---|---|---|
+  | 1 | 0.014 | 0.044 | 10 | 1.6 |
+  | 2 | 0.016 | 0.083 | 26 | 0.6 |
+  | 4 | 0.018 | 0.130 | 54 | 0.3 |
+
+  At the openings τ is smaller still (0.008 at 2 plies, `n0` ≈ 93).
+- **The race barely prunes.** At 3 standard errors a median of about 33 of
+  50 candidates get all 16 deals, so the maximum is taken over about 33
+  noisy means.
+- **The size matches.** Picking with half of 128 deals and scoring with the
+  other half, the current search loses 0.0097 of win probability a decision
+  to greedy's best. Over the 10.4 turns a game the search plays with tiles
+  in the bag, that is 0.10, against 0.095 measured on the same games.
+- **No sign of a bias.** The search's values match greedy's on average
+  (offset 0.0002) and move one for one with them (slope 1.01 to 1.05 at 1,
+  2 and 4 plies). Exchanges gain only 0.0012 on plays. The five bingos it
+  passed up for 40 or more fewer points all used a blank, and the tool's
+  searches of the same positions chose a bingo in 14 of 15 tries.
+- **Less noise recovers the loss.** Searching greedy's best 4 at 64 deals
+  each (no code change) on the tag's first 200 deals: 0.580, against greedy's
+  0.517 and the search's 0.435. That is level with greedy, not clearly above
+  it (score +0.062 ± 0.036, spread −8.3 ± 6.8).
+
+**The design was right for labels and wrong for play.**
+[deep_bot_phase0_results.md](../deep_bot_phase0_results.md) found that the
+move a labeled turn plays among near-ties is mostly chosen by the deals'
+noise, and judged that those near-ties cost little. A label's noise averages
+out over rows. A player that takes the maximum of 30-odd noisy means every
+turn picks the luckiest candidate, not the best.
+
+## The posterior pick
+
+**The model.** Deal `j` of candidate `i` is valued `y_ij = μ_i + c_j + e_ij`:
+`c_j` is the deal's luck common to every candidate (the opponent's rack, the
+bag's order), and `e_ij` the candidate's own noise, variance σ². The prior on
+`μ_i` is greedy's value `V_i` plus a turn-wide offset, with variance τ². The
+measured slope of 1 is what lets `V_i` stand as the prior's center unscaled.
+
+**The pick.** The posterior mean is greedy's value with the prior counted as
+`n0 = σ² / τ²` deals:
+
+    μ̂_i = (n0 · V_i + n · ȳ_i) / (n0 + n)
+
+Candidates that got every deal share their deals, so the offset and the
+deals' common luck are the same for all of them and drop out of the
+comparison. A candidate needs evidence worth about `n0` deals to overturn
+greedy's ranking.
+
+**Its relation to PUCT and AlphaGo.** PUCT puts its prior into which moves
+get visits and chooses by visit count. Here the race fixes each candidate's
+deals, so the prior has to enter the estimate. The closest precedent is
+AlphaGo's leaf evaluation, a fixed even mix of the value network and a
+rollout's result. Here the mix is `n / (n0 + n)`, set per turn by measured
+variances. Letting the posterior steer which candidates get more deals, the
+PUCT-like half, is an open question below.
+
+**Estimating σ and τ.**
+
+- **σ** comes from each turn's own deals: the spread of `y_ij` about the
+  deal's mean over the candidates that got it.
+- **τ** is either estimated per turn, as the variance of `ȳ_i − V_i` over the
+  candidates less the noise's share, or read from a table by plies and bag
+  size measured offline. The per-turn estimate adapts to the position but is
+  noisy over 25 candidates. Phase A compares the two.
+
+**The race** compares posterior means and their posterior standard errors
+in place of raw means, keeping its 3-sigma rule.
+
+**What changes.** `LabeledSearch::best` becomes the posterior's pick. The
+candidates' deals, the labels the search records, are unchanged.
+`search_budget_tool --measure search`, which the Positions tab reads, reports
+the raw pick beside the posterior's.
+
+## How many candidates
+
+Under the posterior, a candidate with a low prior can win only on strong
+evidence, so the count is mainly a question of cost. Phase A measures 25
+against 50 offline. Going lower would lean too hard on greedy's ranking to
+find what greedy misses.
+
+## Correcting the lines for the luck of their draws
+
+**What luck reaches a line's value.** The cutoff values each player's leave
+before its refill, so a refill after the last move is hidden from it and
+needs no correction. The draws that do reach it:
+
+- **the opponent's rack**, its leave drawn from the mover's belief and the
+  rest from the bag. It is the same rack for every candidate in a deal, but
+  how good it is depends on each candidate's board. It is a 1-ply line's only
+  luck.
+- **the mover's refill after its candidate**, at 2 plies. It differs by
+  candidate, since each plays different tiles, and it feeds the mover's
+  second move. The second ply adds about 72% of a 2-ply line's noise
+  (0.083² against 0.044²).
+
+A line's corrected value is its cutoff value less each draw's luck, the
+rating of the actual draw less the mean rating of draws sampled as that draw
+was made. The correction has mean zero for any rater that sees only what was
+fixed before the draw, so it removes noise without moving the search's
+expected values.
+
+**The raters to compare:**
+
+- **the baseline** (`WinTableDrawLuck`), the win table over the rack's leave
+  value. It ignores the board, so its rating of the opponent's rack is nearly
+  the same for every candidate and cancels between them. It can only help
+  with the mover's refill.
+- **the draw network**, which reads the board.
+- **the win table at the drawer's lead plus the best play the draw permits**
+  on the line's board, by score or by equity. It reads both the board and
+  the words.
+
+**Why the best play pays here when it did not in self-play.**
+
+- **It explains more.** In a 2-ply line, the mover's refill feeds the last
+  move before the cutoff, and the opponent's rack feeds its reply. A draw's
+  best play is close to what that move scores. In a game, the same refill's
+  best play is one of about 11 plays still to come.
+- **It runs on CPU the search leaves idle.** A best play costs a move
+  generation, about 67 µs on HastyBot's path and far more for a rack with a
+  blank. The search is bound by the GPU: the tool's 128-deal runs kept about
+  4 of 28 cores busy. Cheap self-play is the reverse, with move generation
+  and encoding a large share of a game's cost.
+- **It needs fewer samples.** The sample mean adds `Var(rating) / N`, so N
+  near 16 loses little. Drawing the samples with common random numbers across
+  candidates makes most of that noise cancel in their comparisons.
+- **The actual draw's moves are already generated** by the line's next ply.
+  They can be reused only where the samples' best plays are computed exactly
+  the same way.
+
+**Where its samples come from.** The mover's refill samples from the line's
+own bag. The opponent's rack samples as the deal made it: a leave drawn from
+the belief, then the rest from the bag less that leave.
+
+**The draw network with the best play as an input** would need a retrain
+in a `deep_bot` tag. Training needs the feature only for the actual draw,
+which is cheap; rating needs it for every sample, in self-play as well as in
+the search. It is worth that only if the win table at the best play falls
+well short of what the network could do with it, which phase B shows.
+
+## Phases
+
+- **A: calibrate offline, no code.**
+  - **Data:** 200 turns, one per game of greedy's first 200 games in
+    `deepbot-search-vs-hasty`. Each is searched over greedy's best 50 at 128
+    deals with no race, at 1 and 2 plies, on the same turns and deals.
+  - **The test:** pick with some of a turn's deals and score with the rest.
+    It compares the raw pick, the posterior with τ per turn and with τ from a
+    table by bag size, 16 and 32 deals, and 25 and 50 candidates.
+  - **Its limit:** each depth is scored by its own values. The test ranks
+    ways of picking at one depth. It cannot rank the depths or show that the
+    search beats greedy in play; only games can.
+  - **The reading** (`/workspace/mount/search-selection/phase_a`, 20 random
+    splits a turn). Gain over greedy's pick in win probability a decision,
+    over greedy's best 25:
+
+    | Plies | Deals | Raw pick | Posterior, τ by bag | Posterior, τ per turn |
+    |---|---|---|---|---|
+    | 1 | 16 | −0.0007 | +0.0004 | +0.0002 |
+    | 1 | 32 | +0.0003 | +0.0005 | +0.0005 |
+    | 1 | 64 | +0.0007 | +0.0007 | +0.0007 |
+    | 2 | 16 | −0.0043 | −0.0000 | +0.0003 |
+    | 2 | 32 | −0.0014 | +0.0004 | +0.0007 |
+    | 2 | 64 | +0.0003 | +0.0010 | +0.0013 |
+
+    Standard errors are 0.0002 to 0.0006.
+    - **The posterior removes the loss.** At 16 deals it is level with
+      greedy at both depths, where the raw pick loses at 2 plies.
+    - **Little more is there to win.** Even at 64 deals the search gains
+      about 0.001 a decision by its own values, near 0.01 of score a game:
+      at 1 ply and at 2 alike, and in every bag range.
+    - **τ by bag size and τ per turn are level** within their errors. PR 1
+      takes the table: a per-turn estimate from a race's first four deals
+      is mostly noise, and the race needs τ then. The table belongs to the
+      value network and is measured again for another.
+    - **τ by bag** (50+, 20 to 49, 1 to 19 tiles): 0.0069, 0.0095 and
+      0.0214 at 1 ply; 0.0087, 0.0123 and 0.0222 at 2. σ, measured per turn,
+      carries the depth's difference: 0.036 to 0.051 at 1 ply, 0.073 to
+      0.085 at 2.
+    - **25 candidates pick as well as 50,** at half the cost.
+    - **The posterior's race** spends 8.5 deals a candidate of 16 at 2
+      plies, where the raw race spends 11.6 (6.8 against 7.7 at 1 ply), and
+      gains as much as the posterior without a race.
+    - **Why the ceiling is low: near its best, greedy agrees with the
+      search.** The disagreement is heavy-tailed (kurtosis 35 to 62): about
+      a fifth of candidates differ by an SD near 0.028, and the rest barely.
+      The large differences are real, since they replicate across the
+      halves at a correlation of 0.83 to 0.88. But they fall on moves greedy
+      already rates well below its best. Of candidates within 0.03 of
+      greedy's best, 1% (1 ply) and 4 to 6% (2 plies) differ by more than
+      0.02, against 10 to 20% of the rest. A normal prior with τ from the
+      whole spread therefore predicts five to ten times the gain measured.
+      A heavy-tailed prior (a mixture of two normals) picks no better.
+    - **The second ply has a signal of its own.** On the same deals, 13.7%
+      of candidates' 2-ply values differ from their 1-ply values by more
+      than 3 standard errors, against 0.3% by chance (a shift's SD about
+      0.011). Among greedy's best 10, the largest shifts mostly favor
+      candidates that keep strong tiles and give them a place on this board:
+      a Z with spots made for it, a blank, a bingo-prone six-tile leave on a
+      board with lanes. That is the lexical foresight the second ply is
+      there for. Near greedy's best the shifts are small, though: their SD is
+      0.005 to 0.008 within 0.03 of the best, and about 1% exceed +0.02. They
+      break near-ties rather than overturn clear choices. Whether that wins
+      games is for the matches.
+- **PR 1: the posterior pick and race,** with τ by bag size at 2 plies'
+  values and 25 candidates.
+- **Match 1 (David launches):** the posterior search at 1 and at 2 plies,
+  each against greedy directly. Mirrored pairs cancel the deals' luck there,
+  and "stronger than greedy" is the question. By the search's own values
+  the gain is near 0.01 of score, which a match of a few thousand games
+  cannot resolve. A match tests two other things: that the posterior search
+  is not worse than greedy in real play, and whether real play credits the
+  second ply's lexical foresight more than the cutoff's values do. At 64
+  deals the 2-ply search costs about what today's search does.
+- **B1: measure the raters.** The tool writes each deal's luck under each
+  rater above, at N = 16. The readings are the noise each removes, the `n0`
+  it leaves, the CPU time per line, and whether the search stays bound by
+  the GPU.
+- **B2: the correction in the search (PR 2),** with the rater B1 favors.
+  Then `n0` is recalibrated and match 2 is played. Phase A bounds what B
+  can buy: a 16-deal search brought near the 64-deal one's gain, about
+  0.001 a decision, at a quarter of the cost. Its case grows only if a match
+  shows the search's value in play exceeds its own values' reading.
+- **C: the depth.** The two depths are compared in matches at equal cost,
+  where a 1-ply deal costs about half a 2-ply one. Phase A's first look at
+  the second ply's own signal is above; checking whether the lines'
+  follow-ups use the spots needs the lines' moves, which the tool does not
+  yet write.
+
+## Open questions
+
+- **Allocation by the posterior,** the PUCT-like half: deals go to the
+  candidates that could still be best, in place of the race's fixed
+  doublings.
+- **The opponent's leave**, drawn from the belief rather than the bag, could
+  take a correction of its own.
+- **The search's price.** It costs about 130 times greedy per game (7.1 s
+  a game against 0.054 s, 28 threads). Each phase
+  shows how much of its ceiling the noise was hiding.
