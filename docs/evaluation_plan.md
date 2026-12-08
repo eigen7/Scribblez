@@ -38,7 +38,9 @@ per-checkpoint eval, rendered on the dashboard.
 not reinvent it: paired seeds and racks across arms (common random numbers at
 the match level) and a fixed pair count per match. The `match_arms` workload
 runs N named player specs against one fixed opponent under a shared base
-seed.
+seed. An arm plays in rounds, each from the base seed plus its first pair, so
+any number of slots on any machines share an experiment without changing its
+deals (`match_eval/arms_dispatch.py`).
 
 A game's bag (`TwoEndedBag`) is shuffled once from the seed, and each seat
 draws from its own end, so a seat's tiles do not depend on how many the other

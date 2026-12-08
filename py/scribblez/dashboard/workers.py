@@ -383,6 +383,16 @@ def _trainer_finished(spec: workloads.WorkloadSpec, task: tasks.TaskRecord) -> b
     return bool(trainers) and all(w.finished for w in trainers)
 
 
+def _dispatch_work_final(spec: workloads.WorkloadSpec, task: tasks.TaskRecord) -> bool:
+    """Whether a dispatch role's work can no longer grow: its workload has no
+    trainer making more (match_arms, whose work is fixed at creation), or the
+    task's trainer has finished. A task whose trainer is yet to be added keeps
+    its dispatch slots."""
+    if not any(role.ingest for role in spec.roles):
+        return True
+    return _trainer_finished(spec, task)
+
+
 def _home_trainer(spec: workloads.WorkloadSpec, role: workloads.RoleSpec) -> bool:
     """Whether `role` is the trainer of a generational tag, whose data home
     (generational/data_home.py) runs beside it."""
@@ -2592,8 +2602,9 @@ class WorkerManager:
     def _dispatch_role(self, spec, task: tasks.TaskRecord, role, status: list[dict]):
         """Run one role's dispatch tick: hand its running slots their next piece
         of work, and take in what they have delivered. Once the tick reports
-        nothing outstanding and the task's trainer has finished, finish the
-        role, so an idle worker does not hold its rented machine up forever.
+        nothing outstanding and no more work can come (_dispatch_work_final),
+        finish the role, so an idle worker does not hold its rented machine up
+        forever.
 
         Only running slots are offered, since a paused container cannot be
         written to. The tick runs even with no slots, because results already
@@ -2610,7 +2621,7 @@ class WorkerManager:
         outstanding = workloads.resolve(role.dispatch)(
             spec, self.tasks.paths(spec, task.tag), params, slots
         )
-        if not outstanding and _trainer_finished(spec, task) and _finish_role(task, role.name):
+        if not outstanding and _dispatch_work_final(spec, task) and _finish_role(task, role.name):
             self.tasks.save(spec, task)
 
     def _slot_files(self, spec, task: tasks.TaskRecord, w: tasks.WorkerRecord):

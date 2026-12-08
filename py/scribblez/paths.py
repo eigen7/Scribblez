@@ -16,8 +16,10 @@ artifact tied to a tag lives under one root, `<mount_root>/tags/<task>/<tag>/`:
       data/
         staging/                  generator chunks awaiting generation assignment
         work/<worker_id>/         a generator's private in-progress cycle output
-        match_inbox/<worker_id>/  the model a match-eval slot was assigned
+        match_inbox/<worker_id>/  what a match slot was assigned (a model to play, a round)
+        match_games/              a delivered match's games, beside its result
         match_results/            finished matches awaiting ingest into dashboard.db
+        arm_games/<arm>/          a match_arms arm's recorded rounds, as .slog files
         test/                     *.slog  -- frozen held-out games (+ manifest.json)
         generations/gen_NNNNNN/   *.slog  -- one generation (+ manifest.json)
       checkpoints/                model.pt (rolling resume checkpoint)
@@ -73,8 +75,12 @@ MATCH_ARMS = "match_arms"
 
 # The data/ subdirectories of the match-eval exchange. They are defined here
 # because both ends use them: the controller writes an inbox the worker polls,
-# and the worker delivers results the controller ingests.
+# and the worker delivers results the controller ingests. A match that keeps
+# its games delivers its .slog into MATCH_GAMES_DIR before its result: a
+# collection from a container takes files in path order (cloud/
+# ssh_transfer.py), so the games never arrive after the result announcing them.
 MATCH_INBOX_DIR = "match_inbox"
+MATCH_GAMES_DIR = "match_games"
 MATCH_RESULTS_DIR = "match_results"
 
 # Filename prefix of a per-generation ONNX export; it distinguishes exports

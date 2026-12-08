@@ -573,17 +573,19 @@ _ARM_DONE = "#1f77b4"
 _ARM_PARTIAL = "#9ecae1"
 
 
-def match_arms_grid(conn):
+def match_arms_grid(conn, declared: list[str]):
     """The Arms tab chart: each arm's pair score as a bar from the even line
-    (0.5), with its CI whisker, one row per arm in declared order. An arm
-    partway through shows its running tally, lighter. None when no arm has
-    played a round."""
+    (0.5), with its CI whisker, one row per arm in `declared` order (any arm
+    it does not name after, measured first). An arm partway through shows its
+    running tally, lighter. None when no arm has played a round."""
     done = db.read_all_match_arms(conn)
     measured = {r["arm"] for r in done}
     partial = [r for a, r in db.read_match_arm_progress(conn).items() if a not in measured]
     rows = [(r, False) for r in done] + [(r, True) for r in partial]
     if not rows:
         return None
+    rank = {name: i for i, name in enumerate(declared)}
+    rows.sort(key=lambda row: rank.get(row[0]["arm"], len(rank)))
     names = [r["arm"] for r, _ in rows]
     src = ColumnDataSource(
         {

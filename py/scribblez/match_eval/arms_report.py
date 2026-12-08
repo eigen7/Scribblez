@@ -75,13 +75,16 @@ def arm_game(meta: np.void) -> tuple[tuple[int, int], Game]:
     return (int(meta["seed"]), seat), Game(result=(float(np.sign(spread)) + 1) / 2, spread=spread)
 
 
+def read_games_file(path: Path) -> ArmGames:
+    """The games of one .slog."""
+    return dict(arm_game(meta) for meta in game_metas(read_slog_bytes(path)))
+
+
 def read_arm_games(games_dir: Path) -> ArmGames:
     """Every game under an arm's games directory."""
     out: ArmGames = {}
     for path in sorted(games_dir.glob("*.slog")):
-        for meta in game_metas(read_slog_bytes(path)):
-            key, game = arm_game(meta)
-            out[key] = game
+        out.update(read_games_file(path))
     return out
 
 

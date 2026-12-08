@@ -9,17 +9,44 @@ identical deals, and per-arm scores differ only by what the arms do with them.
 A parameter sweep of one agent and a comparison of agents against baselines
 are both just arm lists.
 
-The singleton arms role plays one unmeasured arm per cycle and records its
-result in the tag's dashboard.db. A restarted or respawned worker skips the
-arms already measured, so once the batch is done a respawn exits at once.
+An arm's pairs are played in rounds of round_pairs, each from a seed of its
+own, so any number of arms slots, local or on other machines, share one
+experiment: the controller hands each idle slot the next round that no slot
+holds, arm by arm in declared order, and records what the slots deliver in the
+tag's dashboard.db (match_eval/arms_dispatch.py; match_eval/arms.py plays a
+round). Once every arm is measured the dashboard finishes the role.
 """
 
+import re
+import shlex
 from dataclasses import dataclass
+from pathlib import Path
 
 from scribblez.dashboard import db
 from scribblez.params import ParamsError, param
-from scribblez.paths import TagPaths
-from scribblez.workloads.base import RoleSpec, SlotPlan, StatsSpec, WorkloadSpec
+from scribblez.paths import MATCH_GAMES_DIR, MATCH_RESULTS_DIR, TagPaths
+from scribblez.workloads.base import (
+    RoleSpec,
+    SlotPlan,
+    StatsSpec,
+    WorkerContext,
+    WorkloadSpec,
+    resolve_input,
+)
+
+# An arm's name names its files (TagPaths.arm_games_dir, a round's
+# assignment), so it keeps to characters every filesystem and the collection's
+# listing take as they are.
+_ARM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+# The most pairs a round may hold: play_game writes its games into .slog files
+# of 1000 games each (kGamesPerFile, engine/src/arena/game_runner.cpp), and a
+# round is delivered as one.
+MAX_ROUND_PAIRS = 500
+
+# Where a remote slot finds the files the player specs name, under its tag
+# root: each at its absolute path below this directory.
+INPUT_DIR = "inputs/player-files"
 
 
 @dataclass(frozen=True)
@@ -52,6 +79,11 @@ def parse_arms(text: str) -> list[Arm]:
             # "--type=greedy" would parse as name "--type": almost certainly a
             # forgotten name, so refuse rather than record a nonsense arm.
             errors.append(f"arms: name '{name}' looks like a spec token -- missing 'name='?")
+        elif not _ARM_NAME.fullmatch(name):
+            errors.append(
+                f"arms: name '{name}' must start with a letter or digit and hold only "
+                "letters, digits, '.', '_' and '-'"
+            )
         elif any(a.name == name for a in arms):
             errors.append(f"arms: duplicate arm name '{name}'")
         else:
@@ -73,7 +105,8 @@ class MatchArmsParams:
     pairs_per_arm: int = param(200, "mirrored game pairs played per arm")
     round_pairs: int = param(
         25,
-        "pairs per play_game run: the granularity of progress lines, and the most a SIGTERM loses",
+        "pairs per round, the unit of work a slot is handed: the granularity of progress, "
+        f"and the most a SIGTERM loses (at most {MAX_ROUND_PAIRS})",
     )
     seed: int = param(
         1,
@@ -89,8 +122,65 @@ class MatchArmsParams:
             raise ParamsError("seed must be nonzero (0 asks play_game for entropy, unfixing deals)")
         if self.pairs_per_arm < 1:
             raise ParamsError("pairs_per_arm must be >= 1")
-        if self.round_pairs < 1:
-            raise ParamsError("round_pairs must be >= 1")
+        if not 1 <= self.round_pairs <= MAX_ROUND_PAIRS:
+            raise ParamsError(f"round_pairs must be in [1, {MAX_ROUND_PAIRS}]")
+
+
+def first_pairs(params) -> range:
+    """The first pair of each of an arm's rounds. A round plays from
+    seed + its first pair, so every arm's round faces the same deals."""
+    return range(0, params.pairs_per_arm, params.round_pairs)
+
+
+def pairs_in_round(params, first_pair: int) -> int:
+    """The pairs in the round from `first_pair`: round_pairs, less in an arm's
+    last round when round_pairs does not divide pairs_per_arm."""
+    return min(params.round_pairs, params.pairs_per_arm - first_pair)
+
+
+def player_specs(params) -> list[str]:
+    """Every --player spec the experiment plays: the arms', then the opponent's."""
+    return [a.player_spec for a in parse_arms(params.arms)] + [params.opponent]
+
+
+def _named_path(token: str) -> str | None:
+    """The absolute path a spec token names, as `--flag=<path>` or as a bare
+    `<path>` (a flag's separate value), or None."""
+    value = token.partition("=")[2] if token.startswith("-") else token
+    return value if value.startswith("/") else None
+
+
+def _input_rel(path: str) -> str:
+    return f"{INPUT_DIR}/{path.lstrip('/')}"
+
+
+def inputs(params, mount_root: Path) -> dict[str, Path]:
+    """The arms role's out-of-tag inputs (RoleSpec.inputs): every file a player
+    spec names by absolute path, such as another tag's model export. Only
+    named files travel, so a model whose weights sit in an external-data file
+    beside it plays only on the controller's machine."""
+    return {
+        _input_rel(path): Path(path)
+        for spec in player_specs(params)
+        for token in shlex.split(spec)
+        if (path := _named_path(token)) is not None
+    }
+
+
+def localized(ctx: WorkerContext, spec: str) -> str:
+    """`spec` with each file it names by absolute path replaced by where this
+    slot reads it (resolve_input): the file itself on the controller's machine,
+    the staged copy in a remote container. play_game splits a spec as a Unix
+    shell would (po::split_unix), so the tokens are rejoined with shell quoting."""
+    return shlex.join(_localized_token(ctx, token) for token in shlex.split(spec))
+
+
+def _localized_token(ctx: WorkerContext, token: str) -> str:
+    path = _named_path(token)
+    if path is None:
+        return token
+    local = resolve_input(ctx, _input_rel(path), Path(path))
+    return token.removesuffix(path) + str(local)
 
 
 def _arms_state(paths: TagPaths, params) -> tuple[int, int, list[dict]]:
@@ -125,9 +215,9 @@ def complete(spec: WorkloadSpec, paths: TagPaths, params) -> bool:
 
 
 def layout(params, vcpus: int, generator_threads: int | None) -> list[SlotPlan]:
-    """One arms runner on the machine's default threads. Its GPU need is the
+    """One arms slot on the machine's default threads. Its GPU need is the
     arms' agents', which their specs decide, so it is unmeasured: queue a tag
-    with a memory override."""
+    with a memory override. Slots on more machines are added by hand."""
     return [SlotPlan("arms", None, None)]
 
 
@@ -140,8 +230,8 @@ SPEC = WorkloadSpec(
             name="arms",
             title="Arms runner (GPU)",
             runner="scribblez.match_eval.arms:run",
-            singleton=True,
-            kinds=("local",),
+            dispatch="scribblez.match_eval.arms_dispatch:tick",
+            inputs="scribblez.workloads.match_arms:inputs",
             gpu=True,
             stats=StatsSpec(unit="games", phases={"match_s": "match play"}),
         ),
@@ -150,4 +240,5 @@ SPEC = WorkloadSpec(
     complete="scribblez.workloads.match_arms:complete",
     layout="scribblez.workloads.match_arms:layout",
     pace_role="arms",
+    collected_dirs=(MATCH_GAMES_DIR, MATCH_RESULTS_DIR),
 )

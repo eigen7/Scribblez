@@ -7,8 +7,8 @@ import { FigureTab } from './TrainingTabs';
 // score once played, its running tally while it plays, or pending -- above a
 // chart of the arms' pair scores (plots.match_arms_grid). The table polls
 // /api/match_arms/arms (dashboard/match_arms_api.py) while the tab is shown;
-// the runner records an arm's tally after each round of its match, which the
-// chart follows through the version token's match_arm_pairs_in_play.
+// the dashboard updates an arm's tally as each of its rounds arrives, which
+// the chart follows through the version token's match_arm_pairs_in_play.
 
 type ArmRow = {
   name: string;
