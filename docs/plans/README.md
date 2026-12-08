@@ -134,9 +134,9 @@ moved on. New plans go here, not in `docs/` proper.
   draw.
 - **[deep_bot_action_values.md](deep_bot_action_values.md)**: *proposed,
   not built.* A network that values every legal move of a position in one
-  call, trained on the value network's values of each move's afterstate, to
-  replace the 10 to 50 value network calls a decision makes in self-play and
-  in the search's lines. Phase 0 measures where the time goes and what each
+  call, trained on the value network's values of each move's afterstate: one
+  trunk row and a cheap head row per move in place of the 10 to 50 value
+  network rows a decision costs in self-play and in the search's lines. Phase 0 measures where the time goes and what each
   of three CPU/GPU layouts would cost; phase 1 settles offline whether a
   factored head, which the GPU move generator can evaluate, ranks moves well
   enough.

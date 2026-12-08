@@ -13,9 +13,9 @@ thresholds are fixed in advance.
   mover's whole rack, and gives a value for each legal move. It is trained to
   reproduce the value network's value of each move's afterstate. Its
   labels come from the value network of the generation before.
-- **The aim is speed.** One call per decision replaces the 10 to 50 value
-  network calls a decision makes today. Finding moves static equity ranks
-  low is not counted on.
+- **The aim is speed.** A decision costs one trunk row plus a cheap head
+  row per legal move, in place of the 10 to 50 full value network rows it
+  costs today. Finding moves static equity ranks low is not counted on.
 - **Where it runs is decided by measurement:** a cost model over a few
   measured constants picks among three layouts, from move generation on the
   CPU to search lines that stay on the GPU between plies.
@@ -40,19 +40,32 @@ thresholds are fixed in advance.
   decision for each doubling of deals, still climbing at 256
   ([deep_bot_search_selection.md](deep_bot_search_selection.md)).
 
-An action-value network costs about one value network row a decision (its
-trunk) plus a head over the moves. If the trunk costs what a value network
-row does:
+**Rows, not calls.** Today's rows are already batched: a decision's
+afterstates join other decisions' in calls of up to 1,024 rows, the
+search's a ply at a time and self-play's gathered across games. So a
+decision's cost is its rows' cost. An action-value network costs a decision
+one trunk row, about a value network row if the trunks match, plus one head
+row per legal move, about 600 at the known positions and thousands with a
+blank. Its moves batch as today's rows do: the pack's trunk rows in one
+call, with all their moves on one axis that indexes each move's position.
 
 | | Value network rows today | With action values | The rest |
 |---|---|---|---|
-| A self-play game, 50 candidates | ~1,000 (~10 ms) | ~20 (~0.2 ms) | ~4.3 ms, not yet broken down |
-| A 2-ply search line, `ply_moves` 50 | 101 (~1.25 ms) | 3 | 2 move generations |
-| The same, `ply_moves` 10 | 21 | 3 | 2 move generations |
+| A self-play game, 50 candidates | ~1,000 (~10 ms) | ~20 trunk rows, ~12,000 head rows | ~4.3 ms, not yet broken down |
+| A 2-ply search line, `ply_moves` 50 | 101 (~1.25 ms) | 3 trunk rows, ~1,200 head rows | 2 move generations |
+| The same, `ply_moves` 10 | 21 | 3 trunk rows, ~1,200 head rows | 2 move generations |
 
-So self-play could run about three times as fast before its other 4.3 ms
-binds, and a search line 7 to 30 times as fast before its move generation
-binds. What those other costs are is phase 0's first question.
+**It pays only if a head row costs far less than a trunk row.** Against 50
+value network rows, 600 head rows break even at about a twelfth of a trunk
+row each; against `ply_moves` 10, at about a sixtieth. A token head's row is
+one query attending over the trunk's 225 square tokens, against several
+transformer layers over all 225 for a trunk row, so it should cost well
+under a hundredth of one; a factored head's row, a sum of a few embeddings
+and a small network, less still. If head rows are near free, self-play could
+run about three times as fast before its other 4.3 ms binds, and a search
+line 7 to 30 times as fast before its move generation binds. The head's
+cost is measured in phases 0 and 1, and what the other costs are is phase
+0's first question.
 
 **Recall is not the reason.** At 2.0% of self-play's prefilter tests the
 value network's best was outside static equity's top 50, and the mean
@@ -182,6 +195,9 @@ network call, then finish every line.
      DeepBot's route with `search_budget_tool --measure throughput`, and for
      the network alone with `trtexec` on the value network's export. The
      readings are the fixed cost a call and the cost a row.
+   - **Today's pack sizes:** the rows of each call self-play's batcher makes
+     across games, and the gaps between calls. Small packs or long gaps would
+     be a cost of their own, whatever the network.
    - **The CPU's cost a decision:** generating every legal move (not
      HastyBot's best-first search), encoding the position, and encoding
      every move token, on one thread and scaled to 28.
@@ -203,7 +219,9 @@ network call, then finish every line.
    The readings are agreement with the value network's best, and the
    shortfall of the network's best and of its top 3, 5 and 10 against the
    value network's best. Shortfall weighs a miss by its cost, which agreement
-   alone overstates.
+   alone overstates. Each candidate is also exported and timed in
+   TensorRT, trunk and head together at today's move counts, for the cost of
+   a head row against a trunk row.
 2. **The layout,** from phase 0's constants and phase 1's head form.
 3. **The search on action values:** each ply's mover plays the network's
    best. The readings are lines a second, and the pick's gain on the 200
