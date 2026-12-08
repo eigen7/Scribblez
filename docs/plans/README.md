@@ -132,6 +132,14 @@ moved on. New plans go here, not in `docs/` proper.
   observation-only test on a random share of turns, with missed games kept as
   their own `.slog`. A follow-up corrects game results for the luck of the
   draw.
+- **[deep_bot_action_values.md](deep_bot_action_values.md)**: *proposed,
+  not built.* A network that values every legal move of a position in one
+  call, trained on the value network's values of each move's afterstate, to
+  replace the 10 to 50 value network calls a decision makes in self-play and
+  in the search's lines. Phase 0 measures where the time goes and what each
+  of three CPU/GPU layouts would cost; phase 1 settles offline whether a
+  factored head, which the GPU move generator can evaluate, ranks moves well
+  enough.
 - **[deep_bot_luck_correction.md](deep_bot_luck_correction.md)**: *proposed,
   not built.* AIVAT-style variance reduction of the value network's
   game-result targets. The generator rates each draw against draws sampled

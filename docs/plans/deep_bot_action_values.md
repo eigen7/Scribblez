@@ -1,0 +1,227 @@
+# DeepBot: an action-value network
+
+**Status: proposed 2026-12-08, not built.** This adds a network to
+[deep_bot.md](deep_bot.md)'s DeepBot that values every legal move of a
+position in one call. Phase 0's measurements wait for Match 1 of
+[deep_bot_search_selection.md](deep_bot_search_selection.md) to free the
+machine. What each phase measures shapes the next one. No pass or kill
+thresholds are fixed in advance.
+
+**Decision.**
+
+- **An action-value network** reads the position before a move, with the
+  mover's whole rack, and gives a value for each legal move. It is trained to
+  reproduce the value network's value of each move's afterstate. Its
+  labels come from the value network of the generation before.
+- **The aim is speed.** One call per decision replaces the 10 to 50 value
+  network calls a decision makes today. Finding moves static equity ranks
+  low is not counted on.
+- **Where it runs is decided by measurement:** a cost model over a few
+  measured constants picks among three layouts, from move generation on the
+  CPU to search lines that stay on the GPU between plies.
+- **The head's form is settled offline first.** A head that scores each move
+  from a sum of per-square embeddings can be fused into the GPU move
+  generator; a head that reads each move as a token cannot. Which of the two
+  ranks moves well enough decides which layouts are open.
+
+## Why
+
+**The value network is most of the cost of both self-play and the search.**
+
+- **Self-play** ([deep_bot_cheap_self_play.md](deep_bot_cheap_self_play.md),
+  phase 1): 156 games a second valuing static equity's top 10, 73 at the
+  default 50, and 40 at 100. That is about 4.3 ms a game plus 0.2 ms a game
+  per candidate, the value network's ~100K evaluations a second over about
+  20 decisions a game. At 50 candidates the value network is about three
+  quarters of the time, and about 5 of 28 cores are busy.
+- **The search** costs 2 × `ply_moves` + 1 value network calls a line, 101 at
+  the default 50 and about 1.25 ms a line. It is bound by the GPU, with about
+  4 of 28 cores busy. Its pick gains about 0.0005 of win probability a
+  decision for each doubling of deals, still climbing at 256
+  ([deep_bot_search_selection.md](deep_bot_search_selection.md)).
+
+An action-value network costs about one value network row a decision (its
+trunk) plus a head over the moves. If the trunk costs what a value network
+row does:
+
+| | Value network rows today | With action values | The rest |
+|---|---|---|---|
+| A self-play game, 50 candidates | ~1,000 (~10 ms) | ~20 (~0.2 ms) | ~4.3 ms, not yet broken down |
+| A 2-ply search line, `ply_moves` 50 | 101 (~1.25 ms) | 3 | 2 move generations |
+| The same, `ply_moves` 10 | 21 | 3 | 2 move generations |
+
+So self-play could run about three times as fast before its other 4.3 ms
+binds, and a search line 7 to 30 times as fast before its move generation
+binds. What those other costs are is phase 0's first question.
+
+**Recall is not the reason.** At 2.0% of self-play's prefilter tests the
+value network's best was outside static equity's top 50, and the mean
+shortfall was 0.00057 of win probability, most of it from three turns. In
+the search's lines, 10 moves a ply pick as well as 50 through 128 deals. The
+action-value network is not expected to find much that static equity's top
+50 misses, and its value does not depend on it.
+
+**Why not before.** [deep_bot.md](deep_bot.md) ruled out a network as a
+prefilter stump because a stump runs on every legal move. That holds for a
+network evaluated per move. This one runs its trunk once per position, and
+only its head runs per move. The policy networks of the retired policy_set
+workload ran into problems this design avoids:
+
+- **Near-top ranking.** Its gain-predicting form, trained by mean squared
+  error over all candidates, never learned to rank moves within a few equity
+  points of the best: those were about 0.25% of the candidates, too few to
+  pay for a feature. Here the loss is ranked within each position (below).
+- **Labels.** Its labels were hasty rollouts over a few candidates a
+  position, noisy and costly, and it generalized poorly until about 6,800
+  positions. Here every
+  legal move of a labeled position gets an exact label from the value
+  network.
+- **Throughput.** PolicyBot was bound by policy calls made one at a time,
+  and its CPU cross-check deltas cost 2.5 ms a decision until they moved to a
+  GPU kernel. Both are engineering, and phase 0 measures them up front.
+
+## The network
+
+**Input:** the position before the move, from the mover's side, as the
+value network encodes a position (`ValueNetInputEncoder`): the board,
+cross-checks, the mover's rack in place of a leave, the belief over the
+opponent's leave, the scores and the bag.
+
+**Output:** for each legal move, the value network's value of its afterstate.
+The value network values a move's afterstate before either refill, so a
+move's label is one value network row, exactly what DeepBot's greedy
+evaluates today.
+
+**Two head forms:**
+
+- **Token head.** Each move is a token: its placed tiles with their squares,
+  its leave, its score and the board effects static equity misses (the hooks
+  it makes and the lanes it opens). Move tokens attend to the trunk's square
+  tokens. It is the more expressive form. It needs every legal move listed and
+  encoded, thousands for a rack with a blank.
+- **Factored head.** The trunk gives an embedding per (square, letter). A
+  move's value is a small network of the sum of its placed tiles'
+  embeddings, its leave's value, its score and the position's globals. The
+  move generator can evaluate it as it enumerates moves and keep only the
+  best few, as the GPU rollout kernel does with static equity. No move list
+  is needed, and the move count does not matter. Whether a sum of per-square
+  embeddings sees enough of a move's interactions is the open question.
+
+**Loss: ranked within each position.** A softmax over the position's moves
+against the teacher's values at a temperature, so that the moves near the
+top carry the loss, plus a squared-error term on the values for the moves
+near the top. Mean squared error over all moves would repeat the policy_set
+failure.
+
+**A separate network first.** A per-move head on the value network's own
+trunk would share features and one export, but it ties the two networks'
+training together. That is worth trying once a separate network works.
+
+## Labels
+
+**From the value network of the generation before.** Self-play's prefilter
+test already values every legal move on a random share of turns (4.8% by
+default, with a rule that leaves some moves of racks with a blank
+unvalued). The labels are those values. Its record keeps only their summary
+and the games it missed, so recording each move's value is new. A
+generation's action-value network learns from the value network that played
+its games.
+
+- **Labels are stored, inputs rebuilt by replay**, as
+  [../architecture.md](../architecture.md) requires: the record keeps each
+  tested turn's moves and their values, and the trainer rebuilds the
+  position by replay.
+- **The trainer needs each move's encoding**, built by the same function the
+  engine uses at inference, through the FFI. Duplicating it in Python would
+  let the two drift.
+- **The test's share sets the data rate.** At one test a game, self-play ran
+  47 games a second against 73. The share can rise with the speedup.
+
+**Offline first:** `search_budget_tool --measure prefilter` writes a turn's
+every legal move with its value (none where the blank rule skipped it), so
+phase 1 trains on files, no workload needed.
+
+## Where it runs
+
+Throughput is the least of three rates: the CPU's (per decision, times
+threads), the GPU's (trunk, head and any kernels) and the bus's (bytes per
+decision). A layout that overlaps the CPU and the GPU gets the least of
+them. One that alternates gets their harmonic sum, as the search's
+`play_ply` does today: prepare every line on the CPU, then one value
+network call, then finish every line.
+
+| | Move generation | Crosses the bus per position | Likely bound |
+|---|---|---|---|
+| **A** | CPU, which also encodes the position and every move | the encoded inputs: 83 planes of 225 floats, about 75 KB, plus the moves | the CPU's encoding and the bus |
+| **B** | CPU, which sends the compact position and a compact move list; the device encodes | a few hundred bytes plus about 10 a move | the CPU's move generation |
+| **C** | GPU, scoring each move with the factored head; lines apply moves and draw on the device | nothing between plies | the GPU |
+
+- **The search's value network already runs as B:**
+  `GpuRolloutValues::predict_wld` sends compact leaves and encodes them on the
+  device (`encode_host_leaves`). Its calls are serialized and do not overlap
+  the CPU's work.
+- **B for the search.** With the GPU's work cut 7 to 30 times, the CPU's
+  two move generations a line become comparable to it. Overlapping them, by
+  splitting the lines into two groups that take turns on the CPU and the
+  GPU, may matter as much as the layout.
+- **C for self-play past B.** Self-play's move generation stays on the CPU in
+  B. The GPU rollout kernel played HastyBot rollouts at 3.7 to 7.5 times
+  the 28-thread CPU's rate, the most on racks with blanks
+  ([gpu_hasty_rollouts.md](gpu_hasty_rollouts.md)). C needs the factored
+  head.
+
+## Phases
+
+0. **Measure** (after Match 1). Each reading is a constant of the cost model.
+   - **Profile today's self-play and search** with Nsight Systems: per CPU
+     thread and GPU stream, the time in move generation, encoding, copies,
+     value network and rack inference calls, endgame solving and waiting.
+     The aim is self-play's 4.3 ms a game not spent on the value network, and
+     the search's idle cores.
+   - **The trunk's cost against batch size,** 1 to 4,096 rows: through
+     DeepBot's route with `search_budget_tool --measure throughput`, and for
+     the network alone with `trtexec` on the value network's export. The
+     readings are the fixed cost a call and the cost a row.
+   - **The CPU's cost a decision:** generating every legal move (not
+     HastyBot's best-first search), encoding the position, and encoding
+     every move token, on one thread and scaled to 28.
+   - **The bus:** bytes a position under A and B, and pinned host-to-device
+     bandwidth with copies overlapping compute.
+   - **A factored head in the GPU move generator:** a stub head (embedding
+     loads and a small network) in place of static equity in the rollout
+     kernel, measured with Nsight Compute against the kernel as it is.
+
+   **Prerequisite:** Nsight Compute, and Nsight Systems' CPU sampling, need
+   the GPU's performance counters and `perf_event` open to the container. The
+   image or the host must allow them before phase 0.
+1. **The network offline,** in PyTorch on `--measure prefilter` files from
+   current self-play positions:
+   - token head against factored head, at a few trunk sizes;
+   - the loss's temperature and near-top term;
+   - how many positions it needs.
+
+   The readings are agreement with the value network's best, and the
+   shortfall of the network's best and of its top 3, 5 and 10 against the
+   value network's best. Shortfall weighs a miss by its cost, which agreement
+   alone overstates.
+2. **The layout,** from phase 0's constants and phase 1's head form.
+3. **The search on action values:** each ply's mover plays the network's
+   best. The readings are lines a second, and the pick's gain on the 200
+   turns of phase A, scored on the deals of the 512-deal run as the
+   `ply_moves` sweep was.
+4. **Self-play on action values:** the network picks the top few and the
+   value network chooses among them. The readings are games a second and the
+   shortfall against the prefilter test's every-move values.
+5. **Generational training:** the prefilter test's values become the
+   network's labels in the `deep_bot` workload, and each release exports
+   both networks.
+
+## Open questions
+
+- **How many of the network's best the value network checks** in self-play:
+  a few checks cap the cost of the network's misses at a small price.
+- **One trunk or two:** a head on the value network's trunk (above).
+- **Exploration:** whether exploratory plies draw from the network's values
+  rather than the value network's.
+- **The search's root:** the network's top 25 in place of static equity's,
+  at no cost once it exists.
