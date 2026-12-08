@@ -33,8 +33,9 @@ def test_every_position_replays_to_hastybots_recorded_move(hasty_picks):
         assert pick["pick"] == p.static_equity_best, p.id
         assert p.read(pick["pick"]) == known_positions.EQUITY, p.id
         # What makes a position one: its answer is outside HastyBot's ten
-        # best, and is not a pass.
-        assert p.reference and p.reference_equity_rank > 10, p.id
+        # best (TR(E)Y's has been 10th since the pre-endgame table), and is
+        # not a pass.
+        assert p.reference and p.reference_equity_rank >= 10, p.id
         assert "-" not in p.reference, p.id
 
 

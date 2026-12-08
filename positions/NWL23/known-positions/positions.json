@@ -210,6 +210,20 @@
     "note": "reference_equity_rank is J11 DINER's; the others rank 40, 66, 135 and 143."
   },
   {
+    "id": "TR(E)Y",
+    "title": "consonant-heavy bag on closed board",
+    "gcg": "trey.gcg",
+    "source": "the hidden_blind_spots tag v1 (/workspace/mount/tags/hidden_blind_spots/v1)",
+    "origin": "hidden_blind_spots v1 1792935012079129504-local-0-g99-turn17",
+    "reference": [
+      "M10 TR.Y"
+    ],
+    "reference_equity_rank": 10,
+    "evidence": "David's reading and a 5,000-rollout sim against HastyBot: it beats the best of HastyBot's top 10 by 10.5 +- 0.7 points of win %",
+    "static_equity_best": "B2 YOUT.",
+    "note": ""
+  },
+  {
     "id": "AN(N)EAL",
     "title": "high-value bag",
     "gcg": "anneal.gcg",

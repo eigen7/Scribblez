@@ -19,7 +19,9 @@ not a real one.
   through five tiles on the board, `-EELLT` exchanges, `-` passes); empty
   where it favours none.
 - `reference_equity_rank`: where static equity ranks that move among the
-  legal moves, HastyBot's own being 1. Every one is past 10.
+  legal moves, HastyBot's own being 1. Every one is past 10 but TR(E)Y's,
+  11th when it was added and 10th since HastyBot took up MAGPIE's
+  pre-endgame table.
 - `evidence`: the reason to believe it.
 - `static_equity_best`: HastyBot's move there.
 - `source`: where the position is worked through, and `origin`: the game it
@@ -53,6 +55,3 @@ one another, leaving the moves, the scores and the position untouched.
   copied from the `hidden_blind_spots` tag `v1`. That page's three passes
   (CHORD, INDIGENE, ACDEINT) are the ones left out, and A(I)M, O(I) and
   exchange seven were dropped later; their GCGs remain.
-- `trey` (TR(E)Y) was dropped when HastyBot took up MAGPIE's pre-endgame
-  table, which put its reference move tenth by static equity; its GCG
-  remains.
