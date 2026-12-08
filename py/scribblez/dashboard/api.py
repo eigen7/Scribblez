@@ -134,7 +134,7 @@ def _release_matches(conn, params, mount_root):
 
 
 def _match_arms(conn, params, mount_root):
-    return plots.match_arms_grid(conn)
+    return plots.match_arms_grid(conn, match_arms_api.declared_arms(params["tag"], mount_root))
 
 
 # Figure name -> builder(conn, params, mount_root) -> Bokeh model | None, where

@@ -3,8 +3,8 @@ plane by api.make_app().
 
 Routes (task + tag):
   /api/match_arms/arms  every declared arm in the experiment's order, each
-                        with its finished result, the running tally of the
-                        one being played, or neither yet
+                        with its finished result, its running tally while in
+                        play, or neither yet
 """
 
 from pathlib import Path
@@ -14,17 +14,23 @@ import tornado.web
 from scribblez import params as params_mod
 from scribblez import workloads
 from scribblez.dashboard import db, tasks
-from scribblez.paths import TagPaths
+from scribblez.paths import MATCH_ARMS, TagPaths
 from scribblez.workloads.match_arms import parse_arms
 
 # The columns an arm's result or running tally contributes to its table row.
 _TALLY = ("games", "wins", "draws", "losses", "score", "ci_half_width", "elapsed_s")
 
 
+def declared_arms(tag: str, mount_root: str) -> list[str]:
+    """The names of a match_arms tag's arms, in its frozen params' order; none
+    for a tag without a task.json (one the CLI ran)."""
+    raw = tasks.read_params(workloads.get(MATCH_ARMS), tag, Path(mount_root))
+    return [] if raw is None else [a.name for a in parse_arms(raw["arms"])]
+
+
 def _arm_row(arm, done: dict | None, playing: dict | None) -> dict:
-    """One table row. An arm with a match_arm row is done, whatever tally a
-    replay left; one with only a tally is partway (or was, if its runner
-    stopped mid-arm: a restart replays it from the start)."""
+    """One table row. An arm with a match_arm row is done; one with only a
+    tally is partway."""
     row = {"name": arm.name, "player_spec": arm.player_spec}
     if done is not None:
         return {**row, "status": "done", **{k: done[k] for k in _TALLY}}

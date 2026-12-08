@@ -534,10 +534,11 @@ def test_complete_once_every_arm_is_measured(tmp_path):
 
 def test_match_arms_figure_is_serializable(tmp_path):
     conn = db.connect(tmp_path / "dashboard.db")
-    assert api.build_figure_item(conn, "match_arms", {}, str(tmp_path)) == (None, None)
+    query = {"task": SPEC.name, "tag": "t"}
+    assert api.build_figure_item(conn, "match_arms", query, str(tmp_path)) == (None, None)
     db.write_match_arm(conn, "k5", _arm_record())
     db.write_match_arm(conn, "k10", _arm_record(score=0.61))
-    item, _structure = api.build_figure_item(conn, "match_arms", {}, str(tmp_path))
+    item, _structure = api.build_figure_item(conn, "match_arms", query, str(tmp_path))
     assert item is not None
     assert {"doc", "root_id", "target_id"} <= set(item)
 
@@ -546,12 +547,32 @@ def test_match_arms_chart_shows_an_arm_in_play_before_any_finishes(tmp_path):
     conn = db.connect(tmp_path / "dashboard.db")
     tally = {k: v for k, v in _arm_record().items() if k in match_arms_api._TALLY}
     db.write_match_arm_progress(conn, "search", {**tally, "pairs_done": 25, "pairs_total": 500})
-    fig = plots.match_arms_grid(conn)
+    fig = plots.match_arms_grid(conn, ["greedy", "search"])
     assert list(fig.y_range.factors) == ["search"]
     db.write_match_arm(conn, "greedy", _arm_record())
-    fig = plots.match_arms_grid(conn)
-    # Measured arms come first (the runner plays in declared order), drawn on top.
+    fig = plots.match_arms_grid(conn, ["greedy", "search"])
+    # The first declared arm is drawn on top.
     assert list(fig.y_range.factors) == ["search", "greedy"]
+
+
+def test_match_arms_chart_keeps_the_declared_order_whatever_finishes_first(tmp_path):
+    """Slots play several arms at once, so a later arm can finish first."""
+    conn = db.connect(tmp_path / "dashboard.db")
+    tally = {k: v for k, v in _arm_record().items() if k in match_arms_api._TALLY}
+    db.write_match_arm_progress(conn, "a", {**tally, "pairs_done": 25, "pairs_total": 50})
+    db.write_match_arm(conn, "b", _arm_record())
+    db.write_match_arm(conn, "unlisted", _arm_record())
+    fig = plots.match_arms_grid(conn, ["a", "b"])
+    assert list(fig.y_range.factors) == ["unlisted", "b", "a"]
+
+
+def test_the_chart_reads_the_declared_order_from_the_frozen_params(tmp_path):
+    assert match_arms_api.declared_arms("t", str(tmp_path)) == []  # a tag the CLI ran
+    root = SPEC.paths("t", tmp_path).root
+    root.mkdir(parents=True)
+    stored = {"params": {"arms": "z=--type=greedy; a=--type=sim"}}
+    (root / "task.json").write_text(json.dumps(stored))
+    assert match_arms_api.declared_arms("t", str(tmp_path)) == ["z", "a"]
 
 
 def test_arms_table_lists_every_declared_arm_by_status(tmp_path):
