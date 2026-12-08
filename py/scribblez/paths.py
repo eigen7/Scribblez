@@ -73,8 +73,12 @@ MATCH_ARMS = "match_arms"
 
 # The data/ subdirectories of the match-eval exchange. They are defined here
 # because both ends use them: the controller writes an inbox the worker polls,
-# and the worker delivers results the controller ingests.
+# and the worker delivers results the controller ingests. A match that keeps
+# its games delivers its .slog into MATCH_GAMES_DIR before its result: a
+# collection from a container takes files in path order (cloud/
+# ssh_transfer.py), so the games never arrive after the result announcing them.
 MATCH_INBOX_DIR = "match_inbox"
+MATCH_GAMES_DIR = "match_games"
 MATCH_RESULTS_DIR = "match_results"
 
 # Filename prefix of a per-generation ONNX export; it distinguishes exports

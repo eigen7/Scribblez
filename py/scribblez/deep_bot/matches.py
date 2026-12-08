@@ -19,7 +19,7 @@ from pathlib import Path
 
 from scribblez import stats
 from scribblez.match_eval import harness
-from scribblez.paths import MATCH_RESULTS_DIR, TagPaths
+from scribblez.paths import MATCH_GAMES_DIR, MATCH_RESULTS_DIR, TagPaths
 
 # The opponents every release is matched against, by the name its files and
 # rows carry.
@@ -27,10 +27,6 @@ HASTYBOT = "hastybot"
 RELEASE_0 = "release_0"
 OPPONENTS = (HASTYBOT, RELEASE_0)
 HASTYBOT_SPEC = "--type=hastybot-endgame"
-
-# The data/ subdirectory a match's .slog is delivered into, beside
-# MATCH_RESULTS_DIR for its rows.
-MATCH_GAMES_DIR = "match_games"
 
 
 def opponents_of(release: int) -> tuple[str, ...]:
