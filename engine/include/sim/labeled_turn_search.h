@@ -19,10 +19,21 @@
 // that empties the bag, the value network values the position in known mode, since the
 // search knows both leaves; a game that ended is valued exactly.
 //
-// The candidates race (sim/candidate_race.h): every one gets `first_deals`
-// deals, and while more remain, those clearly below the leader stop and the
-// rest get twice as many, up to `deals`. A stopped candidate keeps the deals
-// it got, so its value leans low: it stopped for looking bad.
+// The candidates race: every one gets `first_deals` deals, and while more
+// remain, those clearly below the leader stop and the rest get twice as many,
+// up to `deals`. A stopped candidate keeps the deals it got, so its value
+// leans low: it stopped for looking bad.
+//
+// The search's pick (`best`) and the race read each candidate through a
+// posterior that takes its greedy value as the prior
+// (docs/plans/deep_bot_search_selection.md): sixteen deals' noise is several
+// times the search's real disagreement with greedy, so a raw mean's maximum
+// over the candidates is mostly the luckiest one. The prior counts as
+// sigma^2 / tau^2 deals, sigma^2 being a deal's own noise in a candidate's
+// value, measured at the turn from its deals, and tau the spread of the
+// noise-free searched value about the greedy value, measured offline
+// (`prior_tau`). Without a prior the race is sim/candidate_race.h's and the
+// pick the best raw mean.
 
 #include "agent/agent.h"
 #include "belief/leave_history_recorder.h"
@@ -37,6 +48,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace scribblez {
@@ -44,20 +56,31 @@ namespace scribblez {
 class Dictionary;
 
 struct LabeledSearchParams {
-  int candidates = 50;  // the value network's best by the greedy turn's values
+  int candidates = 25;  // the value network's best by the greedy turn's values
   int deals = 16;       // the most deals a candidate gets
   int first_deals = 4;  // every candidate's, before the race's first look
   int plies = 2;        // greedy plies before the cutoff
   int ply_moves = 50;   // static equity's best moves a ply's mover values
   double race_sigmas = 3.0;
+  // prior_tau's default, measured at 2 plies over greedy's best 25 with
+  // deep_bot mse-net-1's release 420 (docs/plans/deep_bot_search_selection.md,
+  // phase A); 1 ply measured 0.0069, 0.0095 and 0.0214. tau belongs to the
+  // value network: another one, or a release far along, is measured again.
+  static constexpr double kPriorTau[3] = {0.0087, 0.0123, 0.0222};
+  // The prior's tau with 50 or more tiles in the bag at the root, 20 to 49,
+  // and fewer (one value: every bag). 0 turns the prior off.
+  std::vector<double> prior_tau = {kPriorTau[0], kPriorTau[1], kPriorTau[2]};
+
+  // prior_tau at a root with `bag` tiles in the bag.
+  double tau_at(int bag) const;
 
   // Throws util::CleanException for an inconsistent combination.
   void validate() const;
 };
 
 // Options for `p`'s fields, bound to them: --search-candidates,
-// --search-deals, --first-deals, --search-plies, --ply-moves and
-// --race-sigmas.
+// --search-deals, --first-deals, --search-plies, --ply-moves, --race-sigmas
+// and --prior-tau.
 boost::program_options::options_description labeled_search_options(LabeledSearchParams& p);
 
 // The turn searched, as the mover sees it.
@@ -96,9 +119,22 @@ struct LabeledSearch {
   // The candidates searched, in the order of their greedy values.
   std::vector<SearchedCandidate> candidates{};
   std::vector<Rack> opp_leaves{};  // deal i's opponent leave
-  size_t best = 0;                 // the best value among those that got every deal
-  int64_t leaf_evals = 0;          // the value network's evaluations, the cost of the search
+  // Among the candidates that got every deal: the best posterior mean, the
+  // move played, and the best raw mean.
+  size_t best = 0;
+  size_t raw_best = 0;
+  int64_t leaf_evals = 0;  // the value network's evaluations, the cost of the search
 };
+
+// The posterior of `alive` candidates' values over their first `deals` deals,
+// which all of them got, with the prior's `tau` (> 0): each one's mean, in
+// `alive`'s order, and the standard deviation every one shares.
+struct DealPosterior {
+  std::vector<double> mean;
+  double sd = 0;
+};
+DealPosterior deal_posterior(std::span<const SearchedCandidate> candidates,
+                             std::span<const size_t> alive, size_t deals, double tau);
 
 // Searches `root` over the best of `greedy` (every legal move with its greedy
 // value), its deals drawn by `seed`.

@@ -46,9 +46,10 @@
 // with its race, its --search-plies greedy plies over static equity's top
 // --ply-moves and its known-mode cutoff. A line per turn: its "file",
 // "game", "turn", "bag" and "legal" moves, the greedy pass's and the search's
-// leaf evaluations and seconds, the search's "best" and that move's "rank"
-// among the greedy values, and per candidate its "move", "greedy" value and
-// each deal's win value ("deals").
+// leaf evaluations and seconds, the search's "best" (its posterior's pick)
+// and that move's "rank" among the greedy values, the best raw mean
+// ("raw_best"), and per candidate its "move", "greedy" value and each deal's
+// win value ("deals").
 //
 // --measure prefilter: at each --positions turn, DeepBot's prefilter test
 // (agent/deep_bot.h) as a deep_bot generator's DeepBot makes it, in belief
@@ -535,6 +536,7 @@ json::object search_line(const SampledTurn& t, const Options& opt, LeafValues& l
           {"search_seconds", Seconds(t2 - t1).count()},
           {"best", move_notation(req.board, best)},
           {"rank", greedy_rank(greedy, best)},
+          {"raw_best", move_notation(req.board, r.candidates[r.raw_best].move)},
           {"candidates", candidates_json(r, req.board)}};
 }
 

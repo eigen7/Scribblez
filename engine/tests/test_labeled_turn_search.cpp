@@ -5,8 +5,10 @@
 // opponent kept, from the unseen tiles; the race stops the clearly beaten
 // after their first deals; the plies value each mover's candidates in belief
 // mode and the cutoff in known mode; a candidate that empties the bag is
-// valued right after it; and a seed gives one result. Skips without the
-// NWL23 lexicon and HastyBot's leave values.
+// valued right after it; a seed gives one result; and the posterior keeps
+// greedy's ranking until the deals outweigh the prior. Skips without the
+// NWL23 lexicon and HastyBot's leave values, except the posterior's own
+// cases.
 
 #include "agent/agent.h"
 #include "agent/hasty_bot.h"
@@ -173,8 +175,28 @@ Searched search_game(int from, int max_bag, LeafValues& leaf,
   return probe.out;
 }
 
+// The cases that read the deals' raw means turn the prior off.
 LabeledSearchParams small(int plies) {
-  return {.candidates = 6, .deals = 8, .first_deals = 2, .plies = plies, .ply_moves = 5};
+  return {.candidates = 6,
+          .deals = 8,
+          .first_deals = 2,
+          .plies = plies,
+          .ply_moves = 5,
+          .prior_tau = {0.0}};
+}
+
+// Two candidates, greedy's best ahead by 0.01, whose deals put the second
+// ahead by 0.02 on average with each deal's own noise alternating +-`noise`.
+std::vector<SearchedCandidate> trailing_but_ahead(size_t deals, double noise) {
+  std::vector<SearchedCandidate> out{{.move = Move::pass(), .greedy = 0.50, .deals = {}},
+                                     {.move = Move::pass(), .greedy = 0.49, .deals = {}}};
+  for (size_t j = 0; j < deals; ++j) {
+    const float common = 0.4f + 0.02f * float(j % 5);  // the deal's luck, shared
+    const float own = float(j % 2 == 0 ? noise : -noise);
+    out[0].deals.push_back({common, 0.0f, 1.0f - common});
+    out[1].deals.push_back({common + 0.02f + own, 0.0f, 1.0f - common - 0.02f - own});
+  }
+  return out;
 }
 
 TEST(LabeledTurnSearch, ZeroPliesIsTheLeafRightAfterTheCandidateOverEachDealsLeave) {
@@ -265,6 +287,35 @@ TEST(LabeledTurnSearch, ACandidateThatEmptiesTheBagIsValuedRightAfterIt) {
     for (size_t i = 0; i < at0.size(); ++i) EXPECT_EQ(at0[i], at2[i]);
   }
   EXPECT_GT(emptying, 0);
+}
+
+TEST(LabeledTurnSearch, ThePosteriorKeepsGreedysBestUntilTheDealsOutweighThePrior) {
+  const std::vector<size_t> both = {0, 1};
+  // Four noisy deals: the prior holds, and greedy's best stays ahead.
+  const DealPosterior few = deal_posterior(trailing_but_ahead(4, 0.1), both, 4, 0.01);
+  EXPECT_GT(few.mean[0], few.mean[1]);
+  // Four hundred: the deals win.
+  const DealPosterior many = deal_posterior(trailing_but_ahead(400, 0.1), both, 400, 0.01);
+  EXPECT_LT(many.mean[0], many.mean[1]);
+  EXPECT_LT(many.sd, few.sd);
+  // Deals that agree exactly about each candidate decide alone.
+  const DealPosterior exact = deal_posterior(trailing_but_ahead(4, 0.0), both, 4, 0.01);
+  EXPECT_NEAR(exact.mean[1] - exact.mean[0], 0.02, 1e-6);
+  EXPECT_NEAR(exact.sd, 0.0, 1e-6);
+}
+
+TEST(LabeledTurnSearch, ATightPriorPlaysGreedysBestAndRacesTheRestOut) {
+  if (!have_data()) GTEST_SKIP() << "NWL23 data missing";
+  ProbeLeaf leaf;
+  LabeledSearchParams p = small(2);
+  p.prior_tau = {1e-6};
+  const Searched s = search_game(6, INT_MAX, leaf, {p});
+  const LabeledSearch& r = s.results[0];
+  // The greedy values are static equity's order, a unit apart, so the prior
+  // ranks the candidates alone.
+  EXPECT_EQ(r.best, 0u);
+  EXPECT_EQ(r.candidates[0].deals.size(), 8u);
+  for (size_t c = 1; c < r.candidates.size(); ++c) EXPECT_EQ(r.candidates[c].deals.size(), 2u);
 }
 
 TEST(LabeledTurnSearch, ASeedGivesOneResult) {
