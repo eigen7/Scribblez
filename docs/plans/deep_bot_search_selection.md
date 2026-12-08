@@ -1,6 +1,6 @@
 # DeepBot: choosing the search's move through its deals' noise
 
-**Status: proposed 2026-12-07; phase A under way.** This revises how
+**Status: proposed 2026-12-07; phase A read 2026-12-08, PR 1 built.** This revises how
 [deep_bot.md](deep_bot.md)'s labeled-turn search (`sim/labeled_turn_search.h`)
 picks the move DeepBot plays with `--search`. The search's lines and the
 labels it records stay as they are. What each phase measures shapes the next
@@ -204,23 +204,82 @@ well short of what the network could do with it, which phase B shows.
   - **Its limit:** each depth is scored by its own values. The test ranks
     ways of picking at one depth. It cannot rank the depths or show that the
     search beats greedy in play; only games can.
-- **PR 1: the posterior pick and race** as above, with τ by phase A's
-  winner and the candidates' default from its reading.
+  - **The reading** (`/workspace/mount/search-selection/phase_a`, 20 random
+    splits a turn). Gain over greedy's pick in win probability a decision,
+    over greedy's best 25:
+
+    | Plies | Deals | Raw pick | Posterior, τ by bag | Posterior, τ per turn |
+    |---|---|---|---|---|
+    | 1 | 16 | −0.0007 | +0.0004 | +0.0002 |
+    | 1 | 32 | +0.0003 | +0.0005 | +0.0005 |
+    | 1 | 64 | +0.0007 | +0.0007 | +0.0007 |
+    | 2 | 16 | −0.0043 | −0.0000 | +0.0003 |
+    | 2 | 32 | −0.0014 | +0.0004 | +0.0007 |
+    | 2 | 64 | +0.0003 | +0.0010 | +0.0013 |
+
+    Standard errors are 0.0002 to 0.0006.
+    - **The posterior removes the loss.** At 16 deals it is level with
+      greedy at both depths, where the raw pick loses at 2 plies.
+    - **Little more is there to win.** Even at 64 deals the search gains
+      about 0.001 a decision by its own values, near 0.01 of score a game:
+      at 1 ply and at 2 alike, and in every bag range.
+    - **τ by bag size and τ per turn are level** within their errors. PR 1
+      takes the table: a per-turn estimate from a race's first four deals
+      is mostly noise, and the race needs τ then. The table belongs to the
+      value network and is measured again for another.
+    - **τ by bag** (50+, 20 to 49, 1 to 19 tiles): 0.0069, 0.0095 and
+      0.0214 at 1 ply; 0.0087, 0.0123 and 0.0222 at 2. σ, measured per turn,
+      carries the depth's difference: 0.036 to 0.051 at 1 ply, 0.073 to
+      0.085 at 2.
+    - **25 candidates pick as well as 50,** at half the cost.
+    - **The posterior's race** spends 8.5 deals a candidate of 16 at 2
+      plies, where the raw race spends 11.6 (6.8 against 7.7 at 1 ply), and
+      gains as much as the posterior without a race.
+    - **Why the ceiling is low: near its best, greedy agrees with the
+      search.** The disagreement is heavy-tailed (kurtosis 35 to 62): about
+      a fifth of candidates differ by an SD near 0.028, and the rest barely.
+      The large differences are real, since they replicate across the
+      halves at a correlation of 0.83 to 0.88. But they fall on moves greedy
+      already rates well below its best. Of candidates within 0.03 of
+      greedy's best, 1% (1 ply) and 4 to 6% (2 plies) differ by more than
+      0.02, against 10 to 20% of the rest. A normal prior with τ from the
+      whole spread therefore predicts five to ten times the gain measured.
+      A heavy-tailed prior (a mixture of two normals) picks no better.
+    - **The second ply has a signal of its own.** On the same deals, 13.7%
+      of candidates' 2-ply values differ from their 1-ply values by more
+      than 3 standard errors, against 0.3% by chance (a shift's SD about
+      0.011). Among greedy's best 10, the largest shifts mostly favor
+      candidates that keep strong tiles and give them a place on this board:
+      a Z with spots made for it, a blank, a bingo-prone six-tile leave on a
+      board with lanes. That is the lexical foresight the second ply is
+      there for. Near greedy's best the shifts are small, though: their SD is
+      0.005 to 0.008 within 0.03 of the best, and about 1% exceed +0.02. They
+      break near-ties rather than overturn clear choices. Whether that wins
+      games is for the matches.
+- **PR 1: the posterior pick and race,** with τ by bag size at 2 plies'
+  values and 25 candidates.
 - **Match 1 (David launches):** the posterior search at 1 and at 2 plies,
   each against greedy directly. Mirrored pairs cancel the deals' luck there,
-  and "stronger than greedy" is the question. The gains in view are about
-  0.01 to 0.035 of score, so 500 to 1,000 pairs an arm.
+  and "stronger than greedy" is the question. By the search's own values
+  the gain is near 0.01 of score, which a match of a few thousand games
+  cannot resolve. A match tests two other things: that the posterior search
+  is not worse than greedy in real play, and whether real play credits the
+  second ply's lexical foresight more than the cutoff's values do. At 64
+  deals the 2-ply search costs about what today's search does.
 - **B1: measure the raters.** The tool writes each deal's luck under each
   rater above, at N = 16. The readings are the noise each removes, the `n0`
   it leaves, the CPU time per line, and whether the search stays bound by
   the GPU.
 - **B2: the correction in the search (PR 2),** with the rater B1 favors.
-  Then `n0` is recalibrated and match 2 is played.
+  Then `n0` is recalibrated and match 2 is played. Phase A bounds what B
+  can buy: a 16-deal search brought near the 64-deal one's gain, about
+  0.001 a decision, at a quarter of the cost. Its case grows only if a match
+  shows the search's value in play exceeds its own values' reading.
 - **C: the depth.** The two depths are compared in matches at equal cost,
-  where a 1-ply deal costs about half a 2-ply one. To test the setup-play
-  idea directly, take phase A's candidates whose 2-ply value beats their
-  1-ply value by well more than the noise. Check whether they set up a hook
-  or a lane, and whether the line's follow-up uses it.
+  where a 1-ply deal costs about half a 2-ply one. Phase A's first look at
+  the second ply's own signal is above; checking whether the lines'
+  follow-ups use the spots needs the lines' moves, which the tool does not
+  yet write.
 
 ## Open questions
 
