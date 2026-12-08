@@ -13,6 +13,8 @@
 #include <boost/program_options.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <format>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -294,7 +296,79 @@ std::vector<uint32_t> looks(const LabeledSearchParams& params) {
 
 Rollout as_rollout(const Wld& w) { return {.p_win = w[0], .p_draw = w[1], .p_loss = w[2]}; }
 
+// The mean win value of each of `alive` over its first `deals` deals.
+std::vector<double> raw_means(std::span<const SearchedCandidate> candidates,
+                              std::span<const size_t> alive, size_t deals) {
+  std::vector<double> out;
+  for (const size_t c : alive) {
+    double sum = 0;
+    for (size_t j = 0; j < deals; ++j) sum += win_value(candidates[c].deals[j]);
+    out.push_back(sum / double(deals));
+  }
+  return out;
+}
+
+// sigma^2, a deal's own noise in a candidate's value: the spread of `alive`'s
+// win values about each deal's mean over them, which removes the deal's luck
+// common to every candidate, scaled by C / (C - 1) for that mean's share.
+double deal_noise(std::span<const SearchedCandidate> candidates, std::span<const size_t> alive,
+                  size_t deals) {
+  const size_t n = alive.size();
+  if (n < 2 || deals < 2) return 0;
+  std::vector<double> deal_mean(deals, 0.0);
+  for (const size_t c : alive)
+    for (size_t j = 0; j < deals; ++j)
+      deal_mean[j] += win_value(candidates[c].deals[j]) / double(n);
+  double sum = 0;
+  for (const size_t c : alive) {
+    double mean = 0;
+    for (size_t j = 0; j < deals; ++j) mean += win_value(candidates[c].deals[j]) - deal_mean[j];
+    mean /= double(deals);
+    for (size_t j = 0; j < deals; ++j) {
+      const double r = win_value(candidates[c].deals[j]) - deal_mean[j] - mean;
+      sum += r * r;
+    }
+  }
+  return sum / double(n * (deals - 1)) * double(n) / double(n - 1);
+}
+
+// The index in `alive` of the greatest of `values`, the earlier on ties.
+size_t argmax(const std::vector<double>& values) {
+  return size_t(std::max_element(values.begin(), values.end()) - values.begin());
+}
+
+// Stops the `alive` candidates, all with `deals` deals, whose posterior mean
+// is more than `sigmas` standard deviations of a difference below the
+// leader's.
+void stop_the_beaten_posterior(std::span<const SearchedCandidate> candidates, size_t deals,
+                               double tau, double sigmas, std::vector<size_t>* alive) {
+  const DealPosterior post = deal_posterior(candidates, *alive, deals, tau);
+  const double lead = post.mean[argmax(post.mean)];
+  const double margin = sigmas * std::sqrt(2.0) * post.sd;
+  std::vector<size_t> kept;
+  for (size_t i = 0; i < alive->size(); ++i)
+    if (post.mean[i] + margin >= lead) kept.push_back((*alive)[i]);
+  *alive = std::move(kept);
+}
+
 }  // namespace
+
+DealPosterior deal_posterior(std::span<const SearchedCandidate> candidates,
+                             std::span<const size_t> alive, size_t deals, double tau) {
+  const std::vector<double> raw = raw_means(candidates, alive, deals);
+  const double noise = deal_noise(candidates, alive, deals) / double(deals);
+  const double prior = tau * tau;
+  // The share of a candidate's value its deals decide: all of it where they
+  // show no noise of their own, as when every line ended alike or there is a
+  // single deal.
+  const double w = noise > 0 ? prior / (prior + noise) : 1.0;
+  DealPosterior out{.mean = {}, .sd = std::sqrt(w * noise)};
+  for (size_t i = 0; i < alive.size(); ++i) {
+    const double greedy = candidates[alive[i]].greedy;
+    out.mean.push_back(greedy + w * (raw[i] - greedy));
+  }
+  return out;
+}
 
 void LabeledSearchParams::validate() const {
   if (candidates < 1) throw util::CleanException("search: candidates must be positive");
@@ -302,6 +376,15 @@ void LabeledSearchParams::validate() const {
     throw util::CleanException("search: need 1 <= first_deals <= deals");
   if (plies < 0) throw util::CleanException("search: plies must be 0 or more");
   if (ply_moves < 1) throw util::CleanException("search: ply_moves must be positive");
+  if (prior_tau.size() != 1 && prior_tau.size() != 3)
+    throw util::CleanException("search: prior_tau takes one value or three");
+  for (const double tau : prior_tau)
+    if (!(tau >= 0)) throw util::CleanException("search: prior_tau must be 0 or more");
+}
+
+double LabeledSearchParams::tau_at(int bag) const {
+  if (prior_tau.size() == 1) return prior_tau[0];
+  return prior_tau[bag >= 50 ? 0 : bag >= 20 ? 1 : 2];
 }
 
 boost::program_options::options_description labeled_search_options(LabeledSearchParams& p) {
@@ -319,7 +402,16 @@ boost::program_options::options_description labeled_search_options(LabeledSearch
     ("ply-moves", po::value<int>(&p.ply_moves)->default_value(p.ply_moves),
      "static equity's best moves a ply's mover values")  //
     ("race-sigmas", po::value<double>(&p.race_sigmas)->default_value(p.race_sigmas),
-     "paired standard errors below the leader that stop a candidate");
+     "standard errors of a difference below the leader that stop a candidate")  //
+    ("prior-tau",
+     po::value<std::vector<double>>(&p.prior_tau)
+       ->multitoken()
+       ->default_value(p.prior_tau, std::format("{} {} {}", LabeledSearchParams::kPriorTau[0],
+                                                LabeledSearchParams::kPriorTau[1],
+                                                LabeledSearchParams::kPriorTau[2])),
+     "the spread of a candidate's searched value about its greedy value, the prior's: one "
+     "value, or three for a bag of 50 or more tiles, 20 to 49 and fewer; 0 picks by the "
+     "deals' raw means");
   return desc;
 }
 
@@ -342,6 +434,7 @@ LabeledSearch search_labeled_turn(const SearchRoot& root, const std::vector<Cand
     out.candidates.push_back({.move = c.move, .greedy = c.value, .deals = {}});
   out.opp_leaves = ctx.group.opp_leaves;
 
+  const double tau = params.tau_at(root.req.bag_size);
   CandidateRollouts rollouts(cands.size());
   std::vector<size_t> alive(cands.size());
   std::iota(alive.begin(), alive.end(), size_t(0));
@@ -350,16 +443,19 @@ LabeledSearch search_labeled_turn(const SearchRoot& root, const std::vector<Cand
   std::vector<uint32_t> stops = looks(params);
   stops.push_back(uint32_t(params.deals));
   for (const uint32_t next : stops) {
-    if (done > 0) stop_the_beaten(rollouts, params.race_sigmas, keep, &alive);
+    if (done > 0 && tau > 0)
+      stop_the_beaten_posterior(out.candidates, done, tau, params.race_sigmas, &alive);
+    else if (done > 0)
+      stop_the_beaten(rollouts, params.race_sigmas, keep, &alive);
     for (const Line& l : play_deals(alive, done, next, ctx)) {
       out.candidates[l.candidate].deals.push_back(l.value);
       rollouts[l.candidate].push_back(as_rollout(l.value));
     }
     done = next;
   }
-  out.best = alive.front();
-  for (const size_t c : alive)
-    if (out.candidates[c].value() > out.candidates[out.best].value()) out.best = c;
+  out.raw_best = alive[argmax(raw_means(out.candidates, alive, done))];
+  out.best =
+    tau > 0 ? alive[argmax(deal_posterior(out.candidates, alive, done, tau).mean)] : out.raw_best;
   out.leaf_evals = ctx.leaf_evals;
   return out;
 }
