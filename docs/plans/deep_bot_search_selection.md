@@ -361,8 +361,9 @@ well short of what the network could do with it, which phase B shows.
 
   - **The search beats greedy, by about what its values predict.** Every arm
     scores above 0.5, and the 2-ply arms land where the values put them
-    (0.01 at 64 deals, 0.017 at 256), not at twice that. The values' scale
-    in play is about right: the top-4 variant's doubling does not recur.
+    (0.01 at 64 deals, 0.017 at 256). Twice that, the top-4 variant's
+    reading, is not ruled out: the arms share their deals, so pooling them
+    narrows the interval little.
   - **The arms are level with one another.** Four times the deals is
     predicted to add about 0.007, a third of what 1,000 pairs resolve, and
     the match finds +0.002. Resolving it would take about ten times the
