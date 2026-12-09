@@ -1,6 +1,6 @@
 # DeepBot: choosing the search's move through its deals' noise
 
-**Status: proposed 2026-12-07; phase A and B1 read 2026-12-08, PR 1 landed (#591).** This revises how
+**Status: proposed 2026-12-07; phase A, B1 and Match 1 read 2026-12-09, PR 1 landed (#591).** This revises how
 [deep_bot.md](deep_bot.md)'s labeled-turn search (`sim/labeled_turn_search.h`)
 picks the move DeepBot plays with `--search`. The search's lines and the
 labels it records stay as they are. What each phase measures shapes the next
@@ -19,10 +19,11 @@ one. No pass or kill thresholds are fixed in advance.
   results). The rater may read the best play each draw permits on the line's
   board, which the search can afford where self-play could not. **B1 found
   that no rater improves the pick** (below), so the search does not correct.
-- **Settle the depth, one ply or two, in matches** once the first three are
-  in. The second ply is there to see setup plays through to a concrete
-  follow-up, which the value network's lexical blindness may miss; whether its
-  signal outweighs its noise is measured, not assumed.
+- **Search one ply at 64 deals.** Match 1 found two plies, at 64 deals or
+  256, no stronger in play (below), and a 1-ply game costs about a third of
+  a 2-ply one at the same deals. The second ply was there to see setup plays
+  through to a concrete follow-up, which the value network's lexical
+  blindness may miss; at these budgets real play does not credit it.
 
 ## Why
 
@@ -338,6 +339,36 @@ well short of what the network could do with it, which phase B shows.
     differences between moves are smaller than the real ones, and the
     gains measured here are about doubled in play. If it loses where its values say it is level,
     its values misjudge its own picks.
+
+  Read 2026-12-09 (tag `match_arms/search-posterior-vs-greedy`, release 420
+  against itself greedy, 1,000 mirrored pairs an arm, 95% intervals; all
+  three arms on the same deals):
+
+  | Arm | Score against greedy | Spread | Minutes a round of 50 games |
+  |---|---|---|---|
+  | 1 ply, 64 deals | 0.522 ± 0.017 | +3.2 ± 3.1 | about 1.8 |
+  | 2 plies, 64 deals | 0.513 ± 0.016 | −0.3 ± 3.1 | about 6 |
+  | 2 plies, 256 deals | 0.516 ± 0.017 | +1.7 ± 3.2 | about 15 |
+
+  Minutes are the local slot's (28 threads), on a machine shared with the
+  sweeps above, so only their ratios mean much. Paired on the same deals:
+
+  | Difference | Score | Games that never diverged |
+  |---|---|---|
+  | 2 plies at 64 less 1 ply at 64 | −0.009 ± 0.022 | 105 |
+  | 2 plies at 256 less 1 ply at 64 | −0.007 ± 0.022 | 99 |
+  | 2 plies at 256 less 2 plies at 64 | +0.002 ± 0.021 | 174 |
+
+  - **The search beats greedy, by about what its values predict.** Every arm
+    scores above 0.5, and the 2-ply arms land where the values put them
+    (0.01 at 64 deals, 0.017 at 256), not at twice that. The values' scale
+    in play is about right: the top-4 variant's doubling does not recur.
+  - **The arms are level with one another.** Four times the deals is
+    predicted to add about 0.007, a third of what 1,000 pairs resolve, and
+    the match finds +0.002. Resolving it would take about ten times the
+    pairs.
+  - **Real play does not credit the second ply's foresight** beyond its
+    values: it is at best level with 1 ply, at three times the price.
 - **B1: measure the raters** (#594; `/workspace/mount/search-selection/b1`).
   The same 200 turns, greedy's best 25 at 128 deals: at 2 plies with each
   line's lucks, and at 1 ply on the same deals. Each luck is rated against
@@ -395,5 +426,8 @@ well short of what the network could do with it, which phase B shows.
 - **The search's price.** It costs about 130 times greedy per game (7.1 s
   a game against 0.054 s, 28 threads). Each phase
   shows how much of its ceiling the noise was hiding.
-- **Where the gain levels off** past 256 deals, and whether the values'
-  scale in play (Match 1) makes the search worth its price there.
+- **Where the gain levels off** past 256 deals. Match 1 found the values'
+  scale in play about right, so the gain past 64 deals is the small one the
+  values show, and buying it with deals is dear; a cheaper line, valuing
+  every move in one pass of an action-value network (#596), is the other way
+  to buy it.
