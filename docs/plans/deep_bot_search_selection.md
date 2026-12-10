@@ -1,6 +1,6 @@
 # DeepBot: choosing the search's move through its deals' noise
 
-**Status: proposed 2026-12-07; phase A read 2026-12-08, PR 1 landed (#591).** This revises how
+**Status: proposed 2026-12-07; phase A, B1 and Match 1 read 2026-12-09, PR 1 landed (#591).** This revises how
 [deep_bot.md](deep_bot.md)'s labeled-turn search (`sim/labeled_turn_search.h`)
 picks the move DeepBot plays with `--search`. The search's lines and the
 labels it records stay as they are. What each phase measures shapes the next
@@ -17,11 +17,13 @@ one. No pass or kill thresholds are fixed in advance.
 - **Correct each line's value for the luck of its draws** (AIVAT, as
   [deep_bot_luck_correction.md](deep_bot_luck_correction.md) does for game
   results). The rater may read the best play each draw permits on the line's
-  board, which the search can afford where self-play could not.
-- **Settle the depth, one ply or two, in matches** once the first three are
-  in. The second ply is there to see setup plays through to a concrete
-  follow-up, which the value network's lexical blindness may miss; whether its
-  signal outweighs its noise is measured, not assumed.
+  board, which the search can afford where self-play could not. **B1 found
+  that no rater improves the pick** (below), so the search does not correct.
+- **Search one ply at 64 deals.** Match 1 found two plies, at 64 deals or
+  256, no stronger in play (below), and a 1-ply game costs about a third of
+  a 2-ply one at the same deals. The second ply was there to see setup plays
+  through to a concrete follow-up, which the value network's lexical
+  blindness may miss; at these budgets real play does not credit it.
 
 ## Why
 
@@ -177,7 +179,7 @@ expected values.
   on the line's board, by score or by equity. It reads both the board and
   the words.
 
-**Why the best play pays here when it did not in self-play.**
+**Why the best play could pay here when it did not in self-play.**
 
 - **It explains more.** In a 2-ply line, the mover's refill feeds the last
   move before the cutoff, and the opponent's rack feeds its reply. A draw's
@@ -187,7 +189,8 @@ expected values.
   generation, about 67 µs on HastyBot's path and far more for a rack with a
   blank. The search is bound by the GPU: the tool's 128-deal runs kept about
   4 of 28 cores busy. Cheap self-play is the reverse, with move generation
-  and encoding a large share of a game's cost.
+  and encoding a large share of a game's cost. B1's raters, built for
+  measuring rather than speed, cost more than the search itself (below).
 - **It needs fewer samples.** The sample mean adds `Var(rating) / N`, so N
   near 16 loses little. Drawing the samples with common random numbers across
   candidates makes most of that noise cancel in their comparisons.
@@ -296,6 +299,31 @@ well short of what the network could do with it, which phase B shows.
       outweigh `n0` (15 to 73).
     - **The 64-deal readings agree** (+0.0007 here, +0.0010 in phase A, with
       most deals shared).
+  - **The moves each ply values** (`/workspace/mount/search-selection/ply_moves`):
+    the same turns and candidates at 2 plies and 256 deals, with each ply's
+    mover valuing static equity's top 20 or top 10 rather than its top 50.
+    Each setting picks with its own deals, and every pick is scored on deals
+    256 to 511 of the 512-deal run above, which values the top 50:
+
+    | Deals | Top 50 | Top 20 | Top 10 |
+    |---|---|---|---|
+    | 16 | −0.0000 | −0.0000 | −0.0001 |
+    | 32 | +0.0002 | +0.0002 | +0.0003 |
+    | 64 | +0.0006 | +0.0006 | +0.0006 |
+    | 128 | +0.0011 | +0.0010 | +0.0010 |
+    | 256 | +0.0017 | +0.0012 | +0.0013 |
+    | Value-network calls a line | 96 | 39 | 20 |
+
+    Standard errors are 0.0002 to 0.0004.
+    - **Ten moves a ply pick as well as 50, deal for deal, through 128
+      deals,** at a fifth of the value-network calls. At 256 deals they fall
+      behind by 0.0004 ± 0.0002.
+    - **At equal calls, fewer moves and more deals win.** The top 10 at 256
+      deals gains 0.0006 ± 0.0002 more than the top 50 at 64, and ties the
+      top 50 at 128 with less than half its calls.
+    - **So the moves a line considers are not what limits the search;** its
+      deals are. Valuing every legal move would mainly buy speed. Wall time
+      was not measured: the runs shared the machine with Match 1.
 - **PR 1: the posterior pick and race,** with τ by bag size at 2 plies'
   values and 25 candidates.
 - **Match 1 (David launches):** the posterior search against greedy
@@ -311,17 +339,80 @@ well short of what the network could do with it, which phase B shows.
     differences between moves are smaller than the real ones, and the
     gains measured here are about doubled in play. If it loses where its values say it is level,
     its values misjudge its own picks.
-- **B1: measure the raters.** The tool writes each deal's luck under each
-  rater above, at N = 16. The readings are the noise each removes, the `n0`
-  it leaves, the CPU time per line, and whether the search stays bound by
-  the GPU.
-- **B2: the correction in the search (PR 2),** with the rater B1 favors.
-  Then `n0` is recalibrated and match 2 is played. The correction has mean
-  zero, so it leaves τ alone, and removing a share of σ² is worth as much as
-  adding deals in proportion: halving σ² makes each deal count as two. With
-  the gain growing about 0.0005 a doubling, each halving of σ² is worth
-  about 0.0005 a decision at a fixed cost, or the same gain at half the
-  cost.
+
+  Read 2026-12-09 (tag `match_arms/search-posterior-vs-greedy`, release 420
+  against itself greedy, 1,000 mirrored pairs an arm, 95% intervals; all
+  three arms on the same deals):
+
+  | Arm | Score against greedy | Spread | Minutes a round of 50 games |
+  |---|---|---|---|
+  | 1 ply, 64 deals | 0.522 ± 0.017 | +3.2 ± 3.1 | about 1.8 |
+  | 2 plies, 64 deals | 0.513 ± 0.016 | −0.3 ± 3.1 | about 6 |
+  | 2 plies, 256 deals | 0.516 ± 0.017 | +1.7 ± 3.2 | about 15 |
+
+  Minutes are the local slot's (28 threads), on a machine shared with the
+  sweeps above, so only their ratios mean much. Paired on the same deals:
+
+  | Difference | Score | Games that never diverged |
+  |---|---|---|
+  | 2 plies at 64 less 1 ply at 64 | −0.009 ± 0.022 | 105 |
+  | 2 plies at 256 less 1 ply at 64 | −0.007 ± 0.022 | 99 |
+  | 2 plies at 256 less 2 plies at 64 | +0.002 ± 0.021 | 174 |
+
+  - **The search beats greedy, by about what its values predict.** Every arm
+    scores above 0.5, and the 2-ply arms land where the values put them
+    (0.01 at 64 deals, 0.017 at 256). Twice that, the top-4 variant's
+    reading, is not ruled out: the arms share their deals, so pooling them
+    narrows the interval little.
+  - **The arms are level with one another.** Four times the deals is
+    predicted to add about 0.007, a third of what 1,000 pairs resolve, and
+    the match finds +0.002. Resolving it would take about ten times the
+    pairs.
+  - **Real play does not credit the second ply's foresight** beyond its
+    values: it is at best level with 1 ply, at three times the price.
+- **B1: measure the raters** (#594; `/workspace/mount/search-selection/b1`).
+  The same 200 turns, greedy's best 25 at 128 deals: at 2 plies with each
+  line's lucks, and at 1 ply on the same deals. Each luck is rated against
+  16 samples and against 64. The share of σ² each rater removes, with 64:
+
+  | Rater | 2 plies | 2 plies, fitted | 1 ply |
+  |---|---|---|---|
+  | table | 13% | 13% | 0% |
+  | draw network | 15% | 16% | −2% |
+  | best score | 16% | 26% | 44% |
+  | best equity | 23% | 30% | 49% |
+  | all four, fitted | | 38% | 51% |
+
+  σ before correction is 0.079 at 2 plies and 0.042 at 1. "Fitted" weights
+  each luck by least squares on the noise rather than by 1.
+  - **The raters that read the board remove the most.** At 1 ply best
+    equity halves σ², so a corrected deal counts as two. Table and network
+    remove nothing there: they rate the opponent's fill alike for every
+    candidate, so the deals already cancel it, as expected. At 2 plies the
+    fitted weights favor them on the mover's refill (1.1 to 1.2) and best
+    equity on the opponent's fill (1.1). Sixteen samples remove nearly as
+    much as 64. τ is unchanged, as the correction's zero mean promises.
+  - **None improves the pick.** Picking with corrected deals and scoring
+    with the other half uncorrected, the gain over the uncorrected pick is
+    at most +0.0002 ± 0.0002, for every rater, at 16, 32 and 64 deals and at
+    both depths. With the gain past 64 deals, removing 38% of σ² would be
+    worth about 0.0003 a decision if the noise it removes were spread evenly
+    over candidates.
+  - **It is not.** The pick turns on the candidates near greedy's best,
+    whose lines already share most of their luck through the common deals:
+    a deal's noise in a candidate's difference from greedy's best has an SD
+    of 0.052 at 2 plies within 0.01 of the best, against 0.16 beyond 0.1.
+    The corrections remove a quarter to two thirds of that difference's
+    variance beyond 0.03, but add to it within 0.01: all four fitted add
+    14% at 2 plies and 21% at 1, and best equity alone multiplies it by 2.6
+    at 2 plies. Weights fitted by distance from greedy's best gain
+    +0.0003 ± 0.0002 at 2 plies and 64 deals, and nothing at 1.
+  - **Its cost:** every rater with 64 samples took 4.5 ms a line (28 threads,
+    alongside Match 1), 1.5 times the search's own 2.9 ms a line in the same
+    run. The best plays dominate: every play of 65 racks, for each of a
+    line's two draws, with each play's equity.
+- **B2, the correction in the search, is not built.** It would correct the
+  comparisons the pick does not need and blur the ones it does.
 - **C: the depth.** The two depths are compared in matches at equal cost,
   where a 1-ply deal costs about half a 2-ply one. Phase A's first look at
   the second ply's own signal is above; checking whether the lines'
@@ -333,10 +424,11 @@ well short of what the network could do with it, which phase B shows.
 - **Allocation by the posterior,** the PUCT-like half: deals go to the
   candidates that could still be best, in place of the race's fixed
   doublings.
-- **The opponent's leave**, drawn from the belief rather than the bag, could
-  take a correction of its own.
 - **The search's price.** It costs about 130 times greedy per game (7.1 s
   a game against 0.054 s, 28 threads). Each phase
   shows how much of its ceiling the noise was hiding.
-- **Where the gain levels off** past 256 deals, and whether the values'
-  scale in play (Match 1) makes the search worth its price there.
+- **Where the gain levels off** past 256 deals. Match 1 found the values'
+  scale in play about right, so the gain past 64 deals is the small one the
+  values show, and buying it with deals is dear; a cheaper line, valuing
+  every move in one pass of an action-value network (#596), is the other way
+  to buy it.

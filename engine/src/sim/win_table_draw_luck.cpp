@@ -25,6 +25,13 @@ float logit(float p) {
 
 double sigmoid(float x) { return 1.0 / (1.0 + std::exp(-double(x))); }
 
+// The actual draw's rating, the first, less the samples' mean.
+float luck_of(std::span<const float> ratings) {
+  double sum = 0.0;
+  for (size_t s = 1; s < ratings.size(); ++s) sum += ratings[s];
+  return ratings[0] - float(sum / double(ratings.size() - 1));
+}
+
 }  // namespace
 
 float rack_value(const Rack& rack) {
@@ -78,18 +85,18 @@ RefillLuck WinTableDrawLuck::rate(const RefillDraw& draw, std::mt19937_64& rng) 
     }
   }
   std::vector<float> ratings(draws.size());
-  double sum = 0.0;
-  for (size_t s = 0; s < draws.size(); ++s) {
-    ratings[s] = rating(draw, draws[s]);
-    if (s > 0) sum += ratings[s];
-  }
-  out.baseline = ratings[0] - float(sum / samples_);
-  if (network_) out.network = network_luck(draw, draws.data(), ratings.data());
+  for (size_t s = 0; s < draws.size(); ++s) ratings[s] = rating(draw, draws[s]);
+  out.baseline = luck_of(ratings);
+  if (network_) out.network = luck_of(network_ratings(draw, draws, ratings));
   return out;
 }
 
-float WinTableDrawLuck::network_luck(const RefillDraw& draw, const Rack* draws,
-                                     const float* ratings) const {
+std::array<float, nn::kDrawRatings> WinTableDrawLuck::network_ratings(
+  const RefillDraw& draw, std::span<const Rack> draws, std::span<const float> ratings) const {
+  if (!network_) throw util::Exception("draw luck: no draw network to rate with");
+  if (draws.size() != size_t(nn::kDrawRatings) || ratings.size() != draws.size())
+    throw util::Exception("draw luck: the network rates {} draws, got {}", nn::kDrawRatings,
+                          draws.size());
   std::vector<float> context(ValueNetInputEncoder::kInputFloats);
   ValueNetInputEncoder::encode({.board = draw.board,
                                 .my_leave = draw.leave,
@@ -105,9 +112,9 @@ float WinTableDrawLuck::network_luck(const RefillDraw& draw, const Rack* draws,
     base[size_t(s)] = logit(ratings[s]);
   }
   network_->rate(context.data(), counts.data(), base.data(), logits.data());
-  double sum = 0.0;
-  for (size_t s = 1; s < logits.size(); ++s) sum += sigmoid(logits[s]);
-  return float(sigmoid(logits[0]) - sum / samples_);
+  std::array<float, nn::kDrawRatings> out{};
+  for (size_t s = 0; s < out.size(); ++s) out[s] = float(sigmoid(logits[s]));
+  return out;
 }
 
 }  // namespace scribblez
