@@ -7,6 +7,7 @@
 #include "lexicon/leave_values.h"
 #include "util/assert.h"
 #include "util/exception.h"
+#include "util/math.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -108,6 +109,9 @@ DataLoader::SidecarKeys sidecar_keys(const DataLoader::Params& params) {
     keys.belief_leave_values = &HastyEquity::instance().leave_values().content_hash();
   }
   keys.luck = params.task == DecodeTask::kValueNet;
+  keys.action_values = BlockDecoder::reads_action_values(params.task);
+  if (keys.action_values && !params.read_beliefs)
+    throw util::Exception("DataLoader: an action-value task reads its rows' beliefs");
   return keys;
 }
 
@@ -125,6 +129,22 @@ DataLoader::DataFile::DataFile(const std::string& path, int64_t num_games, int64
   first_turns_ = std::move(idx.first_turn);
   num_positions_ = cumulative_turns_.back();
   check_sidecars(idx.metas);
+  if (keys_.action_values) index_labeled_turns(idx.metas);
+}
+
+void DataLoader::DataFile::index_labeled_turns(const std::vector<GameMetadata>& metas) {
+  const std::string sidecar = action_value_path_of(path_);
+  const std::vector<ActionValueTurn> turns = read_action_value_turns(
+    sidecar, uint32_t(num_games_), forgone_slog_binding(metas.data(), uint32_t(num_games_)));
+  action_values_size_ = int64_t(std::filesystem::file_size(sidecar));
+  std::fill(cumulative_turns_.begin(), cumulative_turns_.end(), 0);
+  labeled_turns_.clear();
+  for (const ActionValueTurn& t : turns) {
+    labeled_turns_.push_back({t.game, t.turn});
+    ++cumulative_turns_[t.game + 1];
+  }
+  std::partial_sum(cumulative_turns_.begin(), cumulative_turns_.end(), cumulative_turns_.begin());
+  num_positions_ = cumulative_turns_.back();
 }
 
 void DataLoader::DataFile::check_sidecars(const std::vector<GameMetadata>& metas) {
@@ -151,6 +171,7 @@ void DataLoader::DataFile::check_sidecars(const std::vector<GameMetadata>& metas
 DataLoader::DataFile::~DataFile() { unload(); }
 
 GameTurn DataLoader::DataFile::sample_to_game_turn(int64_t sample_index) const {
+  if (keys_.action_values) return labeled_turns_[size_t(sample_index)];
   // The game is the last g with cumulative_turns_[g] <= sample_index.
   auto it = std::upper_bound(cumulative_turns_.begin(), cumulative_turns_.end(), sample_index);
   int64_t g = (it - cumulative_turns_.begin()) - 1;
@@ -189,6 +210,8 @@ bool DataLoader::DataFile::load_sidecars() {
         std::make_unique<BeliefSidecar>(belief_path_of(path_), buffer_, *keys_.belief_leave_values);
     }
     if (luck_size_ > 0) luck_ = std::make_unique<LuckSidecar>(luck_path_of(path_), buffer_);
+    if (keys_.action_values)
+      action_values_ = std::make_unique<ActionValueSidecar>(action_value_path_of(path_), buffer_);
     return true;
   } catch (const std::exception& e) {
     std::cerr << "DataLoader: " << e.what() << "\n";
@@ -204,6 +227,7 @@ int64_t DataLoader::DataFile::unload() {
   forgone_.reset();
   belief_.reset();
   luck_.reset();
+  action_values_.reset();
   lock.unlock();
   cv_.notify_all();
   return resident_size();
@@ -675,6 +699,8 @@ void DataLoader::SamplingManager::build_augments(const EpochConfig& config) {
     std::bernoulli_distribution coin(config.hide_private_fraction);
     for (RowAugment& a : augments_) a.hide_private = coin(hide_rng);
   }
+  for (size_t i = 0; i < augments_.size(); ++i)
+    augments_[i].seed = util::splitmix64(config.seed ^ util::splitmix64(i + 1));
   if (config.belief_fraction > 0) {
     std::mt19937_64 belief_rng(config.seed ^ 0xBE11EF5EEDULL);
     std::bernoulli_distribution coin(config.belief_fraction);

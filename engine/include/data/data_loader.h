@@ -28,6 +28,7 @@
 //   WorkManager     hands WorkUnits to the WorkerThreads
 //   SamplingManager builds the shuffled epoch plan and slices it into batches
 
+#include "data/action_value_log.h"
 #include "data/belief_log.h"
 #include "data/block_decoder.h"
 #include "data/forgone_play_log.h"
@@ -63,8 +64,9 @@ class DataLoader {
     int num_worker_threads = 4;
     int num_prefetch_threads = 2;
     // A task with a belief mode (BlockDecoder::has_belief_mode): register each
-    // file's .belief sidecar, which an epoch's belief_fraction needs. Its leave
-    // values are HastyEquity's, which must be initialized.
+    // file's .belief sidecar, which an epoch's belief_fraction needs, and an
+    // action-value task's rows always. Its leave values are HastyEquity's,
+    // which must be initialized.
     bool read_beliefs = false;
   };
 
@@ -142,6 +144,9 @@ class DataLoader {
     // A value network row's luck target reads the .slog's .luck sidecar where
     // there is one, and is 0 where there is none.
     bool luck = false;
+    // An action-value task's rows are the turns the .actionvalues sidecar
+    // labels, which they read.
+    bool action_values = false;
   };
 
   class DataFile {
@@ -156,7 +161,9 @@ class DataLoader {
     const std::string& path() const { return path_; }
     int64_t num_positions() const { return num_positions_; }
     // Bytes resident while loaded: the body and its sidecars.
-    int64_t resident_size() const { return file_size_ + forgone_size_ + belief_size_ + luck_size_; }
+    int64_t resident_size() const {
+      return file_size_ + forgone_size_ + belief_size_ + luck_size_ + action_values_size_;
+    }
     bool is_loaded() const;
 
     // Blocking.
@@ -171,7 +178,9 @@ class DataLoader {
 
     // The loaded sidecars, null where rows do not read one. Valid while
     // buffer() is non-null.
-    Sidecars sidecars() const { return {forgone_.get(), belief_.get(), luck_.get()}; }
+    Sidecars sidecars() const {
+      return {forgone_.get(), belief_.get(), luck_.get(), action_values_.get()};
+    }
 
     GameTurn sample_to_game_turn(int64_t sample_index) const;
 
@@ -185,6 +194,8 @@ class DataLoader {
    private:
     // Checks each sidecar's header against the file's game table.
     void check_sidecars(const std::vector<GameMetadata>& metas);
+    // Replaces the row index with the .actionvalues sidecar's labeled turns.
+    void index_labeled_turns(const std::vector<GameMetadata>& metas);
     // Loads the sidecars beside the body just read; false (logged) on failure.
     bool load_sidecars();
 
@@ -196,9 +207,11 @@ class DataLoader {
     int64_t forgone_size_ = 0;
     int64_t belief_size_ = 0;
     int64_t luck_size_ = 0;  // 0 without a .luck to read
+    int64_t action_values_size_ = 0;
     std::unique_ptr<ForgoneSidecar> forgone_;
     std::unique_ptr<BeliefSidecar> belief_;
     std::unique_ptr<LuckSidecar> luck_;
+    std::unique_ptr<ActionValueSidecar> action_values_;
 
     // cumulative_turns_[g] is game g's first row index; the extra last entry is
     // num_positions_.
@@ -206,6 +219,10 @@ class DataLoader {
 
     // The turn that game g's first row stands for: its row_turns begin.
     std::vector<uint8_t> first_turns_;
+
+    // An action-value task's rows, in game and turn order, in place of
+    // first_turns_'s runs.
+    std::vector<GameTurn> labeled_turns_;
 
     mutable std::mutex mutex_;
     mutable std::condition_variable cv_;

@@ -3,6 +3,7 @@
 #include "agent/agent.h"
 #include "belief/leave_params.h"
 #include "belief/leave_sampler.h"
+#include "data/action_value_log.h"
 #include "data/belief_log.h"
 #include "data/binary_log.h"
 #include "data/block_decoder.h"
@@ -20,6 +21,7 @@
 #include "sim/sim_runner.h"
 #include "sim/win_pct_table.h"
 #include "sim/win_table_feature.h"
+#include "training/action_value_task.h"
 #include "training/draw_value_task.h"
 #include "training/footprint_collapse.h"
 #include "training/position_eval_analysis.h"
@@ -200,6 +202,27 @@ const ScribblezShape kDrawValueTargetShapes[] = {
   {nullptr, nullptr, 0, 0},
 };
 
+// The action-value tasks' shapes (training/action_value_task.h).
+constexpr int kMoveFloatsDim = scribblez::ActionValueMoveEncoder::kFloats;
+
+template <typename Task>
+struct ActionValueShapes {
+  static constexpr int kMovesDims[2] = {Task::kMoveSlots, kMoveFloatsDim};
+  static constexpr int kSlotDims[1] = {Task::kMoveSlots};
+  static constexpr ScribblezShape kInput[] = {
+    {"input_spatial", kValueNetSpatialDims, 3, -1},
+    {"input_scalar", kValueNetScalarDims, 1, -1},
+    {"input_moves", kMovesDims, 2, -1},
+    {nullptr, nullptr, 0, 0},
+  };
+  static constexpr ScribblezShape kTarget[] = {
+    {"move_value", kSlotDims, 1, 0},
+    {"move_valid", kSlotDims, 1, 1},
+    {"legal_moves", kScalarTargetDims, 1, 2},
+    {nullptr, nullptr, 0, 0},
+  };
+};
+
 const ScribblezShape kValueNetTargetShapes[] = {
   {scribblez::WldTarget::kName, scribblez::WldTarget::kDims, 1, 0},
   {scribblez::ScoreDiffTarget::kName, scribblez::ScoreDiffTarget::kDims, 1, 1},
@@ -226,6 +249,10 @@ std::optional<scribblez::binlog::DecodeTask> decode_task(int code) {
       return DecodeTask::kValueNet;
     case 4:
       return DecodeTask::kDrawValue;
+    case 5:
+      return DecodeTask::kActionValue;
+    case 6:
+      return DecodeTask::kActionValueEval;
   }
   return std::nullopt;
 }
@@ -234,7 +261,8 @@ std::optional<scribblez::binlog::DecodeTask> decode_task(int code) {
 // the value network task. Throws if they cannot load.
 void prepare_task(scribblez::binlog::DecodeTask task) {
   if (task == scribblez::binlog::DecodeTask::kValueNet ||
-      task == scribblez::binlog::DecodeTask::kDrawValue) {
+      task == scribblez::binlog::DecodeTask::kDrawValue ||
+      scribblez::binlog::BlockDecoder::reads_action_values(task)) {
     scribblez::HastyEquity::ensure_initialized(scribblez::Lexicon::instance().name());
   }
 }
@@ -261,6 +289,12 @@ TaskShapes task_shapes(const ScribblezSession* s, int code) {
       return {kValueNetInputShapes, kValueNetTargetShapes};
     case DecodeTask::kDrawValue:
       return {kDrawValueInputShapes, kDrawValueTargetShapes};
+    case DecodeTask::kActionValue:
+      return {ActionValueShapes<scribblez::ActionValueTrainTask>::kInput,
+              ActionValueShapes<scribblez::ActionValueTrainTask>::kTarget};
+    case DecodeTask::kActionValueEval:
+      return {ActionValueShapes<scribblez::ActionValueEvalTask>::kInput,
+              ActionValueShapes<scribblez::ActionValueEvalTask>::kTarget};
   }
   return {nullptr, nullptr};
 }
@@ -357,12 +391,17 @@ int ScribblezSession::decode_rows(int task, const char* path, const int64_t* gam
       forgone.emplace(scribblez::forgone_path_of(path), buf.data(), spec.dict->content_hash());
     }
     std::optional<scribblez::BeliefSidecar> belief;
-    if (reads_belief) {
+    const bool reads_action_values = BlockDecoder::reads_action_values(*t);
+    if (reads_belief || reads_action_values) {
       belief.emplace(scribblez::belief_path_of(path), buf.data(),
                      scribblez::HastyEquity::instance().leave_values().content_hash());
     }
+    std::optional<scribblez::ActionValueSidecar> action_values;
+    if (reads_action_values)
+      action_values.emplace(scribblez::action_value_path_of(path), buf.data());
     const scribblez::binlog::Sidecars sidecars{forgone ? &*forgone : nullptr,
-                                               belief ? &*belief : nullptr};
+                                               belief ? &*belief : nullptr, nullptr,
+                                               action_values ? &*action_values : nullptr};
     BlockDecoder decoder(spec, *t);
     const int64_t row_floats = BlockDecoder::row_floats_for(*t, spec);
     for (int64_t j = 0; j < n; ++j) {

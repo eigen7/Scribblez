@@ -18,6 +18,8 @@
 
 namespace scribblez {
 
+class ActionValueSidecar;
+class Dictionary;
 class ForgoneSidecar;
 class LuckSidecar;
 
@@ -28,6 +30,7 @@ struct Sidecars {
   const ForgoneSidecar* forgone = nullptr;
   const BeliefSidecar* belief = nullptr;
   const LuckSidecar* luck = nullptr;  // a value network row's, where its .slog has one
+  const ActionValueSidecar* action_values = nullptr;  // an action-value row's
 };
 
 // Which training task a decoder emits. This fixes the row layout and, in the
@@ -45,12 +48,32 @@ struct Sidecars {
 //   kDrawValue      -- DrawValueTask rows; one per eligible turn, for the
 //                      refill after its move. Its labels are the game's
 //                      outcome from the drawer's side.
+//   kActionValue    -- ActionValueTrainTask rows; one per turn the
+//                      .actionvalues sidecar labels, always pre-move and in
+//                      belief mode. Its labels are the moves' values.
+//   kActionValueEval -- kActionValue's rows as ActionValueEvalTask's, with
+//                      room for every legal move of all but the rarest turns.
 enum class DecodeTask {
   kPositionEval,
   kRackInference,
   kPublicRackInference,
   kValueNet,
-  kDrawValue
+  kDrawValue,
+  kActionValue,
+  kActionValueEval
+};
+
+// The position before a turn of a .slog's game, from its mover's side, as an
+// action-value row reads it.
+struct ReplayedTurn {
+  const Board* board = nullptr;  // with its move-generation caches built
+  const Rack* rack = nullptr;    // the mover's
+  int my_score = 0;
+  int opp_score = 0;
+  int bag = 0;
+  // The mover's belief about the opponent's leave, from the .belief sidecar;
+  // null where the sidecar has none (BlockDecoder::opp_leave_override).
+  const belief::LeaveSummary* opp_belief = nullptr;
 };
 
 class BlockDecoder {
@@ -80,6 +103,9 @@ class BlockDecoder {
 
   // Whether `task` rows read the .slog's .forgone sidecar.
   static bool reads_forgone(DecodeTask task);
+  // Whether `task` rows are the turns the .slog's .actionvalues sidecar
+  // labels, which they read, with its .belief.
+  static bool reads_action_values(DecodeTask task);
   // Whether `task` rows can read the .slog's .belief sidecar: those whose
   // RowAugment::opp_leave is not kOppLeaveTrue must.
   static bool has_belief_mode(DecodeTask task);
@@ -110,6 +136,13 @@ class BlockDecoder {
   // until this decoder is next used.
   const Board& replay_board(const char* buf, uint32_t game_idx, uint32_t turn_idx);
 
+  // The position before turn `turn_idx`'s move with the mover's belief from
+  // `belief`, as an action-value row encodes it: what the sidecar's labels
+  // value the moves under (action_value_sidecar_tool). Valid until this
+  // decoder is next used.
+  ReplayedTurn replay_turn(const char* buf, const std::string& path, uint32_t game_idx,
+                           uint32_t turn_idx, const BeliefSidecar& belief, const Dictionary& dict);
+
   // The view of game `game_idx` of `buf`, for consumers that read the game's
   // record beside a replayed position (e.g. the move it played there). Valid
   // until this decoder is next used.
@@ -131,6 +164,11 @@ class BlockDecoder {
   OppLeaveOverride opp_leave_override(const char* buf, const std::string& path, uint32_t game_idx,
                                       uint32_t turn_idx, int opp_leave,
                                       const BeliefSidecar* belief);
+  // An action-value `Task`'s row of `g`'s turn `turn_idx`, written to `out`.
+  template <typename Task>
+  void decode_action_value_row(const char* buf, const std::string& path, const GameLog& g,
+                               uint32_t game_idx, uint32_t turn_idx, RowAugment augment, float* out,
+                               const Sidecars& sidecars);
   // The draw network's row of the refill after `g`'s turn `turn_idx`
   // (training/draw_value_task.h), written to `out`.
   void decode_draw_row(const GameLog& g, uint32_t game_idx, uint32_t turn_idx, bool transpose,

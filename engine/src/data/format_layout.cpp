@@ -1,9 +1,11 @@
 #include "data/format_layout.h"
 
+#include "data/action_value_log.h"
 #include "data/belief_log.h"
 #include "data/binary_log.h"
 #include "data/luck_log.h"
 #include "data/prefilter_log.h"
+#include "encoding/action_value_move_encoder.h"
 #include "encoding/input_encoder.h"
 #include "encoding/value_net_input_encoder.h"
 #include "game/glyph.h"
@@ -14,6 +16,7 @@
 #include "sim/sim_runner.h"
 #include "sim/win_pct_table.h"
 #include "sim/win_table_feature.h"
+#include "training/action_value_task.h"
 #include "training/rack_inference_task.h"
 #include "training/training_targets.h"
 #include "util/metaprogramming.h"
@@ -142,6 +145,8 @@ json::object build_structs() {
   s["LuckFileHeader"] = struct_json<LuckFileHeader>();
   s["LuckEntry"] = struct_json<LuckEntry>();
   s["BeliefFileHeader"] = struct_json<BeliefFileHeader>();
+  s["ActionValueFileHeader"] = struct_json<ActionValueFileHeader>();
+  s["ActionValueTurn"] = struct_json<ActionValueTurn>();
   return s;
 }
 
@@ -194,6 +199,22 @@ json::object build_constants() {
                     {"scalar_floats", ValueNet::kScalarFloats},
                     {"leave_value_scale", ValueNet::kLeaveValueScale},
                     {"count_scale", ValueNet::kCountScale}};
+  // The action-value rows (training/action_value_task.h): each move's floats
+  // (encoding/action_value_move_encoder.h), and the slots of the training and
+  // evaluation tasks; and the .actionvalues sidecar (data/action_value_log.h).
+  using MoveEncoder = ActionValueMoveEncoder;
+  c["action_value"] = {{"magic", kActionValueMagic},
+                       {"version", kActionValueVersion},
+                       {"extension", kActionValueExtension},
+                       {"square0", MoveEncoder::kSquare0},
+                       {"glyph0", MoveEncoder::kGlyph0},
+                       {"score", MoveEncoder::kScore},
+                       {"leave_value", MoveEncoder::kLeaveValue},
+                       {"exchange", MoveEncoder::kExchange},
+                       {"move_floats", MoveEncoder::kFloats},
+                       {"score_scale", MoveEncoder::kScoreScale},
+                       {"train_slots", ActionValueTrainTask::kMoveSlots},
+                       {"eval_slots", ActionValueEvalTask::kMoveSlots}};
   // LeaveValueArrays' tile codes (lexicon/leave_value_arrays.h).
   c["leave_value_arrays"] = {{"max_length", kLeaveArraysMaxLength},
                              {"copies_per_tile", LeaveValueArrays::kCopiesPerTile},

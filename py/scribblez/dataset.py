@@ -7,6 +7,7 @@ import numpy as np
 import torch
 
 from .ffi import (
+    BELIEF_TASKS,
     NativeDataLoader,
     read_file_header,
     task_input_shapes,
@@ -95,7 +96,11 @@ class SlogDataset:
             raise FileNotFoundError(f"No .slog files in {dirs}")
 
         self._loader = NativeDataLoader(
-            memory_budget, num_workers, num_prefetch, task=task, read_beliefs=belief_fraction > 0
+            memory_budget,
+            num_workers,
+            num_prefetch,
+            task=task,
+            read_beliefs=belief_fraction > 0 or task in BELIEF_TASKS,
         )
         self._num_games = 0
         for path in slog_files:

@@ -51,6 +51,9 @@ struct RowAugment {
   // kOppLeaveBelief or a stored draw's index. The decoder resolves it into an
   // OppLeaveOverride.
   int opp_leave = kOppLeaveTrue;
+  // Seeds a row's own draws: an action-value row's sample of the moves beyond
+  // its slots.
+  uint64_t seed = 0;
 };
 
 // What a value network row reads in place of the opponent's true leave: a belief
