@@ -1,6 +1,7 @@
 # DeepBot: an action-value network
 
-**Status: proposed 2026-12-08; phase 1 being built 2026-12-13.** This adds
+**Status: proposed 2026-12-08; phase 1 built into the `deep_bot` workload
+2026-12-13.** This adds
 a network to [deep_bot.md](deep_bot.md)'s DeepBot that values every legal
 move of a position in one call. Phase 0's profiles wait for the container to
 be allowed the GPU's performance counters and `perf_event`. What each phase measures shapes the next one. No pass or kill
@@ -12,17 +13,19 @@ thresholds are fixed in advance.
   mover's whole rack, and gives a value for each legal move. It is trained to
   reproduce the value network's value of each move's afterstate: a student
   of the value network, not a network trained on game outcomes (Labels,
-  below). Its labels come from the value network of the generation before.
+  below). It trains generationally in the `deep_bot` workload, beside the
+  value network it learns from.
 - **The aim is speed.** A decision costs one trunk row plus a cheap head
   row per legal move, in place of the 10 to 50 full value network rows it
   costs today. Finding moves static equity ranks low is not counted on.
 - **Where it runs is decided by measurement:** a cost model over a few
   measured constants picks among three layouts, from move generation on the
   CPU to search lines that stay on the GPU between plies.
-- **The head's form is settled offline first.** A head that scores each move
-  from a sum of per-square embeddings can be fused into the GPU move
-  generator; a head that reads each move as a token cannot. Which of the two
-  ranks moves well enough decides which layouts are open.
+- **The head's form is settled first,** by the workload's readings. A head
+  that scores each move from a sum of per-square embeddings can be fused
+  into the GPU move generator; a head that reads each move as a token
+  cannot. Which of the two ranks moves well enough decides which layouts are
+  open.
 
 ## Why
 
@@ -171,13 +174,23 @@ speed. One network with both heads, its afterstate head teaching its
 per-move head, would be a single model and export; it is an ablation once
 two networks work (Open questions).
 
-**From the value network of the generation before.** Self-play's prefilter
-test already values every legal move on a random share of turns (4.8% by
-default, with a rule that leaves some moves of racks with a blank
-unvalued). The labels are those values. Its record keeps only their summary
-and the games it missed, so recording each move's value is new. A
-generation's action-value network learns from the value network that played
-its games.
+**From the release that played the games.** Self-play's prefilter test
+already values every legal move on a random share of turns (4.8% by
+default, about one turn a game). The labels are those values: the test
+turn hands them to the game with its record, and the .slog writer files
+them. A generation's labels come from the value network that played its
+games, at most a training window behind the student.
+
+- **What the test skips, the labels skip.** The test leaves unvalued a play
+  of a blank 40 or more points below the turn's best score (the blank rule),
+  about a third of all legal moves, and never tests a rack with both blanks.
+  Serving the network applies the same rule, so it never ranks a move it
+  never learned. Valuing those moves too would cost about 1.6 times a test
+  turn's value network rows: by mse-net-1's move counts, roughly a quarter
+  more of self-play's value network work.
+- **Only turns that have a belief.** The writer keeps the turns the chunk's
+  `.belief` sidecar covers, the rack inference rows' region: not a random
+  opening's plies before its last, and not the turns after the bag empties.
 
 - **Labels are stored, inputs rebuilt by replay**, as
   [../architecture.md](../architecture.md) requires: an `.actionvalues`
@@ -187,19 +200,24 @@ its games.
   its moves. Past that number, a turn's row keeps the best half by value
   and draws the rest from the others.
 - **Label and input share one belief.** The teacher values the moves in
-  belief mode with the belief the turn's `.belief` sidecar holds, the one
-  the row's input reads.
+  belief mode under the release's rack inference model, which the chunk's
+  `.belief` sidecar records for the turn, within its stored precision, and
+  which the row's input reads.
 - **The trainer needs each move's encoding**, built by the same function the
   engine uses at inference, through the FFI. Duplicating it in Python would
   let the two drift.
 - **The test's share sets the data rate.** At one test a game, self-play ran
   47 games a second against 73. The share can rise with the speedup.
 
-**Offline first:** `action_value_sidecar_tool` writes the sidecars for
-existing self-play games, a few turns a game, under a release's value
-network, so phase 1 trains on files, no workload needed. It values every
-legal move, the blank rule's too: offline the cost does not matter, and the
-network must learn to rank those moves low.
+**Generational from the start.** The network is the `deep_bot` trainer's
+fourth model, after the draw network. A new one starts from the value
+network's trunk with the tag's head (`action_head_layers`; 0 the factored
+head). Each generation it trains one epoch over its window's labeled turns,
+is read on the generation's held-out sample before training, and is exported
+into the release, which does not yet serve it. A window without labels, such
+as a tag's generations from before the labels, trains nothing, so no
+generation needs relabeling. A separate offline pipeline would train
+against a teacher that a running tag has already left behind.
 
 ## Where it runs
 
@@ -257,19 +275,23 @@ network call, then finish every line.
    **Prerequisite:** Nsight Compute, and Nsight Systems' CPU sampling, need
    the GPU's performance counters and `perf_event` open to the container. The
    image or the host must allow them before phase 0.
-1. **The network offline,** in PyTorch on `action_value_sidecar_tool`'s
-   labels for the last five generations of `deep_bot/mse-net-1` (25,000
-   games), under release 421:
-   - token head against factored head, at a few trunk sizes;
+1. **The network in the `deep_bot` workload,** in tags seeded from
+   `deep_bot/mse-net-1`:
+   - token head against factored head (`action_head_layers`);
    - the loss's temperature and near-top term;
-   - how many positions it needs.
+   - how many labeled turns it needs, which the prefilter test's share sets.
 
-   The readings are agreement with the value network's best, and the
-   shortfall of the network's best and of its top 3, 5 and 10 against the
-   value network's best. Shortfall weighs a miss by its cost, which agreement
-   alone overstates. Each candidate is also exported and timed in
-   TensorRT, trunk and head together at today's move counts, for the cost of
-   a head row against a trunk row.
+   The readings, each generation on the trainer's held-out sample, are
+   agreement with the value network's best, and the shortfall of the
+   network's best and of its top 3, 5 and 10 against the value network's
+   best, beside static equity's, for racks with and without a blank.
+   Shortfall weighs a miss by its cost, which agreement alone overstates.
+   `py/scripts/action_value/trt_timing.py` times a network in TensorRT,
+   trunk and head together at today's move counts, for the cost of a head
+   row against a trunk row. At mse-net-1's trunk (width 64, depth 4) in
+   FP16, a value network row cost 9 to 14 µs, the network's trunk 8 to 20 µs
+   a position, and a head row 0.03 to 0.05 µs a move, with no to two
+   attention layers: a position of 500 moves in about 30 µs against 5 ms.
 2. **The layout,** from phase 0's constants and phase 1's head form.
 3. **The search on action values:** each ply's mover plays the network's
    best. The readings are lines a second, and the pick's gain on the 200
@@ -278,9 +300,6 @@ network call, then finish every line.
 4. **Self-play on action values:** the network picks the top few and the
    value network chooses among them. The readings are games a second and the
    shortfall against the prefilter test's every-move values.
-5. **Generational training:** the prefilter test's values become the
-   network's labels in the `deep_bot` workload, and each release exports
-   both networks.
 
 ## Open questions
 
