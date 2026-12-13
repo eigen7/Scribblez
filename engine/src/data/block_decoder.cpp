@@ -278,22 +278,5 @@ const Board& BlockDecoder::replay_board(const char* buf, uint32_t game_idx, uint
   return pos_.enc().board();
 }
 
-ReplayedTurn BlockDecoder::replay_turn(const char* buf, const std::string& path, uint32_t game_idx,
-                                       uint32_t turn_idx, const BeliefSidecar& belief,
-                                       const Dictionary& dict) {
-  const GameLog g = game_view(buf, game_idx, nullptr);
-  const int mover = pos_.replay_to_sampled(g, int(turn_idx), /*post_move=*/false);
-  const OppLeaveOverride opp =
-    opp_leave_override(buf, path, game_idx, turn_idx, kOppLeaveBelief, &belief);
-  const Board& board = pos_.enc().board();
-  board.ensure_movegen_caches(dict);
-  return {.board = &board,
-          .rack = &pos_.rack(mover),
-          .my_score = pos_.enc().score(mover),
-          .opp_score = pos_.enc().score(1 - mover),
-          .bag = pos_.bag_size(),
-          .opp_belief = opp.belief};
-}
-
 }  // namespace binlog
 }  // namespace scribblez

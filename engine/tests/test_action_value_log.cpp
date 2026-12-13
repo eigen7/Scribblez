@@ -1,28 +1,26 @@
-// The action-value network's labels and rows: the .actionvalues sidecar
-// (data/action_value_log.h) round-trips and refuses another .slog's; the
-// labels (training/action_value_labels.h) value every legal move of a few
-// turns a game under the turn's .belief, by a stub value network; and an
-// action-value row (training/action_value_task.h), decoded one at a time or
-// through the DataLoader, is the turn's pre-move position in belief mode with
-// its labeled moves, transposed with the row, and keeps the best half of its
-// slots when the moves overflow them. Reads HastyBot's NWL23 leave values and
-// skips without the Macondo checkout.
+// The action-value network's labels and rows: the .slog writer files a game's
+// labeled turns (GameLogStorage::action_values) as the .actionvalues sidecar
+// (data/action_value_log.h), those of the rack inference rows' region only,
+// which refuses another .slog's; and an action-value row
+// (training/action_value_task.h), decoded one at a time or through the
+// DataLoader, is the turn's pre-move position in belief mode with its labeled
+// moves, transposed with the row, and keeps the best half of its slots when
+// the moves overflow them, while a .slog without labels has no rows. The
+// labels are a stub agent's (belief_slog_fixture.h). Reads HastyBot's NWL23
+// leave values and skips without the Macondo checkout.
 
-#include "agent/agent.h"
 #include "belief_slog_fixture.h"
 #include "data/action_value_log.h"
 #include "data/belief_log.h"
 #include "data/binary_log.h"
 #include "data/block_decoder.h"
 #include "data/data_loader.h"
-#include "data/forgone_play_log.h"
 #include "encoding/action_value_move_encoder.h"
 #include "encoding/value_net_input_encoder.h"
 #include "lexicon/hasty_equity.h"
 #include "lexicon/leave_value_arrays.h"
 #include "lexicon/leave_values.h"
 #include "temp_dir.h"
-#include "training/action_value_labels.h"
 #include "training/action_value_task.h"
 #include "util/exception.h"
 #include "util/io.h"
@@ -30,7 +28,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <random>
@@ -41,26 +38,22 @@
 using namespace scribblez;
 using Task = ActionValueTrainTask;
 using MoveEncoder = ActionValueMoveEncoder;
+using scribblez::testing::score_value;
 
 namespace {
 
 const std::string kLeaves = HastyEquity::default_leaves_path("NWL23");
-const nn::ModelIdentity kModel{"fedcba9876543210", "stub-value", 3, 3};
 
-// A stand-in value network: the win probability of the mover's lead after the
-// move, so better-scoring moves value higher.
-class LeadValues : public LeafValues {
- public:
-  std::vector<Wld> predict_wld(std::span<const CpuLeaf* const> leaves) override;
-};
+const binlog::GameMetadata& game_0(const std::vector<char>& slog) {
+  return *reinterpret_cast<const binlog::GameMetadata*>(slog.data() + sizeof(binlog::FileHeader));
+}
 
-std::vector<Wld> LeadValues::predict_wld(std::span<const CpuLeaf* const> leaves) {
-  std::vector<Wld> out;
-  for (const CpuLeaf* leaf : leaves) {
-    const float p = 1.0f / (1.0f + std::exp(-float(leaf->scores[0] - leaf->scores[1]) / 50.0f));
-    out.push_back({p, 0.0f, 1.0f - p});
-  }
-  return out;
+// Game 0's records of `slog` through turn `turn`, filled in by replay.
+std::vector<TurnRecord> records_through(const std::vector<char>& slog, int turn) {
+  std::vector<TurnRecord> scratch;
+  const GameLog g = binlog::make_game_view(slog.data(), 0, scratch, nullptr);
+  binlog::complete_turn_records(g, turn + 1, scratch);
+  return scratch;
 }
 
 class ActionValueLogTest : public ::testing::Test {
@@ -78,9 +71,14 @@ class ActionValueLogTest : public ::testing::Test {
     if (!tmp_.empty()) std::filesystem::remove_all(tmp_);
   }
 
-  // One game in `dir` with its .forgone, .belief and .actionvalues; returns
-  // the .slog's path.
-  std::string write_labeled_game(const std::string& dir, uint64_t seed, int turns_per_game) const;
+  // One game of `dict` in `dir` whose players label every turn, with its
+  // .forgone, .belief and .actionvalues; returns the .slog's path. The small
+  // lexicon's games are quick but never empty the bag.
+  std::string write_labeled_game(const std::string& dir, uint64_t seed) const {
+    return write_labeled_game(dir, seed, dict_);
+  }
+  std::string write_labeled_game(const std::string& dir, uint64_t seed,
+                                 const Dictionary& dict) const;
 
   // The action-value row of game 0's turn `turn` of the .slog at `path`.
   std::vector<float> row(const std::string& path, int turn, bool transpose) const;
@@ -93,15 +91,10 @@ class ActionValueLogTest : public ::testing::Test {
 std::unique_ptr<LeaveValueArrays> ActionValueLogTest::table_;
 
 std::string ActionValueLogTest::write_labeled_game(const std::string& dir, uint64_t seed,
-                                                   int turns_per_game) const {
-  const std::string path = scribblez::testing::write_one_game(tmp_ / dir, dict_, seed);
-  scribblez::testing::write_stub_beliefs(path, dict_, *table_);
-  const std::vector<char> slog = util::read_file_bytes(path);
-  const BeliefSidecar belief(belief_path_of(path), slog.data(), table_->content_hash());
-  LeadValues values;
-  write_action_value_labels(slog, path, belief, dict_, values, kModel,
-                            {.turns_per_game = turns_per_game, .seed = 5},
-                            action_value_path_of(path));
+                                                   const Dictionary& dict) const {
+  const std::string path =
+    scribblez::testing::write_one_game(tmp_ / dir, dict, seed, -1, /*label=*/true);
+  scribblez::testing::write_stub_beliefs(path, dict, *table_);
   return path;
 }
 
@@ -128,40 +121,38 @@ float label(const std::vector<float>& row, int offset) {
   return row[size_t(Task::kInputFloats + offset)];
 }
 
-TEST_F(ActionValueLogTest, TheLabelsValueEveryLegalMoveOfTheDrawnTurns) {
-  const std::string path = write_labeled_game("labels", 11, /*turns_per_game=*/3);
+TEST_F(ActionValueLogTest, TheWriterFilesTheLabeledTurnsOfTheBeliefRegion) {
+  // Every turn is labeled, but only the region's turns are filed: an NWL23
+  // game goes on past the bag's emptying, where no .belief entry is.
+  if (!std::filesystem::exists(SCRIBBLEZ_DEFAULT_KWG)) GTEST_SKIP() << "no NWL23 lexicon";
+  const Dictionary nwl23 = Dictionary::load_kwg(SCRIBBLEZ_DEFAULT_KWG);
+  const std::string path = write_labeled_game("labels", 11, nwl23);
   const std::vector<char> slog = util::read_file_bytes(path);
+  const binlog::GameMetadata& meta = game_0(slog);
+  ASSERT_LT(int(meta.eligible_end), int(meta.num_turns));
   const ActionValueSidecar labels(action_value_path_of(path), slog.data());
-  EXPECT_EQ(labels.identity().tag, "stub-value");
-  EXPECT_EQ(labels.identity().generation, 3);
-  ASSERT_EQ(labels.turns().size(), 3u);
-
-  const BeliefSidecar belief(belief_path_of(path), slog.data(), table_->content_hash());
-  binlog::BlockDecoder decoder(InputEncodingSpec{&dict_}, binlog::DecodeTask::kActionValue);
-  int previous = -1;
+  ASSERT_EQ(labels.turns().size(), size_t(meta.eligible_end - meta.eligible_begin));
+  const std::vector<TurnRecord> records = records_through(slog, meta.eligible_end - 1);
   for (size_t i = 0; i < labels.turns().size(); ++i) {
     const ActionValueTurn& t = labels.turns()[i];
-    EXPECT_GT(int(t.turn), previous);
-    previous = t.turn;
-    EXPECT_EQ(labels.find(t.game, t.turn), i);
-    const binlog::ReplayedTurn r =
-      decoder.replay_turn(slog.data(), path, t.game, t.turn, belief, dict_);
-    static const Rack kHidden;
-    const MoveRequest req{*r.board, dict_, *r.rack, kHidden, r.my_score, r.opp_score, r.bag};
-    const size_t legal = generate_legal_plays(req).size() + generate_legal_exchanges(req).size();
-    ASSERT_EQ(labels.moves(i).size(), legal);
-    // The stub's value rises with the move's score.
-    for (const ActionValueMove& m : labels.moves(i)) {
-      const float lead = float(r.my_score + int(m.move.score()) - r.opp_score);
-      EXPECT_NEAR(m.value, 1.0f / (1.0f + std::exp(-lead / 50.0f)), 1e-6f);
+    EXPECT_EQ(t.game, 0u);
+    EXPECT_EQ(int(t.turn), meta.eligible_begin + int(i));
+    EXPECT_EQ(labels.find(0, t.turn), i);
+    const std::span<const ActionValueMove> moves = labels.moves(i);
+    bool played = false;
+    for (const ActionValueMove& m : moves) {
+      const float want = m.move.type() == MoveType::PLAY ? float(score_value(m.move)) : 0.5f;
+      EXPECT_EQ(m.value, want);
+      played = played || m.move == records[t.turn].move;
     }
+    EXPECT_TRUE(played) << "turn " << t.turn << "'s labels hold the move it played";
   }
-  EXPECT_THROW(labels.find(5, 0), util::Exception);
+  EXPECT_THROW(labels.find(0, meta.eligible_end), util::Exception);
 }
 
 TEST_F(ActionValueLogTest, RefusesASidecarThatIsNotItsSlogs) {
-  const std::string path = write_labeled_game("a", 11, 2);
-  const std::string other = write_labeled_game("b", 12, 2);
+  const std::string path = write_labeled_game("a", 11);
+  const std::string other = write_labeled_game("b", 12);
   const std::vector<char> other_slog = util::read_file_bytes(other);
   EXPECT_THROW(ActionValueSidecar(action_value_path_of(path), other_slog.data()), util::Exception);
   const std::filesystem::path sidecar = action_value_path_of(path);
@@ -173,26 +164,27 @@ TEST_F(ActionValueLogTest, RefusesASidecarThatIsNotItsSlogs) {
 using Encoder = ValueNetInputEncoder;
 
 TEST_F(ActionValueLogTest, ARowIsThePreMovePositionInBeliefModeWithItsMoves) {
-  const std::string path = write_labeled_game("row", 11, 2);
+  const std::string path = write_labeled_game("row", 11);
   const std::vector<char> slog = util::read_file_bytes(path);
   const ActionValueSidecar labels(action_value_path_of(path), slog.data());
-  const BeliefSidecar belief(belief_path_of(path), slog.data(), table_->content_hash());
-  binlog::BlockDecoder decoder(InputEncodingSpec{&dict_}, binlog::DecodeTask::kActionValue);
-  const ActionValueTurn t = labels.turns()[0];
-  const std::vector<ActionValueMove> moves(labels.moves(0).begin(), labels.moves(0).end());
-  const binlog::ReplayedTurn r = decoder.replay_turn(slog.data(), path, 0, t.turn, belief, dict_);
-  const Rack rack = *r.rack;
+  const size_t i = labels.turns().size() / 2;  // a turn with tiles on the board
+  const int turn = labels.turns()[i].turn;
+  const std::vector<ActionValueMove> moves(labels.moves(i).begin(), labels.moves(i).end());
+  const TurnRecord rec = records_through(slog, turn)[size_t(turn)];
+  const int my_score = rec.cumulative_scores[size_t(rec.player)] - rec.score_delta;
+  const int opp_score = rec.cumulative_scores[size_t(1 - rec.player)];
 
-  const std::vector<float> natural = row(path, t.turn, /*transpose=*/false);
+  const std::vector<float> natural = row(path, turn, /*transpose=*/false);
   const float* scalars = natural.data() + Encoder::kSpatialFloats;
   EXPECT_EQ(scalars[Encoder::kBeliefMode], 1.0f);
   for (int k = 0; k < TILE_KINDS; ++k)
-    EXPECT_EQ(scalars[Encoder::kMyLeave0 + k], float(rack.counts().count(Tile::of(k)))) << k;
-  EXPECT_EQ(scalars[Encoder::kScoreDiff], float(r.my_score - r.opp_score) / kScoreDiffInputScale);
+    EXPECT_EQ(scalars[Encoder::kMyLeave0 + k], float(rec.rack_before.counts().count(Tile::of(k))))
+      << k;
+  EXPECT_EQ(scalars[Encoder::kScoreDiff], float(my_score - opp_score) / kScoreDiffInputScale);
 
   ASSERT_LE(moves.size(), size_t(Task::kMoveSlots));
-  EXPECT_EQ(label(natural, Task::kLegalOffset), float(moves.size()));
-  const std::vector<float> transposed = row(path, t.turn, /*transpose=*/true);
+  EXPECT_EQ(label(natural, Task::kCountOffset), float(moves.size()));
+  const std::vector<float> transposed = row(path, turn, /*transpose=*/true);
   std::vector<float> want(MoveEncoder::kFloats);
   for (int s = 0; s < Task::kMoveSlots; ++s) {
     if (s >= int(moves.size())) {
@@ -201,8 +193,8 @@ TEST_F(ActionValueLogTest, ARowIsThePreMovePositionInBeliefModeWithItsMoves) {
     }
     EXPECT_EQ(label(natural, Task::kValidOffset + s), 1.0f) << s;
     EXPECT_EQ(label(natural, Task::kValueOffset + s), moves[size_t(s)].value) << s;
-    MoveEncoder::encode(moves[size_t(s)].move, rack, HastyEquity::instance().leave_values(),
-                        want.data());
+    MoveEncoder::encode(moves[size_t(s)].move, rec.rack_before,
+                        HastyEquity::instance().leave_values(), want.data());
     EXPECT_EQ(slot(natural, s), want) << s;
     // Transposed, each square (r, c) is (c, r); the rest is the same.
     const std::vector<float> flipped = slot(transposed, s);
@@ -238,7 +230,7 @@ TEST_F(ActionValueLogTest, AnOverflowingTurnKeepsTheBestHalfOfItsSlots) {
   const Rack rack = Rack::from_string("AEIRST?");
   std::vector<float> out(Task::kRowFloats);
   Task::encode_moves(moves, rack, /*transpose=*/false, /*seed=*/9, out.data());
-  EXPECT_EQ(label(out, Task::kLegalOffset), float(kMoves));
+  EXPECT_EQ(label(out, Task::kCountOffset), float(kMoves));
   int top = 0;
   for (int s = 0; s < Task::kMoveSlots; ++s) {
     ASSERT_EQ(label(out, Task::kValidOffset + s), 1.0f);
@@ -250,9 +242,11 @@ TEST_F(ActionValueLogTest, AnOverflowingTurnKeepsTheBestHalfOfItsSlots) {
   EXPECT_NE(out, other) << "the sample beyond the best half is the seed's";
 }
 
-TEST_F(ActionValueLogTest, TheDataLoaderServesTheLabeledTurns) {
-  const std::string a = write_labeled_game("loader/a", 11, 2);
-  const std::string b = write_labeled_game("loader/b", 12, 3);
+TEST_F(ActionValueLogTest, TheDataLoaderServesTheLabeledTurnsOnly) {
+  const std::string a = write_labeled_game("loader/a", 11);
+  const std::string b = write_labeled_game("loader/b", 12);
+  // A .slog without labels, or a .belief: none of its turns is a row.
+  const std::string plain = scribblez::testing::write_one_game(tmp_ / "loader/plain", dict_, 13);
   binlog::DataLoader::Params params;
   params.spec = InputEncodingSpec{&dict_};
   params.task = binlog::DecodeTask::kActionValue;
@@ -260,22 +254,23 @@ TEST_F(ActionValueLogTest, TheDataLoaderServesTheLabeledTurns) {
   params.num_worker_threads = 2;
   params.num_prefetch_threads = 1;
   binlog::DataLoader loader(params);
-  for (const std::string& path : {a, b})
-    loader.add_file(path, 1, int64_t(std::filesystem::file_size(path)));
-  ASSERT_EQ(loader.num_positions(), 5);
-  ASSERT_EQ(loader.row_size_floats(), Task::kRowFloats);
-
   std::multiset<std::vector<float>> want;
   for (const std::string& path : {a, b}) {
+    loader.add_file(path, 1, int64_t(std::filesystem::file_size(path)));
     const std::vector<char> slog = util::read_file_bytes(path);
     const ActionValueSidecar labels(action_value_path_of(path), slog.data());
     for (const ActionValueTurn& t : labels.turns()) want.insert(row(path, t.turn, false));
   }
-  ASSERT_EQ(loader.epoch_start({.batch_size = 8, .apply_symmetry = false}), 0);
-  std::vector<float> batch(size_t(8) * Task::kRowFloats);
-  ASSERT_EQ(loader.load_batch(batch.data()), 5);
+  loader.add_file(plain, 1, int64_t(std::filesystem::file_size(plain)));
+  const int rows = int(want.size());
+  ASSERT_EQ(loader.num_positions(), rows);
+  ASSERT_EQ(loader.row_size_floats(), Task::kRowFloats);
+
+  ASSERT_EQ(loader.epoch_start({.batch_size = rows, .apply_symmetry = false}), 1);
+  std::vector<float> batch(size_t(rows) * Task::kRowFloats);
+  ASSERT_EQ(loader.load_batch(batch.data()), rows);
   std::multiset<std::vector<float>> got;
-  for (int i = 0; i < 5; ++i)
+  for (int i = 0; i < rows; ++i)
     got.insert({batch.begin() + i * Task::kRowFloats, batch.begin() + (i + 1) * Task::kRowFloats});
   EXPECT_EQ(got, want);
 

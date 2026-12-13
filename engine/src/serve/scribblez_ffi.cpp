@@ -218,7 +218,7 @@ struct ActionValueShapes {
   static constexpr ScribblezShape kTarget[] = {
     {"move_value", kSlotDims, 1, 0},
     {"move_valid", kSlotDims, 1, 1},
-    {"legal_moves", kScalarTargetDims, 1, 2},
+    {"move_count", kScalarTargetDims, 1, 2},
     {nullptr, nullptr, 0, 0},
   };
 };

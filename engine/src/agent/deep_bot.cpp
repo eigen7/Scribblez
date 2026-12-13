@@ -132,7 +132,7 @@ void DeepBot::observe_move(const Move& move) {
 }
 
 Move DeepBot::searched_move(const MoveRequest& req, const belief::LeaveQuery& q,
-                           const std::vector<CandidateValue>& values) const {
+                            const std::vector<CandidateValue>& values) const {
   const SearchBackend backend{*backend_.values, backend_.predict, *backend_.table};
   const SearchRoot root{req, recorder_, q, ply_ > 0};
   const LabeledSearch s =
@@ -161,23 +161,24 @@ MoveDecision DeepBot::make_move(const MoveRequest& req) {
     decision.move = params_.search ? searched_move(req, q, decision.values)
                                    : decision.values[best_value(decision.values)].move;
   }
-  decision.prefilter = prefilter_record(req, q, decision);
+  record_test(req, q, decision);
   return decision;
 }
 
-PrefilterTurn DeepBot::prefilter_record(const MoveRequest& req, const belief::LeaveQuery& q,
-                                        const MoveDecision& decision) const {
-  PrefilterTurn r;
+void DeepBot::record_test(const MoveRequest& req, const belief::LeaveQuery& q,
+                          MoveDecision& decision) const {
+  PrefilterTurn& r = decision.prefilter;
   if (params_.candidates == 0) {
     r = decision.values.empty() ? PrefilterTurn{.legal = 1, .valued = 1, .best_rank = 1}
                                 : prefilter_turn(decision.values);
   } else if (tests_this_turn(req)) {
-    r = prefilter_test(req, q);
+    const PrefilterRanking ranking = prefilter_ranking(req, q);
+    r = ranking.record();
+    decision.action_values = ranking.valued();
   } else {
-    return {};
+    return;
   }
   r.keep = r.best_rank > params_.prefilter_keep_k;
-  return r;
 }
 
 bool DeepBot::tests_this_turn(const MoveRequest& req) const {
@@ -187,12 +188,18 @@ bool DeepBot::tests_this_turn(const MoveRequest& req) const {
   return double(draw) * 0x1p-53 < params_.prefilter_probability;
 }
 
-PrefilterTurn DeepBot::prefilter_test(const MoveRequest& req, const belief::LeaveQuery& q) const {
-  const PrefilterRanking ranking = prefilter_ranking(req, q);
-  if (ranking.moves.size() == 1) return {.legal = 1, .valued = 1, .best_rank = 1};
-  PrefilterTurn r = prefilter_turn(ranking.moves);
-  r.valued = int(std::ranges::count(ranking.kept, true));
+PrefilterTurn DeepBot::PrefilterRanking::record() const {
+  if (moves.size() == 1) return {.legal = 1, .valued = 1, .best_rank = 1};
+  PrefilterTurn r = prefilter_turn(moves);
+  r.valued = int(std::ranges::count(kept, true));
   return r;
+}
+
+std::vector<CandidateValue> DeepBot::PrefilterRanking::valued() const {
+  std::vector<CandidateValue> out;
+  for (size_t i = 0; i < moves.size(); ++i)
+    if (kept[i]) out.push_back(moves[i]);
+  return out;
 }
 
 DeepBot::PrefilterRanking DeepBot::prefilter_ranking(const MoveRequest& req,

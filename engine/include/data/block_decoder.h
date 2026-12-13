@@ -19,7 +19,6 @@
 namespace scribblez {
 
 class ActionValueSidecar;
-class Dictionary;
 class ForgoneSidecar;
 class LuckSidecar;
 
@@ -52,7 +51,7 @@ struct Sidecars {
 //                      .actionvalues sidecar labels, always pre-move and in
 //                      belief mode. Its labels are the moves' values.
 //   kActionValueEval -- kActionValue's rows as ActionValueEvalTask's, with
-//                      room for every legal move of all but the rarest turns.
+//                      room for every labeled move of all but the rarest turns.
 enum class DecodeTask {
   kPositionEval,
   kRackInference,
@@ -61,19 +60,6 @@ enum class DecodeTask {
   kDrawValue,
   kActionValue,
   kActionValueEval
-};
-
-// The position before a turn of a .slog's game, from its mover's side, as an
-// action-value row reads it.
-struct ReplayedTurn {
-  const Board* board = nullptr;  // with its move-generation caches built
-  const Rack* rack = nullptr;    // the mover's
-  int my_score = 0;
-  int opp_score = 0;
-  int bag = 0;
-  // The mover's belief about the opponent's leave, from the .belief sidecar;
-  // null where the sidecar has none (BlockDecoder::opp_leave_override).
-  const belief::LeaveSummary* opp_belief = nullptr;
 };
 
 class BlockDecoder {
@@ -135,13 +121,6 @@ class BlockDecoder {
   // row, for consumers that need only the board (e.g. reply blocking). Valid
   // until this decoder is next used.
   const Board& replay_board(const char* buf, uint32_t game_idx, uint32_t turn_idx);
-
-  // The position before turn `turn_idx`'s move with the mover's belief from
-  // `belief`, as an action-value row encodes it: what the sidecar's labels
-  // value the moves under (action_value_sidecar_tool). Valid until this
-  // decoder is next used.
-  ReplayedTurn replay_turn(const char* buf, const std::string& path, uint32_t game_idx,
-                           uint32_t turn_idx, const BeliefSidecar& belief, const Dictionary& dict);
 
   // The view of game `game_idx` of `buf`, for consumers that read the game's
   // record beside a replayed position (e.g. the move it played there). Valid

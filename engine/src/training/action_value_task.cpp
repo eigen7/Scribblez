@@ -57,7 +57,7 @@ void ActionValueTask<Slots>::encode_moves(std::span<const ActionValueMove> moves
     labels[kValueOffset + s] = m.value;
     labels[kValidOffset + s] = 1.0f;
   }
-  labels[kLegalOffset] = float(moves.size());
+  labels[kCountOffset] = float(moves.size());
 }
 
 template struct ActionValueTask<1024>;

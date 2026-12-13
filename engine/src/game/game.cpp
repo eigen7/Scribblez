@@ -157,6 +157,8 @@ void Game::play_loop(int start_player) {
       m = decision.move;
       if (decision.prefilter.legal > 0)
         log_.prefilter.push_back({int(log_.turns.size()), decision.prefilter});
+      if (!decision.action_values.empty())
+        log_.action_values.push_back({int(log_.turns.size()), std::move(decision.action_values)});
       if (respect_projections_ && !decision.projected_remaining_moves.empty()) {
         projected = std::move(decision.projected_remaining_moves);
         projected_next = 0;

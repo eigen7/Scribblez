@@ -1,5 +1,6 @@
 #include "data/binary_log.h"
 
+#include "data/action_value_log.h"
 #include "data/forgone_play_log.h"
 #include "data/luck_log.h"
 #include "data/prefilter_log.h"
@@ -190,10 +191,11 @@ struct PreparedBatch {
   std::vector<int> sampled_turn;
   std::vector<EligibleSpan> eligible;
   std::vector<GameLog> games;
-  // Each written game's prefilter records and refills' luck, parallel to
-  // `games`.
+  // Each written game's prefilter records, refills' luck and action-value
+  // labels, parallel to `games`.
   std::vector<const std::vector<PrefilteredTurn>*> prefilter;
   std::vector<const std::vector<RefillLuck>*> luck;
+  std::vector<const std::vector<ActionValuedTurn>*> action_values;
 };
 
 // Drops any game whose eligible region is empty: one that ended during its
@@ -223,6 +225,7 @@ PreparedBatch prepare_batch(const std::vector<GameLogStorage>& games) {
     p.games.push_back(g);
     p.prefilter.push_back(&gs.prefilter);
     p.luck.push_back(&gs.luck);
+    p.action_values.push_back(&gs.action_values);
   }
   return p;
 }
@@ -326,6 +329,26 @@ void write_luck(const std::filesystem::path& path, const PreparedBatch& p,
                      forgone_slog_binding(meta.data(), uint32_t(meta.size())), entries);
 }
 
+// The .actionvalues sidecar of the .slog at `path`, if any of its games
+// labeled a turn in its rack inference rows' region, the turns its .belief
+// covers, which an action-value row's input reads.
+void write_action_values(const std::filesystem::path& path, const PreparedBatch& p,
+                         const std::vector<GameMetadata>& meta) {
+  std::vector<LabeledTurn> turns;
+  for (size_t g = 0; g < p.action_values.size(); ++g) {
+    for (const ActionValuedTurn& t : *p.action_values[g]) {
+      if (t.turn < p.eligible[g].begin || t.turn >= p.eligible[g].end) continue;
+      std::vector<ActionValueMove> moves;
+      moves.reserve(t.moves.size());
+      for (const CandidateValue& m : t.moves) moves.push_back({m.move, float(m.value)});
+      turns.push_back({.game = uint32_t(g), .turn = t.turn, .moves = std::move(moves)});
+    }
+  }
+  if (turns.empty()) return;
+  write_action_value_sidecar(action_value_path_of(path.string()), uint32_t(meta.size()),
+                             forgone_slog_binding(meta.data(), uint32_t(meta.size())), turns);
+}
+
 // `games`, those prepare_batch keeps, as the .slog `path`, its sidecars
 // first.
 void write_games(const std::filesystem::path& path, const std::vector<GameLogStorage>& games,
@@ -335,6 +358,7 @@ void write_games(const std::filesystem::path& path, const std::vector<GameLogSto
   const std::vector<GameMetadata> meta = build_metadata_table(prepared);
   write_prefilter(path, prepared, meta);
   write_luck(path, prepared, meta);
+  write_action_values(path, prepared, meta);
   write_slog_file(path, prepared, meta, flags);
 }
 

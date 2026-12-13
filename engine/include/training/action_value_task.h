@@ -5,17 +5,18 @@
 // the move from the mover's side, as ValueNetInputEncoder encodes it with the
 // mover's whole rack in place of a leave and the mover's belief about the
 // opponent's leave from the .belief sidecar, then up to kMoveSlots of the
-// turn's legal moves (ActionValueMoveEncoder). Its labels are, per slot, the
-// value network's value of the move and whether the slot holds one, then the
-// turn's count of legal moves.
+// turn's labeled moves (ActionValueMoveEncoder): every legal move the
+// prefilter test valued. Its labels are, per slot, the value network's value
+// of the move and whether the slot holds one, then the turn's count of
+// labeled moves.
 //
-// A turn with more legal moves than slots keeps the best half of the slots'
+// A turn with more labeled moves than slots keeps the best half of the slots'
 // worth by value and draws the rest from the others, so its row holds every
 // move near the top and a sample of the rest.
 //
 // Two slot counts: training rows hold most turns whole, and evaluation rows
-// hold all but the rarest, so a network's best is judged against every legal
-// move.
+// hold all but the rarest, so a network's best is judged against every
+// labeled move.
 
 #include "data/action_value_log.h"
 #include "encoding/action_value_move_encoder.h"
@@ -35,8 +36,8 @@ struct ActionValueTask {
     kPositionFloats + kMoveSlots * ActionValueMoveEncoder::kFloats;
   static constexpr int kValueOffset = 0;                          // per slot; 0 where empty
   static constexpr int kValidOffset = kValueOffset + kMoveSlots;  // per slot; 1 where it holds one
-  static constexpr int kLegalOffset = kValidOffset + kMoveSlots;
-  static constexpr int kLabelFloats = kLegalOffset + 1;
+  static constexpr int kCountOffset = kValidOffset + kMoveSlots;  // the labeled moves
+  static constexpr int kLabelFloats = kCountOffset + 1;
   static constexpr int kRowFloats = kInputFloats + kLabelFloats;
 
   // Writes the position's floats and empties the move slots and labels;
@@ -44,7 +45,7 @@ struct ActionValueTask {
   // initialized.
   static void encode_row(const EncodeContext& ctx, float* out_row);
 
-  // Writes `moves`, the turn's labeled legal moves in the board's natural
+  // Writes `moves`, the turn's labeled moves in the board's natural
   // frame, into `out_row`'s slots and labels, each transposed with a
   // transposed row, the sample beyond kMoveSlots drawn by `seed`. `rack` is
   // the mover's.

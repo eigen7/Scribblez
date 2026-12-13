@@ -1,22 +1,25 @@
 #pragma once
 
-// The .actionvalues sidecar: at a few turns of each game of the companion
-// .slog, every legal move the mover had, each with the value network's value
-// of its afterstate in belief mode, the action-value network's labels
-// (docs/plans/deep_bot_action_values.md, "Labels"). The belief is the one the
-// .slog's .belief sidecar holds for the turn, which the training row's input
-// reads too, so label and input share it.
+// The .actionvalues sidecar: at the prefilter research's test turns of the
+// companion .slog's games (agent/deep_bot.h), every move DeepBot valued, each
+// with the value network's value of its afterstate in belief mode: the
+// action-value network's labels (docs/plans/deep_bot_action_values.md,
+// "Labels"). The .slog writer writes it beside the .slog, before it, from the
+// labels its games' agents made (GameLogStorage::action_values), for the
+// turns of the rack inference rows' region; a .slog whose games made none has
+// none. In self-play the labels and the chunk's .belief, which an action-value
+// row's input reads, come from the same release, so label and input share the
+// belief.
 //
 // File layout (little-endian; every field falls at its natural alignment, so
 // the structs need no packing and the loaded file is read in place):
-//   [ActionValueFileHeader                                      96 B]
+//   [ActionValueFileHeader                                      40 B]
 //   [ActionValueTurn x num_turns, in game and turn order          16 B each]
 //   [ActionValueMove x num_moves, each turn's run at its first_move 20 B each]
 //
-// A turn's moves are in move generation order, in the board's natural frame.
+// A turn's moves are in static equity's order, in the board's natural frame.
 
 #include "game/move.h"
-#include "nn/onnx_metadata.h"
 
 #include <cstdint>
 #include <span>
@@ -29,8 +32,7 @@ namespace scribblez {
 inline constexpr uint32_t kActionValueMagic = 0x4C415641u;
 inline constexpr uint16_t kActionValueVersion = 1;
 inline constexpr const char* kActionValueExtension = ".actionvalues";
-inline constexpr size_t kActionValueHashSize = 16;
-inline constexpr size_t kActionValueTagSize = 32;
+inline constexpr size_t kActionValueBindingSize = 16;
 
 struct ActionValueFileHeader {
   uint32_t magic;    // kActionValueMagic
@@ -39,15 +41,10 @@ struct ActionValueFileHeader {
   uint32_t num_games;  // of the companion .slog
   uint32_t num_turns;
   uint64_t num_moves;
-  // The value network's identity (nn::ModelIdentity).
-  char model_hash[kActionValueHashSize];
-  char model_tag[kActionValueTagSize];
-  int32_t model_generation;
-  int32_t model_format_version;
   // forgone_slog_binding of the companion .slog.
-  char slog_binding[kActionValueHashSize];
+  char slog_binding[kActionValueBindingSize];
 };
-static_assert(sizeof(ActionValueFileHeader) == 96, "ActionValueFileHeader must be 96 bytes");
+static_assert(sizeof(ActionValueFileHeader) == 40, "ActionValueFileHeader must be 40 bytes");
 
 struct ActionValueTurn {
   uint32_t game;  // within the companion .slog
@@ -75,10 +72,10 @@ struct LabeledTurn {
 
 // Writes `turns`, in game and turn order, to `path` atomically, as the
 // sidecar of a .slog of `num_games` games whose forgone_slog_binding is
-// `slog_binding`, labeled by the value network `model`. Throws
-// util::Exception for a turn of more than UINT16_MAX moves.
+// `slog_binding`. Throws util::Exception for a turn of more than UINT16_MAX
+// moves.
 void write_action_value_sidecar(const std::string& path, uint32_t num_games,
-                                const std::string& slog_binding, const nn::ModelIdentity& model,
+                                const std::string& slog_binding,
                                 std::span<const LabeledTurn> turns);
 
 // The header and turn table of the .actionvalues file at `path`, checked
@@ -96,7 +93,6 @@ class ActionValueSidecar {
   // not match the header.
   ActionValueSidecar(const std::string& path, const char* slog);
 
-  nn::ModelIdentity identity() const;
   std::span<const ActionValueTurn> turns() const;
   // The moves of the `i`-th turn of turns().
   std::span<const ActionValueMove> moves(size_t i) const;

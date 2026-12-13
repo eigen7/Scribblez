@@ -601,6 +601,8 @@ TEST(DeepBot, AGreedyPlayerRecordsEveryTurnsPrefilterAndACappedOneNone) {
   DeepBot capped(belief_params(4),
                  backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
   EXPECT_TRUE(play_log(capped).prefilter.empty());
+  // Its records are its own turns' values, not a test's: no labels.
+  EXPECT_TRUE(log.action_values.empty());
 }
 
 namespace {
@@ -665,10 +667,10 @@ TEST(DeepBot, TheBlankRuleSkipsOnlyFarWorsePlaysOfABlank) {
   EXPECT_EQ(blank_rule_kept(moves), (std::vector<size_t>{0, 1, 3, 4}));
 }
 
-// Testing every turn makes a record at each of them, and the player still
-// plays its own top-candidate moves; a record beyond the keep cutoff marks
-// its game.
-TEST(DeepBot, ATestTurnRecordsWithoutChangingTheMove) {
+// Testing every turn makes a record at each of them, with the moves it valued
+// as the turn's action-value labels, and the player still plays its own
+// top-candidate moves; a record beyond the keep cutoff marks its game.
+TEST(DeepBot, ATestTurnRecordsAndLabelsWithoutChangingTheMove) {
   if (!have_data()) GTEST_SKIP() << "no NWL23 lexicon or leave values";
   DeepBot plain(belief_params(4),
                 backend(std::make_shared<CpuRolloutValues>(nwl23(), synthetic_leaf())));
@@ -693,6 +695,20 @@ TEST(DeepBot, ATestTurnRecordsWithoutChangingTheMove) {
     kept |= t.record.keep;
   }
   EXPECT_TRUE(kept);
+  // A record of more than one legal move has its valued moves as labels.
+  size_t labeled = 0;
+  for (const PrefilteredTurn& t : log.prefilter) {
+    if (t.record.legal == 1) continue;
+    ASSERT_LT(labeled, log.action_values.size());
+    const ActionValuedTurn& l = log.action_values[labeled++];
+    EXPECT_EQ(l.turn, t.turn);
+    EXPECT_EQ(int(l.moves.size()), t.record.valued);
+    for (const CandidateValue& m : l.moves) {
+      EXPECT_GE(m.value, 0.0);
+      EXPECT_LE(m.value, 1.0);
+    }
+  }
+  EXPECT_EQ(labeled, log.action_values.size());
 }
 
 // A test at an exploratory move says so.

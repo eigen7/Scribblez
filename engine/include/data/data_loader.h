@@ -145,7 +145,7 @@ class DataLoader {
     // there is one, and is 0 where there is none.
     bool luck = false;
     // An action-value task's rows are the turns the .actionvalues sidecar
-    // labels, which they read.
+    // labels, which they read; a .slog without one has none.
     bool action_values = false;
   };
 
@@ -194,7 +194,8 @@ class DataLoader {
    private:
     // Checks each sidecar's header against the file's game table.
     void check_sidecars(const std::vector<GameMetadata>& metas);
-    // Replaces the row index with the .actionvalues sidecar's labeled turns.
+    // Replaces the row index with the .actionvalues sidecar's labeled turns,
+    // none without the sidecar.
     void index_labeled_turns(const std::vector<GameMetadata>& metas);
     // Loads the sidecars beside the body just read; false (logged) on failure.
     bool load_sidecars();

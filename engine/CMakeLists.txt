@@ -37,7 +37,6 @@ add_library(scribblez_core STATIC
   src/encoding/square_fates.cpp
   src/training/value_net_task.cpp
   src/training/action_value_task.cpp
-  src/training/action_value_labels.cpp
   src/training/square_fate_targets.cpp
   src/training/game_end_targets.cpp
   src/training/rack_inference_task.cpp
@@ -354,17 +353,6 @@ target_link_libraries(forgone_play_tool PRIVATE
 # through TensorRT.
 add_executable(belief_sidecar_tool apps/belief_sidecar_tool.cpp)
 target_link_libraries(belief_sidecar_tool PRIVATE
-  scribblez_nn
-  scribblez_core
-  Boost::program_options
-  Threads::Threads)
-
-# Action-value (.actionvalues) sidecars for .slog data, the action-value
-# network's labels (docs/plans/deep_bot_action_values.md): every legal move of
-# a few turns a game, valued by the value network through TensorRT.
-add_executable(action_value_sidecar_tool apps/action_value_sidecar_tool.cpp)
-target_link_libraries(action_value_sidecar_tool PRIVATE
-  scribblez_gpu_rollouts
   scribblez_nn
   scribblez_core
   Boost::program_options

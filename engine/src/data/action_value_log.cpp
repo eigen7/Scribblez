@@ -31,7 +31,7 @@ void check_header(const std::string& path, const ActionValueFileHeader& h, uint3
 
 std::ifstream open_sidecar(const std::string& path) {
   std::ifstream in(path, std::ios::binary);
-  if (!in) throw util::Exception("{}: missing (every .slog needs its .actionvalues)", path);
+  if (!in) throw util::Exception("{}: missing", path);
   return in;
 }
 
@@ -46,17 +46,13 @@ std::string action_value_path_of(const std::string& slog_path) {
 }
 
 void write_action_value_sidecar(const std::string& path, uint32_t num_games,
-                                const std::string& slog_binding, const nn::ModelIdentity& model,
+                                const std::string& slog_binding,
                                 std::span<const LabeledTurn> turns) {
   ActionValueFileHeader h{};
   h.magic = kActionValueMagic;
   h.version = kActionValueVersion;
   h.num_games = num_games;
   h.num_turns = uint32_t(turns.size());
-  copy_text(h.model_hash, model.hash);
-  copy_text(h.model_tag, model.tag);
-  h.model_generation = model.generation;
-  h.model_format_version = model.format_version;
   copy_text(h.slog_binding, slog_binding);
   std::vector<ActionValueTurn> table;
   table.reserve(turns.size());
@@ -102,12 +98,6 @@ ActionValueSidecar::ActionValueSidecar(const std::string& path, const char* slog
 
 const ActionValueFileHeader& ActionValueSidecar::header() const {
   return *reinterpret_cast<const ActionValueFileHeader*>(bytes_.data());
-}
-
-nn::ModelIdentity ActionValueSidecar::identity() const {
-  const ActionValueFileHeader& h = header();
-  return {read_text(h.model_hash), read_text(h.model_tag), h.model_generation,
-          h.model_format_version};
 }
 
 std::span<const ActionValueTurn> ActionValueSidecar::turns() const {

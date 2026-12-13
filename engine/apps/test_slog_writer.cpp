@@ -3,7 +3,7 @@
 // real engine output without the lexicon mount.
 //
 //   test_slog_writer <output_dir> <num_games> <games_per_file> [--face-up-leaves]
-//                    [--beliefs=<draws>] [--luck=<samples>]
+//                    [--beliefs=<draws>] [--luck=<samples>] [--labels]
 //
 // Games are played between two max-score agents over a ~70-word built-in
 // dictionary, with fixed per-game seeds. --face-up-leaves plays the variant and
@@ -12,7 +12,10 @@
 // a stub rack inference model with <draws> stored draws per turn; it reads
 // HastyBot's leave values, as the value network rows do. --luck rates each
 // refill's luck against <samples> draws (sim/win_table_draw_luck.h), for the
-// .luck sidecar, by the same leave values.
+// .luck sidecar, by the same leave values. --labels has the players label
+// every turn's legal plays and exchanges, each a play valued by its score
+// (`label_value`) and an exchange at 0.5, for the .actionvalues sidecar
+// (data/action_value_log.h).
 
 #include "agent/agent.h"
 #include "belief/leave_params.h"
@@ -26,6 +29,7 @@
 #include "sim/win_table_draw_luck.h"
 #include "util/io.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -36,10 +40,23 @@
 
 using namespace scribblez;
 
-// Plays the highest-scoring legal move, breaking ties randomly.
+// A labeled play's value: its score's, so plays differ.
+static double label_value(const Move& m) { return 1.0 / (1.0 + std::exp(-m.score() / 50.0)); }
+
+// Every legal play of `plays` and exchange at `req`, valued.
+static std::vector<CandidateValue> labels(const MoveRequest& req, const std::vector<Move>& plays) {
+  std::vector<CandidateValue> out;
+  for (const Move& m : plays) out.push_back({m, label_value(m)});
+  for (const Move& m : generate_legal_exchanges(req)) out.push_back({m, 0.5});
+  return out;
+}
+
+// Plays the highest-scoring legal move, breaking ties randomly; with `label`,
+// labels each turn (labels()).
 class HastyAgent : public Agent {
  public:
-  HastyAgent(int tid, std::string name, uint64_t seed) : Agent(tid, std::move(name)), rng_(seed) {}
+  HastyAgent(int tid, std::string name, uint64_t seed, bool label)
+      : Agent(tid, std::move(name)), rng_(seed), label_(label) {}
 
   MoveDecision make_move(const MoveRequest& req) override {
     const std::vector<Move> plays = generate_legal_plays(req);
@@ -50,13 +67,16 @@ class HastyAgent : public Agent {
       for (const auto& m : plays)
         if (int(m.score()) == best) top.push_back(&m);
       std::uniform_int_distribution<size_t> d(0, top.size() - 1);
-      return *top[d(rng_)];
+      MoveDecision decision(*top[d(rng_)]);
+      if (label_) decision.action_values = labels(req, plays);
+      return decision;
     }
     return Move::pass();
   }
 
  private:
   std::mt19937_64 rng_;
+  bool label_;
 };
 
 static Dictionary medium_dict() {
@@ -99,7 +119,7 @@ static void write_sidecars(const std::string& out_dir, const Dictionary& dict, i
 
 static const char* const kUsage =
   "Usage: test_slog_writer <output_dir> <num_games> <games_per_file> [--face-up-leaves] "
-  "[--beliefs=<draws>] [--luck=<samples>]\n";
+  "[--beliefs=<draws>] [--luck=<samples>] [--labels]\n";
 
 int main(int argc, char* argv[]) {
   if (argc < 4) {
@@ -109,12 +129,15 @@ int main(int argc, char* argv[]) {
   bool face_up = false;
   int belief_draws = -1;  // no sidecars
   int luck_samples = 0;   // no .luck
+  bool label = false;
   for (int i = 4; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--face-up-leaves") {
       face_up = true;
     } else if (arg.starts_with("--beliefs=")) {
       belief_draws = std::atoi(arg.c_str() + std::strlen("--beliefs="));
+    } else if (arg == "--labels") {
+      label = true;
     } else if (arg.starts_with("--luck=")) {
       luck_samples = std::atoi(arg.c_str() + std::strlen("--luck="));
     } else {
@@ -143,8 +166,8 @@ int main(int argc, char* argv[]) {
 
   for (int i = 0; i < num_games; ++i) {
     uint64_t seed = 3000 + i;
-    HastyAgent a0(0, "A0", seed ^ 0x1111111111111111ULL);
-    HastyAgent a1(1, "A1", seed ^ 0x2222222222222222ULL);
+    HastyAgent a0(0, "A0", seed ^ 0x1111111111111111ULL, label);
+    HastyAgent a1(1, "A1", seed ^ 0x2222222222222222ULL, label);
     Game g(a0, a1, dict, seed);
     g.set_face_up_leaves(face_up);
     if (luck) g.set_draw_luck(luck.get());

@@ -1,8 +1,9 @@
 #pragma once
 
-// One real game as a .slog with its .forgone and .belief sidecars, for the
-// tests of what reads a .belief: a small lexicon whose games are quick, an
-// agent that needs no equity, and a stub rack inference model.
+// One real game as a .slog with its .forgone and .belief sidecars, and
+// optionally its .actionvalues, for the tests of what reads a .belief: a
+// small lexicon whose games are quick, an agent that needs no equity and can
+// label its turns, and a stub rack inference model.
 
 #include "agent/agent.h"
 #include "belief/leave_params.h"
@@ -14,6 +15,7 @@
 #include "lexicon/leave_value_arrays.h"
 #include "util/io.h"
 
+#include <cmath>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -30,16 +32,22 @@ inline Dictionary small_dict() {
      "RATES", "STONE", "NOTE", "TONE", "TONES", "IRATE", "RAISE", "ARISE", "SATIRE"});
 }
 
+// A labeling agent's value of a move: its score's, so moves differ.
+inline double score_value(const Move& m) { return 1.0 / (1.0 + std::exp(-m.score() / 50.0)); }
+
 // Plays the top-scoring move, or passes at its `pass_at`-th move, so the
-// games are real but need no equity.
+// games are real but need no equity. With `label`, each turn's decision also
+// labels every legal play and exchange with its score_value
+// (MoveDecision::action_values).
 class TopScoreAgent : public Agent {
  public:
-  TopScoreAgent(int tid, std::string name, int pass_at = -1)
-      : Agent(tid, std::move(name)), pass_at_(pass_at) {}
+  TopScoreAgent(int tid, std::string name, int pass_at = -1, bool label = false)
+      : Agent(tid, std::move(name)), pass_at_(pass_at), label_(label) {}
   MoveDecision make_move(const MoveRequest& req) override;
 
  private:
   int pass_at_;
+  bool label_;
   int moves_ = 0;
 };
 
@@ -50,7 +58,11 @@ inline MoveDecision TopScoreAgent::make_move(const MoveRequest& req) {
   const Move* best = &plays[0];
   for (const Move& m : plays)
     if (m.score() > best->score()) best = &m;
-  return *best;
+  MoveDecision decision(*best);
+  if (!label_) return decision;
+  for (const Move& m : plays) decision.action_values.push_back({m, score_value(m)});
+  for (const Move& m : generate_legal_exchanges(req)) decision.action_values.push_back({m, 0.5});
+  return decision;
 }
 
 // The stub model: a tilt toward A and against E, the same for every row.
@@ -69,12 +81,13 @@ inline const belief::LeaveParamsFn kStubRackModel = [](const float*, int count,
 
 // One game of `dict` played from `seed` as a .slog with its .forgone sidecar
 // in `dir`, which it creates; returns the .slog's path. The second player
-// passes at its `pass_at`-th move.
+// passes at its `pass_at`-th move. With `label`, both players label every
+// turn, so the .slog has its .actionvalues sidecar too.
 inline std::string write_one_game(const std::filesystem::path& dir, const Dictionary& dict,
-                                  uint64_t seed, int pass_at = -1) {
+                                  uint64_t seed, int pass_at = -1, bool label = false) {
   std::filesystem::create_directories(dir);
   {
-    TopScoreAgent a0(0, "A0"), a1(1, "A1", pass_at);
+    TopScoreAgent a0(0, "A0", -1, label), a1(1, "A1", pass_at, label);
     binlog::BinaryLogWriter writer(dir.string(), /*games_per_file=*/1);
     Game g(a0, a1, dict, seed);
     g.play();

@@ -128,16 +128,22 @@ DataLoader::DataFile::DataFile(const std::string& path, int64_t num_games, int64
   cumulative_turns_ = std::move(idx.cum);
   first_turns_ = std::move(idx.first_turn);
   num_positions_ = cumulative_turns_.back();
-  check_sidecars(idx.metas);
   if (keys_.action_values) index_labeled_turns(idx.metas);
+  check_sidecars(idx.metas);
 }
 
 void DataLoader::DataFile::index_labeled_turns(const std::vector<GameMetadata>& metas) {
   const std::string sidecar = action_value_path_of(path_);
+  std::fill(cumulative_turns_.begin(), cumulative_turns_.end(), 0);
+  num_positions_ = 0;
+  // A file without labels has no rows, so it reads no .belief either.
+  if (!std::filesystem::exists(sidecar)) {
+    keys_.belief_leave_values = nullptr;
+    return;
+  }
   const std::vector<ActionValueTurn> turns = read_action_value_turns(
     sidecar, uint32_t(num_games_), forgone_slog_binding(metas.data(), uint32_t(num_games_)));
   action_values_size_ = int64_t(std::filesystem::file_size(sidecar));
-  std::fill(cumulative_turns_.begin(), cumulative_turns_.end(), 0);
   labeled_turns_.clear();
   for (const ActionValueTurn& t : turns) {
     labeled_turns_.push_back({t.game, t.turn});
@@ -210,7 +216,7 @@ bool DataLoader::DataFile::load_sidecars() {
         std::make_unique<BeliefSidecar>(belief_path_of(path_), buffer_, *keys_.belief_leave_values);
     }
     if (luck_size_ > 0) luck_ = std::make_unique<LuckSidecar>(luck_path_of(path_), buffer_);
-    if (keys_.action_values)
+    if (action_values_size_ > 0)
       action_values_ = std::make_unique<ActionValueSidecar>(action_value_path_of(path_), buffer_);
     return true;
   } catch (const std::exception& e) {
