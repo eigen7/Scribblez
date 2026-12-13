@@ -1,10 +1,16 @@
 """The action-value network (scribblez/action_value): its head reads a move's
-tiles, leave and scalars from the engine's row layout; the loss is ranked
-within a position and ignores empty slots; the readings measure a pick's
-shortfall by the teacher's values, against static equity's; and the network
-exports to an ONNX graph that agrees with it."""
+tiles, leave and scalars from the engine's row layout over either value
+network trunk; the loss is ranked within a position and ignores empty slots;
+the readings measure a pick's shortfall by the teacher's values, against
+static equity's; the network exports to an ONNX graph; and the deep_bot
+trainer's unit trains on a window's labeled turns, reads every labeled turn
+of held-out games, and trains nothing where no turn is labeled."""
 
 import math
+import subprocess
+from dataclasses import asdict
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -13,12 +19,24 @@ from scribblez.action_value.model import (
     BLANK_GLYPH,
     LAYOUT,
     ActionValueModel,
-    ActionValueShape,
+    HeadShape,
     leave_counts,
 )
 from scribblez.action_value.onnx_export import export_onnx
+from scribblez.action_value.unit import TASK, ActionValueUnit
+from scribblez.dataset import SlogDataset
+from scribblez.deep_bot import ACTION, units
 from scribblez.supply_registers import N_TILES
+from scribblez.trunk_arms import TRUNK_TRANSFORMER
 from scribblez.value_net.model import LAYOUT as VALUE_LAYOUT
+from scribblez.value_net.model import ValueNetShape
+from scribblez.workloads.deep_bot import DeepBotParams
+from scribblez.workloads.value_net import ValueNetParams
+
+# This checkout's own binaries, not the primary checkout's -- see the note in
+# test_dataloader.py.
+_ENGINE_DIR = Path(__file__).resolve().parents[2] / "target" / "engine"
+CPU = SimpleNamespace(dataloader_workers=1)
 
 FLOATS = LAYOUT["move_floats"]
 
@@ -47,14 +65,21 @@ def batch(positions: int, moves: int, seed: int = 0) -> tuple[torch.Tensor, ...]
     return spatial, scalar, torch.tensor(rows)
 
 
-@pytest.mark.parametrize("head_layers", [0, 1])
-def test_each_move_gets_a_value_and_every_part_learns(head_layers):
-    model = ActionValueModel(ActionValueShape(32, 1, 2, 16, head_layers))
+def tiny(trunk: str = TRUNK_TRANSFORMER, head_layers: int = 1) -> ActionValueModel:
+    return ActionValueModel(ValueNetShape(trunk, 32, 1, 2), HeadShape(16, head_layers))
+
+
+@pytest.mark.parametrize(
+    ("trunk", "head_layers"), [("transformer", 0), ("transformer", 1), ("conv", 1)]
+)
+def test_each_move_gets_a_value_and_every_part_learns(trunk, head_layers):
+    model = tiny(trunk, head_layers)
     spatial, scalar, moves = batch(3, 5)
     logits = model(spatial, scalar, moves)
     assert logits.shape == (3, 5)
     logits.sum().backward()
-    assert model.trunk.cell_proj.weight.grad.abs().sum() > 0
+    trunk_grad = sum(p.grad.abs().sum() for p in model.trunk.parameters() if p.grad is not None)
+    assert trunk_grad > 0
     assert model.move_tokens.square_scale.weight.grad.abs().sum() > 0
 
 
@@ -126,6 +151,72 @@ def test_static_equity_is_the_baseline_reading():
 
 @pytest.mark.parametrize("head_layers", [0, 1])
 def test_the_export_agrees_with_the_network(tmp_path, head_layers):
-    model = ActionValueModel(ActionValueShape(32, 1, 2, 16, head_layers))
+    model = tiny(head_layers=head_layers)
     export_onnx(model, tmp_path / "action.onnx")
     assert (tmp_path / "action.onnx").stat().st_size > 0
+
+
+def _slogs(out: Path, *flags: str) -> Path:
+    """test_slog_writer's games in `out`, with their .forgone and .belief
+    sidecars and any of `flags`."""
+    binary = _ENGINE_DIR / "test_slog_writer"
+    if not binary.is_file():
+        pytest.skip("test_slog_writer not built -- run py/build.py first")
+    out.mkdir(parents=True, exist_ok=True)
+    cmd = [str(binary), str(out), "4", "4", "--beliefs=0", *flags]
+    subprocess.run(cmd, check=True, capture_output=True)
+    return out
+
+
+@pytest.fixture(scope="module")
+def labeled(tmp_path_factory) -> Path:
+    """Games whose every turn of the belief region is labeled."""
+    return _slogs(tmp_path_factory.mktemp("labeled"), "--labels")
+
+
+def tiny_unit() -> ActionValueUnit:
+    """A new unit as the deep_bot trainer makes one from a value network's
+    config, the smallest of them."""
+    value = ValueNetParams(trunk="conv", width=8, depth=1, batch_size=4)
+    tag = DeepBotParams(games_per_generation=1, action_window=1)
+    unit = ActionValueUnit(units.unit_params(ACTION, asdict(value), tag), torch.device("cpu"))
+    unit.start(None, 0)
+    return unit
+
+
+def _weights(unit: ActionValueUnit) -> dict[str, torch.Tensor]:
+    return {k: v.clone() for k, v in unit.model.state_dict().items()}
+
+
+def test_the_unit_trains_on_every_labeled_turn_reads_them_and_exports(labeled, tmp_path):
+    torch.manual_seed(0)
+    unit = tiny_unit()
+    turns = SlogDataset(labeled, task=TASK, post_move=False).num_samples
+    assert turns > 5
+    before = _weights(unit)
+    result, _ = unit.train([labeled], gen=0, rows_trained=0, cpu=CPU)
+    assert result.rows_trained == turns
+    assert math.isfinite(result.loss)
+    after = unit.model.state_dict()
+    assert any(not torch.equal(before[k], after[k]) for k in before)
+
+    r = unit.evaluate([labeled], CPU)
+    assert r["eval_positions"] == turns
+    assert r["eval_blank_positions"] + r["eval_plain_positions"] == turns
+    assert 0.0 <= r["eval_agree"] <= 1.0
+    for k in KS:
+        assert r[f"eval_shortfall_{k}"] >= 0.0
+        assert r[f"eval_equity_shortfall_{k}"] >= 0.0
+    unit.export(tmp_path / "action.onnx", {"tag": "t", "generation": 1})
+    assert (tmp_path / "action.onnx").stat().st_size > 0
+
+
+def test_a_window_without_labels_trains_nothing(tmp_path):
+    plain = _slogs(tmp_path / "plain")
+    unit = tiny_unit()
+    before = _weights(unit)
+    result, _ = unit.train([plain], gen=0, rows_trained=7, cpu=CPU)
+    assert result.rows_trained == 7
+    after = unit.model.state_dict()
+    assert all(torch.equal(before[k], after[k]) for k in before)
+    assert unit.evaluate([plain], CPU) == {}

@@ -131,12 +131,14 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
         )
         (out_dir / f"{out_dir.name}.slog").write_bytes(b"x")
         if len(played) == 1:
-            # Only the first chunk's games made prefilter records, one a miss,
-            # which the .slog writer wrote again under prefilter_misses/.
-            (out_dir / f"{out_dir.name}.prefilter").write_bytes(b"x")
+            # Only the first chunk's games made prefilter records and their
+            # labels, one a miss, which the .slog writer wrote again under
+            # prefilter_misses/.
+            for suffix in (".prefilter", ".actionvalues"):
+                (out_dir / f"{out_dir.name}{suffix}").write_bytes(b"x")
             misses = out_dir / prefilter.MISSES_DIR
             misses.mkdir()
-            for suffix in (".slog", ".prefilter"):
+            for suffix in (".slog", ".prefilter", ".actionvalues"):
                 (misses / f"{out_dir.name}{suffix}").write_bytes(b"x")
             _publish(paths, 1)  # the trainer publishes while the first chunk plays
         return 0
@@ -178,15 +180,25 @@ def test_each_cycle_plays_the_newest_release_with_its_sidecars(tmp_path, monkeyp
     leaves = [release.export_path(paths, n, RACK) for n in (0, 1)]
     assert sidecar_models == [leaves[0], leaves[0], leaves[1]]
     staged = sorted(p.suffix for p in (paths.data_dir / "staging").iterdir())
-    assert staged == [".belief", ".belief", ".forgone", ".forgone", ".prefilter", ".slog", ".slog"]
+    assert staged == [
+        ".actionvalues",
+        ".belief",
+        ".belief",
+        ".forgone",
+        ".forgone",
+        ".prefilter",
+        ".slog",
+        ".slog",
+    ]
     # The misses go beside the generations, not to staging.
     kept = sorted(p.suffix for p in (paths.data_dir / prefilter.MISSES_DIR).iterdir())
-    assert kept == [".belief", ".forgone", ".prefilter", ".slog"]
+    assert kept == [".actionvalues", ".belief", ".forgone", ".prefilter", ".slog"]
     tag_files = workloads.resolve(SPEC.role("generate").tag_files)
     assert tag_files(paths, PARAMS) == [
         "releases/release_000001/rack.onnx",
         "releases/release_000001/value.onnx",
         "releases/release_000001/draw.onnx",
+        "releases/release_000001/action.onnx",
         "releases/release_000001/manifest.json",
     ]
 

@@ -22,8 +22,10 @@ import subprocess
 from pathlib import Path
 
 import torch
-from scribblez.action_value.model import LAYOUT, ActionValueModel, ActionValueShape
+from scribblez.action_value.model import LAYOUT, ActionValueModel, HeadShape
 from scribblez.action_value.onnx_export import export_onnx
+from scribblez.trunk_arms import TRUNK_TRANSFORMER
+from scribblez.value_net.model import ValueNetShape
 
 TRTEXEC = "/opt/tensorrt/bin/trtexec"
 WORKSPACE = "--memPoolSize=workspace:8192M"
@@ -90,11 +92,11 @@ def time_value_net(value_onnx: Path, out: Path, rows: list[int]) -> dict:
 
 
 def time_action_net(
-    shape: ActionValueShape, out: Path, positions: list[int], moves: list[int]
+    model: ActionValueModel, out: Path, positions: list[int], moves: list[int]
 ) -> dict:
-    name = f"action_{shape.head_layers}"
+    name = f"action_{model.head_shape.layers}"
     onnx_path = out / f"{name}.onnx"
-    export_onnx(ActionValueModel(shape).eval(), onnx_path)
+    export_onnx(model, onnx_path)
     engine = out / f"{name}.plan"
     build(
         onnx_path,
@@ -130,9 +132,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     summary = {"value_row_ms": time_value_net(Path(a.value_model), out, a.value_rows)}
     torch.manual_seed(0)
+    trunk = ValueNetShape(TRUNK_TRANSFORMER, a.width, a.depth, a.num_heads)
     for layers in a.head_layers:
-        shape = ActionValueShape(a.width, a.depth, a.num_heads, a.width, layers)
-        summary[f"head_layers_{layers}"] = time_action_net(shape, out, a.positions, a.moves)
+        model = ActionValueModel(trunk, HeadShape(a.width, layers))
+        summary[f"head_layers_{layers}"] = time_action_net(model, out, a.positions, a.moves)
         print(json.dumps({layers: summary[f"head_layers_{layers}"]["per_row"]}))
     (out / "timing.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary["value_row_ms"]))
