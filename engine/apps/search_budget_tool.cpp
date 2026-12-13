@@ -49,7 +49,13 @@
 // leaf evaluations and seconds, the search's "best" (its posterior's pick)
 // and that move's "rank" among the greedy values, the best raw mean
 // ("raw_best"), and per candidate its "move", "greedy" value and each deal's
-// win value ("deals").
+// win value ("deals"). With --line-luck, each candidate's "luck" too: per
+// deal, the luck of the line's draws by each rater (sim/search_line_luck.h),
+// the draw network's by the --draw-model where given, under keys
+// "<draw>_<rater>_<samples>": draw "opp" (the opponent's fill, from its
+// side) or "refill" (the mover's refill, from the mover's), rater "table",
+// "network", "best_score" or "best_equity", samples 16 or 64; and the
+// line's "luck_seconds".
 //
 // --measure prefilter: at each --positions turn, DeepBot's prefilter test
 // (agent/deep_bot.h) as a deep_bot generator's DeepBot makes it, in belief
@@ -85,6 +91,8 @@
 #include "sim/hasty_rollout_task.h"
 #include "sim/labeled_turn_search.h"
 #include "sim/rollout_values.h"
+#include "sim/search_line_luck.h"
+#include "sim/served_draw_net.h"
 #include "sim/sim_runner.h"
 #include "util/assert.h"
 #include "util/exception.h"
@@ -103,8 +111,10 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <span>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace scribblez {
@@ -127,6 +137,8 @@ struct Options {
   std::vector<int> plies{0, 2, 4};
   std::vector<int> batch_sizes{256, 512, 1024, 2048, 4096, 8192};
   LabeledSearchParams search;
+  bool line_luck = false;
+  std::string draw_model;
   double seconds = 3.0;
   uint64_t seed = 1;
   std::string out;
@@ -162,7 +174,11 @@ void add_options(boost::program_options::options_description& desc, Options& opt
     "time per batch size; throughput")(
     "seed", po::value<uint64_t>(&opt.seed)->default_value(opt.seed), "the turns and deals drawn")(
     "out", po::value<std::string>(&opt.out), "the JSON-lines file to write (default: stdout)")(
-    "threads", po::value<int>(&opt.threads)->default_value(opt.threads), "CPU threads");
+    "threads", po::value<int>(&opt.threads)->default_value(opt.threads), "CPU threads")(
+    "line-luck", po::bool_switch(&opt.line_luck),
+    "rate the luck of every line's draws; search (sim/search_line_luck.h)")(
+    "draw-model", po::value<std::string>(&opt.draw_model),
+    "the draw network (ONNX) that rates the lines' draws too; with --line-luck");
   desc.add(labeled_search_options(opt.search));
 }
 
@@ -190,6 +206,10 @@ void validate(const Options& opt) {
   for (int b : opt.batch_sizes)
     if (b < 1) throw util::CleanException("--batch-sizes must be positive");
   if (opt.threads < 1) throw util::CleanException("--threads must be >= 1");
+  if (opt.line_luck && opt.measure != "search")
+    throw util::CleanException("--line-luck rates the lines of --measure search");
+  if (!opt.draw_model.empty() && !opt.line_luck)
+    throw util::CleanException("--draw-model rates lines' draws: it needs --line-luck");
 }
 
 // A game of a loaded .slog.
@@ -501,20 +521,81 @@ int greedy_rank(const std::vector<CandidateValue>& greedy, const Move& move) {
   return rank;
 }
 
-json::array candidates_json(const LabeledSearch& r, const Board& board) {
-  json::array out;
-  for (const SearchedCandidate& c : r.candidates) {
-    json::array deals;
-    for (const Wld& w : c.deals) deals.push_back(win_value(w));
-    out.push_back(
-      json::object{{"move", move_notation(board, c.move)}, {"greedy", c.greedy}, {"deals", deals}});
+// A line luck's JSON key, and where in a LineLuck its value is.
+struct LuckKey {
+  const char* name;
+  DrawLucks LineLuck::* draw;
+  RaterLuck DrawLucks::* rater;
+  float RaterLuck::* reading;
+};
+
+constexpr std::array kLuckKeys = {
+  LuckKey{"opp_table_16", &LineLuck::opp, &DrawLucks::table, &RaterLuck::few},
+  LuckKey{"opp_table_64", &LineLuck::opp, &DrawLucks::table, &RaterLuck::all},
+  LuckKey{"opp_network_64", &LineLuck::opp, &DrawLucks::network, &RaterLuck::all},
+  LuckKey{"opp_best_score_16", &LineLuck::opp, &DrawLucks::best_score, &RaterLuck::few},
+  LuckKey{"opp_best_score_64", &LineLuck::opp, &DrawLucks::best_score, &RaterLuck::all},
+  LuckKey{"opp_best_equity_16", &LineLuck::opp, &DrawLucks::best_equity, &RaterLuck::few},
+  LuckKey{"opp_best_equity_64", &LineLuck::opp, &DrawLucks::best_equity, &RaterLuck::all},
+  LuckKey{"refill_table_16", &LineLuck::refill, &DrawLucks::table, &RaterLuck::few},
+  LuckKey{"refill_table_64", &LineLuck::refill, &DrawLucks::table, &RaterLuck::all},
+  LuckKey{"refill_network_64", &LineLuck::refill, &DrawLucks::network, &RaterLuck::all},
+  LuckKey{"refill_best_score_16", &LineLuck::refill, &DrawLucks::best_score, &RaterLuck::few},
+  LuckKey{"refill_best_score_64", &LineLuck::refill, &DrawLucks::best_score, &RaterLuck::all},
+  LuckKey{"refill_best_equity_16", &LineLuck::refill, &DrawLucks::best_equity, &RaterLuck::few},
+  LuckKey{"refill_best_equity_64", &LineLuck::refill, &DrawLucks::best_equity, &RaterLuck::all},
+};
+
+// A candidate's lines' lucks, deal by deal, under kLuckKeys' names; the
+// network's only where `network` rated.
+json::object luck_json(std::span<const LineLuck> lucks, bool network) {
+  json::object out;
+  for (const LuckKey& k : kLuckKeys) {
+    if (k.rater == &DrawLucks::network && !network) continue;
+    json::array values;
+    for (const LineLuck& l : lucks) values.push_back(((l.*k.draw).*k.rater).*k.reading);
+    out[k.name] = std::move(values);
   }
   return out;
 }
 
+// The luck of every line `r` searched: per candidate, deal by deal.
+std::vector<std::vector<LineLuck>> line_lucks(const LabeledSearch& r, const SearchLineLuck& rater,
+                                              const Dictionary& dict) {
+  for (const RolloutStart& s : r.starts) s.board.ensure_movegen_caches(dict);
+  std::vector<std::pair<size_t, uint32_t>> lines;
+  std::vector<std::vector<LineLuck>> out(r.candidates.size());
+  for (size_t c = 0; c < r.candidates.size(); ++c) {
+    out[c].resize(r.candidates[c].deals.size());
+    for (uint32_t j = 0; j < out[c].size(); ++j) lines.emplace_back(c, j);
+  }
+  util::parallel_for(lines.size(), [&](size_t k) {
+    const auto [c, j] = lines[k];
+    out[c][j] = rater.rate(r.group, r.starts[c], j);
+  });
+  return out;
+}
+
+// The candidates, each with its lines' lucks where `lucks` has them.
+json::array candidates_json(const LabeledSearch& r, const Board& board,
+                            const std::vector<std::vector<LineLuck>>& lucks, bool network) {
+  json::array out;
+  for (size_t i = 0; i < r.candidates.size(); ++i) {
+    const SearchedCandidate& c = r.candidates[i];
+    json::array deals;
+    for (const Wld& w : c.deals) deals.push_back(win_value(w));
+    json::object o{{"move", move_notation(board, c.move)}, {"greedy", c.greedy}, {"deals", deals}};
+    if (!lucks.empty()) o["luck"] = luck_json(lucks[i], network);
+    out.push_back(std::move(o));
+  }
+  return out;
+}
+
+// `luck`, where set, rates the lines' draws, with a draw network if
+// `network`.
 json::object search_line(const SampledTurn& t, const Options& opt, LeafValues& leaf,
-                         const belief::AgentRackModel& model, uint64_t seed,
-                         const Dictionary& dict) {
+                         const belief::AgentRackModel& model, const SearchLineLuck* luck,
+                         uint64_t seed, const Dictionary& dict) {
   const MoveRequest req = request_at(t.pos, dict);
   req.board.ensure_movegen_caches(dict);
   const auto t0 = Clock::now();
@@ -524,20 +605,25 @@ json::object search_line(const SampledTurn& t, const Options& opt, LeafValues& l
   const SearchRoot root{req, t.recorder, t.query, t.turn > 0};
   const LabeledSearch r = search_labeled_turn(root, greedy, opt.search, backend, seed);
   const auto t2 = Clock::now();
+  const std::vector<std::vector<LineLuck>> lucks =
+    luck ? line_lucks(r, *luck, dict) : std::vector<std::vector<LineLuck>>{};
+  const auto t3 = Clock::now();
   const Move& best = r.candidates[r.best].move;
-  return {{"file", t.ref.file},
-          {"game", t.ref.game},
-          {"turn", t.turn},
-          {"bag", t.pos.bag},
-          {"legal", greedy.size()},
-          {"greedy_evals", greedy.size()},
-          {"greedy_seconds", Seconds(t1 - t0).count()},
-          {"search_evals", r.leaf_evals},
-          {"search_seconds", Seconds(t2 - t1).count()},
-          {"best", move_notation(req.board, best)},
-          {"rank", greedy_rank(greedy, best)},
-          {"raw_best", move_notation(req.board, r.candidates[r.raw_best].move)},
-          {"candidates", candidates_json(r, req.board)}};
+  json::object out{{"file", t.ref.file},
+                   {"game", t.ref.game},
+                   {"turn", t.turn},
+                   {"bag", t.pos.bag},
+                   {"legal", greedy.size()},
+                   {"greedy_evals", greedy.size()},
+                   {"greedy_seconds", Seconds(t1 - t0).count()},
+                   {"search_evals", r.leaf_evals},
+                   {"search_seconds", Seconds(t2 - t1).count()},
+                   {"best", move_notation(req.board, best)},
+                   {"rank", greedy_rank(greedy, best)},
+                   {"raw_best", move_notation(req.board, r.candidates[r.raw_best].move)},
+                   {"candidates", candidates_json(r, req.board, lucks, !opt.draw_model.empty())}};
+  if (luck) out["luck_seconds"] = Seconds(t3 - t2).count();
+  return out;
 }
 
 void measure_search(const std::vector<SampledTurn>& turns, const Options& opt,
@@ -550,9 +636,17 @@ void measure_search(const std::vector<SampledTurn>& turns, const Options& opt,
     .value_model = opt.value_model, .value_precision = opt.value_precision, .value_rows = 256};
   backend.validate();
   const std::unique_ptr<RolloutValues> leaf = backend.make(dict);
+  std::unique_ptr<SearchLineLuck> luck;
+  if (opt.line_luck) {
+    std::shared_ptr<DrawNetwork> network;
+    if (!opt.draw_model.empty())
+      network = ServedDrawNet::shared(opt.draw_model,
+                                      HastyEquity::instance().leave_values().content_hash());
+    luck = std::make_unique<SearchLineLuck>(dict, network, true);
+  }
   for (size_t i = 0; i < turns.size(); ++i) {
     const uint64_t seed = util::splitmix64(opt.seed ^ util::splitmix64(i + 1));
-    out << json::serialize(search_line(turns[i], opt, *leaf, model, seed, dict)) << "\n"
+    out << json::serialize(search_line(turns[i], opt, *leaf, model, luck.get(), seed, dict)) << "\n"
         << std::flush;
     if ((i + 1) % 10 == 0 || i + 1 == turns.size())
       std::cerr << std::format("search: {} / {} turns\n", i + 1, turns.size());

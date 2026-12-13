@@ -141,13 +141,16 @@ moved on. New plans go here, not in `docs/` proper.
   rack's leave value, comes first; a draw network, a trunk per refill and a
   head per draw, has to beat it on the corrected targets' variance.
 - **[deep_bot_search_selection.md](deep_bot_search_selection.md)**:
-  *phase A read; the posterior pick landed (#591).* Why `--search` loses to
-  greedy (it plays the best raw mean of 30-odd noisy candidates), and the
-  fix: pick by a posterior that counts greedy's value as `n0 = σ²/τ²` deals,
-  search about 25 candidates, correct each line for the luck of its draws (a
-  rater that may read each draw's best play on the line's board), and settle
-  one ply against two in matches. By its own values the search gains about
-  0.0005 a decision per doubling of deals, still climbing at 256.
+  *phase A, B1 and Match 1 read; the posterior pick landed (#591).* Why `--search`
+  loses to greedy (it plays the best raw mean of 30-odd noisy candidates),
+  and the fix: pick by a posterior that counts greedy's value as
+  `n0 = σ²/τ²` deals, search about 25 candidates, and search one ply: in
+  matches the posterior search beats greedy by about 0.02 at any depth or
+  budget tried, so the cheapest wins. By its own values the search gains about 0.0005 a decision
+  per doubling of deals, still climbing at 256; ten moves a ply pick as well
+  as 50 at a fifth of the value-network calls. Correcting each line for its
+  draws' luck removes up to half of a deal's noise but none that the pick
+  turns on, so the search does not correct.
 
 ## Cloud compute
 

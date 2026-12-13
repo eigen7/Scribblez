@@ -63,6 +63,7 @@ add_library(scribblez_core STATIC
   src/sim/rollout_report.cpp
   src/sim/win_pct_table.cpp
   src/sim/win_table_draw_luck.cpp
+  src/sim/search_line_luck.cpp
   src/sim/win_table_feature.cpp
   src/sim/macondo_autostopper.cpp
   src/sim/macondo_simmer.cpp
@@ -470,6 +471,7 @@ if(SCRIBBLEZ_BUILD_TESTS)
     tests/test_endgame_agent.cpp
     tests/test_labeled_turn_search.cpp
     tests/test_leave_belief_sims.cpp
+    tests/test_search_line_luck.cpp
     tests/test_monte_carlo_sim.cpp
     tests/test_pre_endgame.cpp
     tests/test_sim_agent.cpp

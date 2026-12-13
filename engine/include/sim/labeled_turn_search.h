@@ -42,6 +42,7 @@
 #include "game/move.h"
 #include "game/rack.h"
 #include "lexicon/leave_value_arrays.h"
+#include "sim/hasty_rollout_task.h"
 #include "sim/rollout_values.h"
 
 #include <boost/program_options/options_description.hpp>
@@ -118,7 +119,10 @@ struct LabeledSearch {
   int legal = 0;  // the moves the greedy turn valued, of which the candidates are the best
   // The candidates searched, in the order of their greedy values.
   std::vector<SearchedCandidate> candidates{};
-  std::vector<Rack> opp_leaves{};  // deal i's opponent leave
+  // The deals: the unseen pool, their seed and deal i's opponent leave, and
+  // each candidate's start, from which start_rollout remakes any line's racks.
+  RolloutGroup group{};
+  std::vector<RolloutStart> starts{};
   // Among the candidates that got every deal: the best posterior mean, the
   // move played, and the best raw mean.
   size_t best = 0;
