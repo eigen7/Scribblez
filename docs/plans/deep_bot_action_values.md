@@ -1,18 +1,18 @@
 # DeepBot: an action-value network
 
-**Status: proposed 2026-12-08, not built.** This adds a network to
-[deep_bot.md](deep_bot.md)'s DeepBot that values every legal move of a
-position in one call. Phase 0's measurements wait for Match 1 of
-[deep_bot_search_selection.md](deep_bot_search_selection.md) to free the
-machine. What each phase measures shapes the next one. No pass or kill
+**Status: proposed 2026-12-08; phase 1 being built 2026-12-13.** This adds
+a network to [deep_bot.md](deep_bot.md)'s DeepBot that values every legal
+move of a position in one call. Phase 0's profiles wait for the container to
+be allowed the GPU's performance counters and `perf_event`. What each phase measures shapes the next one. No pass or kill
 thresholds are fixed in advance.
 
 **Decision.**
 
 - **An action-value network** reads the position before a move, with the
   mover's whole rack, and gives a value for each legal move. It is trained to
-  reproduce the value network's value of each move's afterstate. Its
-  labels come from the value network of the generation before.
+  reproduce the value network's value of each move's afterstate: a student
+  of the value network, not a network trained on game outcomes (Labels,
+  below). Its labels come from the value network of the generation before.
 - **The aim is speed.** A decision costs one trunk row plus a cheap head
   row per legal move, in place of the 10 to 50 full value network rows it
   costs today. Finding moves static equity ranks low is not counted on.
@@ -105,32 +105,71 @@ The value network values a move's afterstate before either refill, so a
 move's label is one value network row, exactly what DeepBot's greedy
 evaluates today.
 
+**A move as the head reads it:** each placed tile's square and letter (a
+blank's letter apart from the same natural letter's), the tiles it uses from
+the rack, so the leave is the rack less them, its score, and its leave's
+static value. The last two are what static equity is made of, and the move
+generator has them for free.
+
 **Two head forms:**
 
-- **Token head.** Each move is a token: its placed tiles with their squares,
-  its leave, its score and the board effects static equity misses (the hooks
-  it makes and the lanes it opens). Move tokens attend to the trunk's square
-  tokens. It is the more expressive form. It needs every legal move listed and
-  encoded, thousands for a rack with a blank.
-- **Factored head.** The trunk gives an embedding per (square, letter). A
-  move's value is a small network of the sum of its placed tiles'
-  embeddings, its leave's value, its score and the position's globals. The
-  move generator can evaluate it as it enumerates moves and keep only the
-  best few, as the GPU rollout kernel does with static equity. No move list
-  is needed, and the move count does not matter. Whether a sum of per-square
-  embeddings sees enough of a move's interactions is the open question.
+- **Factored head.** From each square's trunk token the head makes two
+  vectors, `u` and `w`, and a tile of letter `l` on square `q` contributes
+  `u(q) * a(l) + w(q) + b(l)`, with `a` and `b` learned per letter. A move's
+  vector is the sum of its tiles' contributions plus a projection of its
+  leave's counts, its score, its leave's value and the trunk's pooled
+  vector, and a small network of that vector is its value. The move
+  generator can evaluate it as it enumerates moves, from a table of `u` and
+  `w` per square that the trunk's call leaves on the device, and keep only
+  the best few, as the GPU rollout kernel does with static equity. No move
+  list is needed, and the move count does not matter. Whether a sum of
+  per-square terms sees enough of a move's interactions is the open
+  question.
+- **Token head.** The same move vector starts a token that attends to the
+  trunk's tokens (the squares', the tile registers' and the global one) for a
+  layer or two before the small network. It sees what a sum cannot: the
+  hooks a move makes and the lanes it opens, as the board around its squares
+  shows them. It needs every legal move listed and encoded, thousands for a
+  rack with a blank, so it cannot run inside the move generator.
+
+The factored head is the token head with no attention layers, so the two
+differ in one setting.
 
 **Loss: ranked within each position.** A softmax over the position's moves
 against the teacher's values at a temperature, so that the moves near the
 top carry the loss, plus a squared-error term on the values for the moves
 near the top. Mean squared error over all moves would repeat the policy_set
-failure.
+failure. A small squared-error term over every move keeps the values on the
+teacher's scale, which the search needs: its lines end in a move's value.
 
 **A separate network first.** A per-move head on the value network's own
 trunk would share features and one export, but it ties the two networks'
 training together. That is worth trying once a separate network works.
 
 ## Labels
+
+**A student, not a network trained on outcomes.** A move's action value is
+the value of its afterstate, which the value network already estimates, and
+a network trained on game outcomes directly would get one label a position,
+for the move played:
+
+- **That label is mostly noise.** A win or loss has a standard deviation of
+  about 0.5; the moves the head must order differ by 0.001 to 0.01.
+- **It cannot be ranked.** A loss that orders a position's moves needs more
+  than one of them labeled.
+- **It sees only the moves self-play plays,** mostly its best, so the head
+  rarely meets the moves it must rank below them.
+
+The value network learns from the same one-label-a-position data, but it
+reads each candidate's afterstate whole, through its trunk, so it can rank
+moves it never saw played. A thin head must learn what a move does to the
+position, and the cheapest teacher of that is every legal move of a position
+labeled. Distillation gives that: about 600 labels a position, exact
+relative to the teacher. The value network stays the one network trained on
+outcomes, unchanged, and the student cannot beat it: it is a device for
+speed. One network with both heads, its afterstate head teaching its
+per-move head, would be a single model and export; it is an ablation once
+two networks work (Open questions).
 
 **From the value network of the generation before.** Self-play's prefilter
 test already values every legal move on a random share of turns (4.8% by
@@ -141,18 +180,26 @@ generation's action-value network learns from the value network that played
 its games.
 
 - **Labels are stored, inputs rebuilt by replay**, as
-  [../architecture.md](../architecture.md) requires: the record keeps each
-  tested turn's moves and their values, and the trainer rebuilds the
-  position by replay.
+  [../architecture.md](../architecture.md) requires: an `.actionvalues`
+  sidecar beside each .slog keeps each labeled turn's legal moves and their
+  values, and the data loader's action-value task replays the game to the
+  turn and writes the position before the move with up to a fixed number of
+  its moves. Past that number, a turn's row keeps the best half by value
+  and draws the rest from the others.
+- **Label and input share one belief.** The teacher values the moves in
+  belief mode with the belief the turn's `.belief` sidecar holds, the one
+  the row's input reads.
 - **The trainer needs each move's encoding**, built by the same function the
   engine uses at inference, through the FFI. Duplicating it in Python would
   let the two drift.
 - **The test's share sets the data rate.** At one test a game, self-play ran
   47 games a second against 73. The share can rise with the speedup.
 
-**Offline first:** `search_budget_tool --measure prefilter` writes a turn's
-every legal move with its value (none where the blank rule skipped it), so
-phase 1 trains on files, no workload needed.
+**Offline first:** `action_value_sidecar_tool` writes the sidecars for
+existing self-play games, a few turns a game, under a release's value
+network, so phase 1 trains on files, no workload needed. It values every
+legal move, the blank rule's too: offline the cost does not matter, and the
+network must learn to rank those moves low.
 
 ## Where it runs
 
@@ -210,8 +257,9 @@ network call, then finish every line.
    **Prerequisite:** Nsight Compute, and Nsight Systems' CPU sampling, need
    the GPU's performance counters and `perf_event` open to the container. The
    image or the host must allow them before phase 0.
-1. **The network offline,** in PyTorch on `--measure prefilter` files from
-   current self-play positions:
+1. **The network offline,** in PyTorch on `action_value_sidecar_tool`'s
+   labels for the last five generations of `deep_bot/mse-net-1` (25,000
+   games), under release 421:
    - token head against factored head, at a few trunk sizes;
    - the loss's temperature and near-top term;
    - how many positions it needs.
