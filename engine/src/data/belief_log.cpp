@@ -15,7 +15,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -29,24 +28,6 @@ using belief::LeaveQuery;
 
 uint16_t to_half(double x) { return std::bit_cast<uint16_t>(std::float16_t(float(x))); }
 double from_half(uint16_t bits) { return double(std::bit_cast<std::float16_t>(bits)); }
-
-template <size_t N>
-void copy_text(char (&dst)[N], const std::string& text) {
-  std::memset(dst, 0, N);
-  std::memcpy(dst, text.data(), std::min(text.size(), N));
-}
-
-template <size_t N>
-std::string read_text(const char (&field)[N]) {
-  return std::string(field, strnlen(field, N));
-}
-
-template <size_t N>
-bool text_equals(const char (&field)[N], const std::string& text) {
-  char expected[N];
-  copy_text(expected, text);
-  return std::memcmp(field, expected, N) == 0;
-}
 
 const binlog::GameMetadata* slog_metadata(const char* slog) {
   return reinterpret_cast<const binlog::GameMetadata*>(slog + sizeof(binlog::FileHeader));

@@ -21,4 +21,16 @@ void write_atomically(const std::string& path, const std::vector<char>& bytes);
 const char* take_bytes(const std::vector<char>& buf, size_t* off, size_t bytes,
                        const std::string& context);
 
+// A header's fixed-width text field (a model's hash or tag, a binding):
+// `text` truncated or zero-padded to N bytes, read back up to its first zero,
+// and compared as copy_text would store it.
+template <size_t N>
+void copy_text(char (&dst)[N], const std::string& text);
+template <size_t N>
+std::string read_text(const char (&field)[N]);
+template <size_t N>
+bool text_equals(const char (&field)[N], const std::string& text);
+
 }  // namespace scribblez
+
+#include "inlines/data/sidecar_io.inl"

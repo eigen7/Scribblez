@@ -8,17 +8,15 @@
 // known row. The model is a stub. Reads HastyBot's NWL23 leave values and
 // skips without the Macondo checkout.
 
-#include "agent/agent.h"
 #include "belief/leave_draws.h"
 #include "belief/leave_params.h"
 #include "belief/leave_query.h"
 #include "belief/slog_leave_beliefs.h"
+#include "belief_slog_fixture.h"
 #include "data/belief_log.h"
 #include "data/binary_log.h"
 #include "data/block_decoder.h"
-#include "data/forgone_play_log.h"
 #include "encoding/value_net_input_encoder.h"
-#include "game/game.h"
 #include "lexicon/dictionary.h"
 #include "lexicon/hasty_equity.h"
 #include "lexicon/leave_value_arrays.h"
@@ -39,56 +37,13 @@
 using namespace scribblez;
 using belief::LeaveParams;
 using belief::LeaveQuery;
+using scribblez::testing::kStubRackModel;
+using scribblez::testing::small_dict;
+using scribblez::testing::stub_params;
 
 namespace {
 
 const std::string kLeaves = HastyEquity::default_leaves_path("NWL23");
-
-Dictionary small_dict() {
-  return Dictionary::build_from_words(
-    {"AT",    "AS",    "AN",   "AR",   "AE",    "AX",    "EX",    "OX",    "IT",    "IS",
-     "IN",    "ON",    "NO",   "TO",   "OR",    "RE",    "ARE",   "ART",   "ARTS",  "CAT",
-     "CATS",  "EAT",   "EATS", "ERA",  "ETA",   "OAT",   "OATS",  "RAT",   "RATS",  "RATE",
-     "SET",   "SIT",   "SIN",  "TAN",  "TEA",   "TEN",   "TIN",   "TOE",   "TON",   "NET",
-     "NOT",   "ROT",   "SAT",  "SEA",  "TAR",   "TIE",   "TIES",  "STAR",  "STARE", "TEAR",
-     "RATES", "STONE", "NOTE", "TONE", "TONES", "IRATE", "RAISE", "ARISE", "SATIRE"});
-}
-
-// Plays the top-scoring move, or passes at its `pass_at`-th move, so the
-// games are real but need no equity.
-class TopScoreAgent : public Agent {
- public:
-  TopScoreAgent(int tid, std::string name, int pass_at = -1)
-      : Agent(tid, std::move(name)), pass_at_(pass_at) {}
-  MoveDecision make_move(const MoveRequest& req) override;
-
- private:
-  int pass_at_;
-  int moves_ = 0;
-};
-
-MoveDecision TopScoreAgent::make_move(const MoveRequest& req) {
-  if (moves_++ == pass_at_) return Move::pass();
-  const std::vector<Move> plays = generate_legal_plays(req);
-  if (plays.empty()) return Move::pass();
-  const Move* best = &plays[0];
-  for (const Move& m : plays)
-    if (m.score() > best->score()) best = &m;
-  return *best;
-}
-
-// The stub model: a tilt toward A and against E, the same for every row.
-LeaveParams stub_params() {
-  LeaveParams p{};
-  p.theta[0] = 1.5f;
-  p.theta[4] = -0.75f;
-  p.a = 0.01f;
-  return p;
-}
-
-const belief::LeaveParamsFn kStub = [](const float*, int count, LeaveParams* out) {
-  for (int i = 0; i < count; ++i) out[i] = stub_params();
-};
 
 class BeliefLogTest : public ::testing::Test {
  protected:
@@ -126,26 +81,11 @@ class BeliefLogTest : public ::testing::Test {
 std::unique_ptr<LeaveValueArrays> BeliefLogTest::table_;
 
 std::string BeliefLogTest::write_game(const std::string& dir, uint64_t seed, int pass_at) const {
-  const std::filesystem::path out = tmp_ / dir;
-  std::filesystem::create_directories(out);
-  {
-    TopScoreAgent a0(0, "A0"), a1(1, "A1", pass_at);
-    binlog::BinaryLogWriter writer(out.string(), /*games_per_file=*/1);
-    Game g(a0, a1, *dict_, seed);
-    g.play();
-    writer.append(g.extract_log());
-  }
-  std::string path;
-  for (const auto& e : std::filesystem::directory_iterator(out))
-    if (e.path().extension() == ".slog") path = e.path().string();
-  write_forgone_sidecar(util::read_file_bytes(path), *dict_, forgone_path_of(path));
-  return path;
+  return scribblez::testing::write_one_game(tmp_ / dir, *dict_, seed, pass_at);
 }
 
 void BeliefLogTest::write_sidecar(const std::string& path, int draws) const {
-  const BeliefModel model{kStub, {"0123456789abcdef", "stub", 7, 2}};
-  write_belief_sidecar(util::read_file_bytes(path), path, *dict_, *table_, model, draws,
-                       belief_path_of(path));
+  scribblez::testing::write_stub_beliefs(path, *dict_, *table_, draws);
 }
 
 std::vector<float> BeliefLogTest::leaf_row(const std::vector<char>& slog, const std::string& path,
@@ -177,7 +117,7 @@ TEST_F(BeliefLogTest, EachTurnOfTheRegionHoldsItsBeliefsSummaries) {
   const binlog::GameMetadata& meta = first_game(slog);
   const std::span<const BeliefEntry> entries = sidecar.game(0);
   ASSERT_EQ(int(entries.size()), meta.eligible_end - meta.eligible_begin);
-  const belief::SlogLeaveBeliefs beliefs(slog, path, *dict_, *table_, kStub);
+  const belief::SlogLeaveBeliefs beliefs(slog, path, *dict_, *table_, kStubRackModel);
   int modelled = 0;
   for (size_t k = 0; k < entries.size(); ++k) {
     const LeaveQuery q = beliefs.query({0, uint32_t(meta.eligible_begin + int(k))});
@@ -211,7 +151,7 @@ TEST_F(BeliefLogTest, APassKeepsSevenTilesAtThePoolsShares) {
   const std::vector<char> slog = util::read_file_bytes(path);
   const BeliefSidecar sidecar(belief_path_of(path), slog.data(), table_->content_hash());
   const binlog::GameMetadata& meta = first_game(slog);
-  const belief::SlogLeaveBeliefs beliefs(slog, path, *dict_, *table_, kStub);
+  const belief::SlogLeaveBeliefs beliefs(slog, path, *dict_, *table_, kStubRackModel);
   bool seen = false;
   for (size_t k = 0; k < sidecar.game(0).size(); ++k) {
     const LeaveQuery q = beliefs.query({0, uint32_t(meta.eligible_begin + int(k))});
@@ -235,7 +175,7 @@ TEST_F(BeliefLogTest, TheHeldOutDrawsAreDeepBots) {
   const BeliefSidecar sidecar(belief_path_of(path), slog.data(), table_->content_hash());
   ASSERT_EQ(sidecar.draws(), 16);
   const binlog::GameMetadata& meta = first_game(slog);
-  const belief::SlogLeaveBeliefs beliefs(slog, path, *dict_, *table_, kStub);
+  const belief::SlogLeaveBeliefs beliefs(slog, path, *dict_, *table_, kStubRackModel);
   for (size_t k = 0; k < sidecar.game(0).size(); ++k) {
     const int turn = meta.eligible_begin + int(k);
     const LeaveQuery q = beliefs.query({0, uint32_t(turn)});
