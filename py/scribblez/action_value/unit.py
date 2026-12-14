@@ -75,6 +75,7 @@ class ActionValueParams:
     head_width: int = HeadShape.width
     head_layers: int = HeadShape.layers
     head_heads: int = HeadShape.heads
+    head_cross_width: int = HeadShape.cross_width
     # The loss (loss.py's LossConfig).
     temperature: float = LossConfig.temperature
     top_margin: float = LossConfig.top_margin
@@ -119,7 +120,9 @@ class ActionValueUnit:
     def __init__(self, params: ActionValueParams, device):
         self.params = params
         self.device = device
-        head = HeadShape(params.head_width, params.head_layers, params.head_heads)
+        head = HeadShape(
+            params.head_width, params.head_layers, params.head_heads, params.head_cross_width
+        )
         self.model = ActionValueModel(model_shape(params), head).to(device)
         self.optimizer = build_optimizer(self.model, params)
         self.loss = loss_config(params)

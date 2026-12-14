@@ -1,6 +1,7 @@
 """The action-value network (scribblez/action_value): its head reads a move's
-tiles, leave and scalars from the engine's row layout over either value
-network trunk; the loss is ranked within a position and ignores empty slots;
+tiles, leave, scalars and changed cross-checks from the engine's row layout
+over either value network trunk, the cross-checks' masks unpacked exactly
+in FP32 and FP16; the loss is ranked within a position and ignores empty slots;
 the readings measure a pick's shortfall by the teacher's values, against
 static equity's; the network exports to an ONNX graph; and the deep_bot
 trainer's unit trains on a window's labeled turns, reads every labeled turn
@@ -12,15 +13,19 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
+import onnxruntime as ort
 import pytest
 import torch
 from scribblez.action_value.loss import KS, LossConfig, losses, readings, shortfalls
 from scribblez.action_value.model import (
     BLANK_GLYPH,
     LAYOUT,
+    MASK_LETTERS,
     ActionValueModel,
     HeadShape,
     leave_counts,
+    unpack_masks,
 )
 from scribblez.action_value.onnx_export import export_onnx
 from scribblez.action_value.unit import TASK, ActionValueUnit
@@ -41,8 +46,17 @@ CPU = SimpleNamespace(dataloader_workers=1)
 FLOATS = LAYOUT["move_floats"]
 
 
-def move_row(squares=(), glyphs=(), score=0.0, leave_value=0.0, exchange=False) -> list[float]:
-    """One move's floats as the engine's ActionValueMoveEncoder writes them."""
+def mask_chunks(mask: int) -> list[float]:
+    """A 26-letter mask as the engine chunks it."""
+    bits, n = LAYOUT["mask_chunk_bits"], LAYOUT["mask_chunks"]
+    return [float((mask >> (k * bits)) & ((1 << bits) - 1)) for k in range(n)]
+
+
+def move_row(
+    squares=(), glyphs=(), score=0.0, leave_value=0.0, exchange=False, crosses=()
+) -> list[float]:
+    """One move's floats as the engine's ActionValueMoveEncoder writes them;
+    `crosses` its changed cross-checks, (cell, axis, before, after) each."""
     row = [0.0] * FLOATS
     for i in range(7):
         row[LAYOUT["square0"] + i] = float(squares[i]) if i < len(squares) else -1.0
@@ -50,6 +64,17 @@ def move_row(squares=(), glyphs=(), score=0.0, leave_value=0.0, exchange=False) 
     row[LAYOUT["score"]] = score / LAYOUT["score_scale"]
     row[LAYOUT["leave_value"]] = leave_value / VALUE_LAYOUT["leave_value_scale"]
     row[LAYOUT["exchange"]] = 1.0 if exchange else 0.0
+    for k in range(LAYOUT["cross_check_slots"]):
+        first = LAYOUT["cross_check0"] + k * LAYOUT["cross_check_slot_floats"]
+        if k >= len(crosses):
+            row[first + LAYOUT["slot_cell"]] = -1.0
+            continue
+        cell, axis, before, after = crosses[k]
+        row[first + LAYOUT["slot_cell"]] = float(cell)
+        row[first + LAYOUT["slot_axis"]] = float(axis)
+        for name, mask in (("slot_before0", before), ("slot_after0", after)):
+            chunks = mask_chunks(mask)
+            row[first + LAYOUT[name] : first + LAYOUT[name] + len(chunks)] = chunks
     return row
 
 
@@ -58,8 +83,17 @@ def batch(positions: int, moves: int, seed: int = 0) -> tuple[torch.Tensor, ...]
     g = torch.Generator().manual_seed(seed)
     spatial = torch.randn(positions, VALUE_LAYOUT["spatial_planes"], 15, 15, generator=g)
     scalar = torch.rand(positions, VALUE_LAYOUT["scalar_floats"], generator=g)
+    all_letters = (1 << MASK_LETTERS) - 1
     rows = [
-        [move_row([int(q)], [1 + int(q) % 26], score=float(q)) for q in range(moves)]
+        [
+            move_row(
+                [int(q)],
+                [1 + int(q) % 26],
+                score=float(q),
+                crosses=[(int(q) + 15, 1, all_letters, 1 << (int(q) % 26))],
+            )
+            for q in range(moves)
+        ]
         for _ in range(positions)
     ]
     return spatial, scalar, torch.tensor(rows)
@@ -80,7 +114,35 @@ def test_each_move_gets_a_value_and_every_part_learns(trunk, head_layers):
     logits.sum().backward()
     trunk_grad = sum(p.grad.abs().sum() for p in model.trunk.parameters() if p.grad is not None)
     assert trunk_grad > 0
-    assert model.move_tokens.square_scale.weight.grad.abs().sum() > 0
+    tokens = model.move_tokens
+    for layer in (tokens.square_scale, tokens.cross_squares, tokens.cross_masks, tokens.cross_out):
+        assert layer.weight.grad.abs().sum() > 0
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+def test_a_mask_unpacks_exactly(dtype):
+    g = torch.Generator().manual_seed(5)
+    masks = torch.randint(0, 1 << MASK_LETTERS, (64,), generator=g).tolist()
+    masks += [0, (1 << MASK_LETTERS) - 1]
+    chunks = torch.tensor([mask_chunks(m) for m in masks], dtype=dtype)
+    scales = 2.0 ** -torch.arange(LAYOUT["mask_chunk_bits"], dtype=dtype)
+    bits = unpack_masks(chunks, scales)
+    want = torch.tensor([[(m >> letter) & 1 for letter in range(MASK_LETTERS)] for m in masks])
+    assert torch.equal(bits.to(torch.int64), want)
+
+
+def test_a_moves_value_reads_its_cross_check_changes():
+    model = tiny().eval()
+    spatial, scalar, _ = batch(1, 1)
+    all_letters = (1 << MASK_LETTERS) - 1
+    rows = [
+        move_row([112], [1], score=10.0),
+        move_row([112], [1], score=10.0, crosses=[(97, 1, all_letters, 1 << 18)]),
+        move_row([112], [1], score=10.0, crosses=[(97, 1, all_letters, 1 << 4)]),
+    ]
+    with torch.no_grad():
+        logits = model(spatial, scalar, torch.tensor([rows]))[0]
+    assert len(set(logits.tolist())) == 3
 
 
 def test_a_moves_leave_is_the_rack_less_the_tiles_it_uses():
@@ -153,7 +215,15 @@ def test_static_equity_is_the_baseline_reading():
 def test_the_export_agrees_with_the_network(tmp_path, head_layers):
     model = tiny(head_layers=head_layers)
     export_onnx(model, tmp_path / "action.onnx")
-    assert (tmp_path / "action.onnx").stat().st_size > 0
+    # Shapes other than the trace's: the positions and moves are dynamic.
+    spatial, scalar, moves = batch(3, 9)
+    path = str(tmp_path / "action.onnx")
+    session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    feed = {"input_spatial": spatial.numpy(), "input_scalar": scalar.numpy()}
+    (got,) = session.run(None, feed | {"input_moves": moves.numpy()})
+    with torch.no_grad():
+        want = model(spatial, scalar, moves).numpy()
+    assert np.abs(got - want).max() < 1e-4
 
 
 def _slogs(out: Path, *flags: str) -> Path:

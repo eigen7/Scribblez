@@ -1,7 +1,7 @@
 # DeepBot: an action-value network
 
 **Status: proposed 2026-12-08; phase 1 built into the `deep_bot` workload
-2026-12-13.** This adds
+2026-12-13, its cross-check input 2026-12-14.** This adds
 a network to [deep_bot.md](deep_bot.md)'s DeepBot that values every legal
 move of a position in one call. Phase 0's profiles wait for the container to
 be allowed the GPU's performance counters and `perf_event`. What each phase measures shapes the next one. No pass or kill
@@ -112,7 +112,8 @@ evaluates today.
 blank's letter apart from the same natural letter's), the tiles it uses from
 the rack, so the leave is the rack less them, its score, and its leave's
 static value. The last two are what static equity is made of, and the move
-generator has them for free.
+generator has them for free. Also the cross-checks it changes (The
+cross-check gap, below).
 
 **Two head forms:**
 
@@ -194,16 +195,35 @@ needs no cross-check input; a large one may partly be the value network
 reading planes inconsistent with the board, which it never trained on. It
 says the gap may be worth closing, not by how much.
 
-**If the network gets them:** one token per changed square, beside the
-move's tile tokens: the square's trunk token, gathered by the square's index
-(passed in, not left to the network to find), plus a projection of the
-square's old and new 26-letter masks as 0s and 1s. The masks cross the bus
-packed as bits, about 160 bytes a move, and a kernel unpacks them before
-the network. The token head reads them; the factored head would need its
-own form.
+**The input** (built 2026-12-14, before phase 1's readings: closing a gap
+the check shows costs half of static equity's shortfall was judged worth
+it without a finer measure). Each move carries up to 16 changed squares
+(`CrossCheckChangeFinder`, encoding/cross_check_changes.h), each its cell
+(passed in, not left to the network to find), its axis, and its masks
+before and after the move. A mask travels as three 9-bit chunks, one float
+each, which the network unpacks with floor arithmetic; every chunk is an
+integer FP16 holds exactly, so no kernel is needed to unpack them and a
+square is 8 floats. In the head, each square's trunk features and its masks
+and axis meet in a vector of 16 through a GELU; the squares' sum is
+projected to the head's width and added to the move's vector. It is a sum
+over squares, as the factored head's tiles are, so both head forms read it.
 
-**When:** after phase 1's readings. Phase 1's network, without the input,
-says how much of its shortfall is left to explain.
+Its costs:
+
+- **Finding the changes on the CPU:** 3.6 µs a move on one thread, by
+  placing the move with Board's incremental cache update and taking it back:
+  about 1.8 ms for a decision of 500 moves. That is fine for training rows,
+  not for serving. PolicyBot's GPU cross-check delta kernel (commit
+  2a8bef5f, retired with PolicyBot; its device helpers live on in
+  `cross_check_device.cuh`) found the same changes for every candidate in
+  one launch, and is phase 2's way to them.
+- **The head under TensorRT** (FP16, mse-net-1's trunk, the GPU shared with
+  a live tag): 0.10 to 0.15 µs a move with no to two attention layers,
+  against 0.03 to 0.05 µs without the input, so a position of 500 moves in
+  about 60 to 90 µs.
+- **Training:** at 256 positions of 1,024 moves in bfloat16, the head's
+  peak memory goes from 3.0 GiB to 4.8 GiB and a step from 85 to 164 ms
+  (factored head) or from 97 to 186 ms (one attention layer).
 
 ## Labels
 
@@ -348,6 +368,8 @@ network call, then finish every line.
    FP16, a value network row cost 9 to 14 µs, the network's trunk 8 to 20 µs
    a position, and a head row 0.03 to 0.05 µs a move, with no to two
    attention layers: a position of 500 moves in about 30 µs against 5 ms.
+   With the cross-check input, a head row costs 0.10 to 0.15 µs (The
+   cross-check gap).
 2. **The layout,** from phase 0's constants and phase 1's head form.
 3. **The search on action values:** each ply's mover plays the network's
    best. The readings are lines a second, and the pick's gain on the 200
