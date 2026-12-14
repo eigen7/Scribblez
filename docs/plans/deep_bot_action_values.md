@@ -149,6 +149,62 @@ teacher's scale, which the search needs: its lines end in a move's value.
 trunk would share features and one export, but it ties the two networks'
 training together. That is worth trying once a separate network works.
 
+## The cross-check gap
+
+The network sees everything the value network sees of a move's afterstate,
+or can derive it from the position and the move, except the afterstate's
+cross-checks: working them out takes the lexicon. The value network's input
+holds them as planes, one bit per letter, axis and square, with nothing
+derived from the belief.
+
+**Where a move changes them.** A horizontal play of K tiles on row r
+changes cross-checks on at most 2K + 2 squares, each on one axis only:
+
+- the squares just above and below each placed tile's column segment (the
+  tiles above it, the tile, the tiles below), on the vertical axis. These
+  depend on the square and the letter alone, not on the rest of the move,
+  so a position can work each out once and share it among every move that
+  puts that letter there.
+- the squares just before and after the main word, on the horizontal axis,
+  which depend on the whole word.
+
+A vertical play is the same with rows and columns swapped. The squares the
+move fills become occupied, which the move already says.
+
+**The check** (`crosscheck_gap_tool`, `py/scripts/action_value/crosscheck_gap.py`):
+the value network valued every move a prefilter test values twice, once with
+its own planes and once with the position's pre-move planes cleared on the
+squares the move fills, which is all the network knows of them. On 200
+turns of mse-net-1's games (generation 420, its value network of that
+generation, 131,725 moves, about 660 a turn):
+
+- No move changed more than 2K + 2 squares, and none changed a square on
+  both axes.
+- With the stale planes, the value network's best agrees with its own best
+  in 75% of turns, and its pick gives up 0.0036 of value on average (p90
+  0.014, 12% of turns over 0.01). Static equity's best agrees in 64% and
+  gives up 0.0072 (p90 0.023, 19% over 0.01). The stale planes cost half
+  what ranking by static equity does.
+- The largest changes are moves that open a comeback for the opponent: in
+  one turn with most moves near 0.93, a handful of cheap plays fall to about
+  0.2 with their own planes and stay near 0.93 with stale ones.
+
+The check reads one way only. A small change would have said the network
+needs no cross-check input; a large one may partly be the value network
+reading planes inconsistent with the board, which it never trained on. It
+says the gap may be worth closing, not by how much.
+
+**If the network gets them:** one token per changed square, beside the
+move's tile tokens: the square's trunk token, gathered by the square's index
+(passed in, not left to the network to find), plus a projection of the
+square's old and new 26-letter masks as 0s and 1s. The masks cross the bus
+packed as bits, about 160 bytes a move, and a kernel unpacks them before
+the network. The token head reads them; the factored head would need its
+own form.
+
+**When:** after phase 1's readings. Phase 1's network, without the input,
+says how much of its shortfall is left to explain.
+
 ## Labels
 
 **A student, not a network trained on outcomes.** A move's action value is

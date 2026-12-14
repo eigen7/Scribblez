@@ -358,6 +358,15 @@ target_link_libraries(belief_sidecar_tool PRIVATE
   Boost::program_options
   Threads::Threads)
 
+# The cross-check gap check's rows (docs/plans/deep_bot_action_values.md,
+# "The cross-check gap").
+add_executable(crosscheck_gap_tool apps/crosscheck_gap_tool.cpp)
+target_link_libraries(crosscheck_gap_tool PRIVATE
+  scribblez_core
+  Boost::program_options
+  Boost::json
+  Threads::Threads)
+
 # Measurements for DeepBot's labeled-turn search (docs/plans/deep_bot.md): phase 0's
 # legal-move counts, cutoff value spread across deals and value network throughput, and the
 # search itself at recorded turns.
