@@ -4,8 +4,9 @@
 // which refuses another .slog's; and an action-value row
 // (training/action_value_task.h), decoded one at a time or through the
 // DataLoader, is the turn's pre-move position in belief mode with its labeled
-// moves, transposed with the row, and keeps the best half of its slots when
-// the moves overflow them, while a .slog without labels has no rows. The
+// moves, each with its cross-check changes (chunked masks), transposed with
+// the row, and keeps the best half of its slots when the moves overflow them,
+// while a .slog without labels has no rows. The
 // labels are a stub agent's (belief_slog_fixture.h). Reads HastyBot's NWL23
 // leave values and skips without the Macondo checkout.
 
@@ -170,7 +171,14 @@ TEST_F(ActionValueLogTest, ARowIsThePreMovePositionInBeliefModeWithItsMoves) {
   const size_t i = labels.turns().size() / 2;  // a turn with tiles on the board
   const int turn = labels.turns()[i].turn;
   const std::vector<ActionValueMove> moves(labels.moves(i).begin(), labels.moves(i).end());
-  const TurnRecord rec = records_through(slog, turn)[size_t(turn)];
+  const std::vector<TurnRecord> records = records_through(slog, turn);
+  const TurnRecord rec = records[size_t(turn)];
+  Board board;
+  for (int k = 0; k < turn; ++k) board.apply(records[size_t(k)].move);
+  board.ensure_movegen_caches(dict_);
+  CrossCheckChangeFinder natural_changes(board);
+  const Board flipped = board.transpose();
+  CrossCheckChangeFinder transposed_changes(flipped);
   const int my_score = rec.cumulative_scores[size_t(rec.player)] - rec.score_delta;
   const int opp_score = rec.cumulative_scores[size_t(1 - rec.player)];
 
@@ -185,7 +193,9 @@ TEST_F(ActionValueLogTest, ARowIsThePreMovePositionInBeliefModeWithItsMoves) {
   ASSERT_LE(moves.size(), size_t(Task::kMoveSlots));
   EXPECT_EQ(label(natural, Task::kCountOffset), float(moves.size()));
   const std::vector<float> transposed = row(path, turn, /*transpose=*/true);
+  const LeaveValues& leave_values = HastyEquity::instance().leave_values();
   std::vector<float> want(MoveEncoder::kFloats);
+  int changed = 0;
   for (int s = 0; s < Task::kMoveSlots; ++s) {
     if (s >= int(moves.size())) {
       EXPECT_EQ(label(natural, Task::kValidOffset + s), 0.0f) << s;
@@ -193,20 +203,41 @@ TEST_F(ActionValueLogTest, ARowIsThePreMovePositionInBeliefModeWithItsMoves) {
     }
     EXPECT_EQ(label(natural, Task::kValidOffset + s), 1.0f) << s;
     EXPECT_EQ(label(natural, Task::kValueOffset + s), moves[size_t(s)].value) << s;
-    MoveEncoder::encode(moves[size_t(s)].move, rec.rack_before,
-                        HastyEquity::instance().leave_values(), want.data());
+    const Move& m = moves[size_t(s)].move;
+    const CrossCheckChanges changes = natural_changes.find(m);
+    changed += changes.size;
+    MoveEncoder::encode(m, rec.rack_before, leave_values, changes, want.data());
     EXPECT_EQ(slot(natural, s), want) << s;
-    // Transposed, each square (r, c) is (c, r); the rest is the same.
-    const std::vector<float> flipped = slot(transposed, s);
-    for (int k = 0; k < MoveEncoder::kFloats; ++k) {
-      const float w = want[size_t(k)];
-      if (k >= MoveEncoder::kSquare0 && k < MoveEncoder::kSquare0 + RACK_SIZE && w >= 0) {
-        const int cell = int(w);
-        EXPECT_EQ(flipped[size_t(k)], float((cell % kBoardSide) * kBoardSide + cell / kBoardSide));
-      } else {
-        EXPECT_EQ(flipped[size_t(k)], w) << s << " " << k;
-      }
-    }
+    // Transposed, the move and its changes are the transposed board's.
+    const Move t = m.transpose();
+    MoveEncoder::encode(t, rec.rack_before, leave_values, transposed_changes.find(t), want.data());
+    EXPECT_EQ(slot(transposed, s), want) << s;
+  }
+  EXPECT_GT(changed, 0) << "the moves change cross-checks";
+}
+
+TEST_F(ActionValueLogTest, ACrossCheckSlotIsItsSquareAxisAndChunkedMasks) {
+  CrossCheckChanges changes;
+  changes.changes[0] = {.cell = 37, .axis = 1, .before = kAllLettersMask, .after = 0x2000101u};
+  changes.size = 1;
+  const Glyph played = Glyph::of(Tile::of(0));
+  const Move m = Move::play(true, 7, 1u << 7, 2, &played, 1);
+  std::vector<float> out(MoveEncoder::kFloats);
+  MoveEncoder::encode(m, Rack::from_string("A"), HastyEquity::instance().leave_values(), changes,
+                      out.data());
+  const float* first = out.data() + MoveEncoder::kCrossCheck0;
+  EXPECT_EQ(first[MoveEncoder::kSlotCell], 37.0f);
+  EXPECT_EQ(first[MoveEncoder::kSlotAxis], 1.0f);
+  for (int k = 0; k < MoveEncoder::kMaskChunks; ++k)
+    EXPECT_EQ(first[MoveEncoder::kSlotBefore0 + k], k < 2 ? 511.0f : 255.0f) << k;
+  // Bits 0, 8 and 25: chunk 0 holds bits 0 and 8, chunk 2 bit 25 as its bit 7.
+  EXPECT_EQ(first[MoveEncoder::kSlotAfter0 + 0], 257.0f);
+  EXPECT_EQ(first[MoveEncoder::kSlotAfter0 + 1], 0.0f);
+  EXPECT_EQ(first[MoveEncoder::kSlotAfter0 + 2], 128.0f);
+  for (int s = 1; s < MoveEncoder::kCrossCheckSlots; ++s) {
+    const float* slot = first + s * MoveEncoder::kCrossCheckSlotFloats;
+    EXPECT_EQ(slot[MoveEncoder::kSlotCell], -1.0f) << s;
+    for (int k = 1; k < MoveEncoder::kCrossCheckSlotFloats; ++k) EXPECT_EQ(slot[k], 0.0f) << s;
   }
 }
 
@@ -228,8 +259,10 @@ TEST_F(ActionValueLogTest, AnOverflowingTurnKeepsTheBestHalfOfItsSlots) {
   const float cut = values[Task::kMoveSlots / 2 - 1];
 
   const Rack rack = Rack::from_string("AEIRST?");
+  Board board;
+  board.ensure_movegen_caches(dict_);
   std::vector<float> out(Task::kRowFloats);
-  Task::encode_moves(moves, rack, /*transpose=*/false, /*seed=*/9, out.data());
+  Task::encode_moves(moves, rack, board, /*transpose=*/false, /*seed=*/9, out.data());
   EXPECT_EQ(label(out, Task::kCountOffset), float(kMoves));
   int top = 0;
   for (int s = 0; s < Task::kMoveSlots; ++s) {
@@ -238,7 +271,7 @@ TEST_F(ActionValueLogTest, AnOverflowingTurnKeepsTheBestHalfOfItsSlots) {
   }
   EXPECT_EQ(top, Task::kMoveSlots / 2);
   std::vector<float> other(Task::kRowFloats);
-  Task::encode_moves(moves, rack, false, /*seed=*/10, other.data());
+  Task::encode_moves(moves, rack, board, false, /*seed=*/10, other.data());
   EXPECT_NE(out, other) << "the sample beyond the best half is the seed's";
 }
 

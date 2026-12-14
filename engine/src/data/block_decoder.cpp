@@ -201,7 +201,8 @@ void BlockDecoder::decode_action_value_row(const char* buf, const std::string& p
     opp_leave_override(buf, path, game_idx, turn_idx, kOppLeaveBelief, sidecars.belief));
   const ActionValueSidecar& labels = *sidecars.action_values;
   Task::encode_moves(labels.moves(labels.find(game_idx, int(turn_idx))),
-                     pos_.rack(g.records[turn_idx].player), augment.transpose, augment.seed, out);
+                     pos_.rack(g.records[turn_idx].player), pos_.enc().board(), augment.transpose,
+                     augment.seed, out);
 }
 
 void BlockDecoder::decode_draw_row(const GameLog& g, uint32_t game_idx, uint32_t turn_idx,

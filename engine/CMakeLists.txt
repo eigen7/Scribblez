@@ -33,6 +33,7 @@ add_library(scribblez_core STATIC
   src/encoding/position_encoder.cpp
   src/encoding/value_net_input_encoder.cpp
   src/encoding/action_value_move_encoder.cpp
+  src/encoding/cross_check_changes.cpp
   src/encoding/rack_inference_input_encoder.cpp
   src/encoding/square_fates.cpp
   src/training/value_net_task.cpp
@@ -461,6 +462,7 @@ if(SCRIBBLEZ_BUILD_TESTS)
     tests/test_hasty_rollout_task.cpp
     tests/test_leave_sampler.cpp
     tests/test_action_value_log.cpp
+    tests/test_cross_check_changes.cpp
     tests/test_belief_log.cpp
     tests/test_prefilter_log.cpp
     tests/test_luck_log.cpp

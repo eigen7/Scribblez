@@ -48,9 +48,10 @@ struct ActionValueTask {
   // Writes `moves`, the turn's labeled moves in the board's natural
   // frame, into `out_row`'s slots and labels, each transposed with a
   // transposed row, the sample beyond kMoveSlots drawn by `seed`. `rack` is
-  // the mover's.
-  static void encode_moves(std::span<const ActionValueMove> moves, const Rack& rack, bool transpose,
-                           uint64_t seed, float* out_row);
+  // the mover's; `board`, the position's in the row's frame, with its
+  // move-generation caches, gives each move's cross-check changes.
+  static void encode_moves(std::span<const ActionValueMove> moves, const Rack& rack,
+                           const Board& board, bool transpose, uint64_t seed, float* out_row);
 };
 
 using ActionValueTrainTask = ActionValueTask<1024>;
