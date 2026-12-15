@@ -1,5 +1,6 @@
 #pragma once
 
+#include "agent/candidate_value.h"
 #include "agent/prefilter_turn.h"
 #include "game/draw_luck.h"
 #include "game/move.h"
@@ -59,6 +60,13 @@ struct PrefilteredTurn {
   PrefilterTurn record{};
 };
 
+// A turn's action-value labels (MoveDecision::action_values) and the index of
+// the record its move became.
+struct ActionValuedTurn {
+  int turn = 0;
+  std::vector<CandidateValue> moves;
+};
+
 // Owning backing store for a game's log. A view() stays valid while the
 // storage lives and `turns` is not reallocated.
 struct GameLogStorage {
@@ -78,6 +86,8 @@ struct GameLogStorage {
   // Each refill's luck, in draw order, when the game rated them
   // (Game::set_draw_luck); filed like `prefilter`.
   std::vector<RefillLuck> luck;
+  // The turns with action-value labels, in turn order; filed like `prefilter`.
+  std::vector<ActionValuedTurn> action_values;
 
   GameLog view() const;
 };

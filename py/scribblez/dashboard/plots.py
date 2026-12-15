@@ -345,6 +345,27 @@ DRAW_NET_SCORES = [
     ),
 ]
 
+# The action-value network's picks judged by its teacher's values: how often
+# its best is the value network's, and what its best gives up against static
+# equity's best, overall and by racks with and without a blank.
+ACTION_VALUE_SCORES = [
+    _beside_release_0("Action-value network: agrees with the value network", "action_eval_agree"),
+    (
+        "Action-value network: shortfall of its best vs static equity's (win probability)",
+        [
+            "action_eval_shortfall_1",
+            "r0_action_eval_shortfall_1",
+            "action_eval_equity_shortfall_1",
+        ],
+    ),
+    (
+        "Action-value network: shortfall of its best, by rack (win probability)",
+        ["action_eval_blank_shortfall_1", "action_eval_plain_shortfall_1"],
+    ),
+    _beside_release_0("Action-value network: shortfall of its best 5", "action_eval_shortfall_5"),
+    _beside_release_0("Action-value network: value MSE", "action_eval_mse"),
+]
+
 
 def training_by_model(kinds: tuple[str, ...]) -> list[tuple]:
     """A multi-model trainer's training curves, each model's beside the
@@ -363,7 +384,8 @@ DEEP_BOT_QUALITY = [
     # (scribblez/norm_inputs.py).
     _beside_release_0("Value network: largest activation", "value_activation_peak"),
     *DRAW_NET_SCORES,
-    *training_by_model(("rack", "value", "draw")),
+    *ACTION_VALUE_SCORES,
+    *training_by_model(("rack", "value", "draw", "action")),
 ]
 # Figures per row of every learning-curve grid.
 SERIES_NCOLS = 2

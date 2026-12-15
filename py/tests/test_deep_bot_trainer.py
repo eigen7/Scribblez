@@ -22,6 +22,7 @@ if not LEAVES.exists():
 from cloud.sinks import LocalSink  # noqa: E402
 from scribblez import workloads  # noqa: E402
 from scribblez.deep_bot import (  # noqa: E402
+    ACTION,
     DRAW,
     KINDS,
     LAYOUT,
@@ -62,6 +63,7 @@ PARAMS = DeepBotParams(
     rack_window=1,
     value_window=1,
     draw_window=1,
+    action_window=1,
     value_belief_fraction=0.0,
 )
 
@@ -138,8 +140,9 @@ def test_a_generation_is_scored_trained_and_published_and_seeds_the_next_tag(
     trainer.ensure_newest_release(by_kind, tag, "g1", False, state)
     assert release.newest(tag) == 0
     assert all((tag.root / rel).is_file() for rel in LAYOUT.files(tag, 0))
-    # The draw network starts from the value network's trunk.
+    # The draw and action-value networks start from the value network's trunk.
     assert _equal_weights(by_kind[DRAW].model.trunk, by_kind[VALUE].model.trunk)
+    assert _equal_weights(by_kind[ACTION].model.trunk, by_kind[VALUE].model.trunk)
     for unit in by_kind.values():
         unit.start(recorder, 0)
 
@@ -148,12 +151,15 @@ def test_a_generation_is_scored_trained_and_published_and_seeds_the_next_tag(
 
     assert (state.generation_index, state.rows_trained) == (1, 1)
     assert state.rack_rows > 0 and state.value_rows > 0 and state.draw_rows > 0
+    # HastyBot's games label no turns: the action-value network trains nothing.
+    assert state.action_rows == 0
     names = sorted(p.name for p in release.release_dir(tag, 1).iterdir())
-    assert names == ["draw.onnx", "manifest.json", "rack.onnx", "value.onnx"]
+    assert names == ["action.onnx", "draw.onnx", "manifest.json", "rack.onnx", "value.onnx"]
     assert release.read_manifest(tag, 1)["rows_trained"] == {
         RACK: state.rack_rows,
         VALUE: state.value_rows,
         DRAW: state.draw_rows,
+        ACTION: 0,
     }
     (record,) = [s.record["metrics"] for s in staged]
     for key in (
@@ -168,6 +174,7 @@ def test_a_generation_is_scored_trained_and_published_and_seeds_the_next_tag(
     assert record["draw_eval_rows"] > 0
     assert record["r0_draw_eval_logloss"] == pytest.approx(record["draw_eval_logloss_baseline"])
     assert record["loss_rack"] > 0 and record["loss_value"] > 0 and record["loss_draw"] > 0
+    assert record["loss_action"] == 0 and "action_eval_positions" not in record
     # HastyBot's games make no prefilter records: an empty summary.
     assert record["prefilter_turns"] == 0
     summary = json.loads((tag.root / prefilter.summary_rel(0)).read_text())
@@ -199,12 +206,13 @@ def test_a_remote_trainers_release_reaches_the_controller(tag, monkeypatch):
     release.install(pulled / "release_000000", home)
 
     assert release.newest(home) == 0
-    assert [(home.root / rel).is_file() for rel in LAYOUT.files(home, 0)] == [True] * 4
+    assert [(home.root / rel).is_file() for rel in LAYOUT.files(home, 0)] == [True] * 5
 
 
-def test_a_checkpoint_without_a_draw_network_resumes_it_at_its_seed(tag):
-    """A tag checkpointed before the workload had a draw network resumes its
-    other models and starts the draw network from the value network's seed."""
+def test_a_checkpoint_without_the_value_networks_offspring_resumes_them_at_its_seed(tag):
+    """A tag checkpointed before the workload had a draw network or an
+    action-value network resumes its other models and starts those two from
+    the value network's seed."""
     by_kind = units.build_units(tag, PARAMS, CPU, KINDS)
     older = {kind: by_kind[kind] for kind in SEEDED}
     with torch.no_grad():
@@ -222,6 +230,11 @@ def test_a_checkpoint_without_a_draw_network_resumes_it_at_its_seed(tag):
     assert _equal_weights(draw.trunk, seed.model.trunk)
     assert not any(p.any() for p in draw.head[-1].parameters())  # rates as the baseline
     assert resumed[DRAW].params.window == PARAMS.draw_window
+    assert _equal_weights(resumed[ACTION].model.trunk, seed.model.trunk)
+    assert resumed[ACTION].params.window == PARAMS.action_window
+    assert resumed[ACTION].params.head_layers == PARAMS.action_head_layers
+    factored = units.build_units(tag, replace(PARAMS, action_head_layers=0), CPU, (ACTION,))
+    assert len(factored[ACTION].model.layers) == 0
 
 
 def test_self_play_rates_luck_against_the_draw_networks_samples():

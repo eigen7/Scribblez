@@ -39,7 +39,9 @@
 // it plays the move a turn without the test would. It skips a rack with
 // both blanks, whose legal moves run to the tens of thousands, and leaves
 // unvalued a play of a blank that scores kBlankRuleMargin or more below the
-// turn's highest-scoring move (blank_rule_kept). A record whose best ranks
+// turn's highest-scoring move (blank_rule_kept). The moves it valued, with
+// their values, are also the turn's action-value labels
+// (MoveDecision::action_values; docs/plans/deep_bot_action_values.md). A record whose best ranks
 // beyond `prefilter_keep_k` marks its game to keep in the prefilter_misses
 // .slog (binlog::BinaryLogWriter). A candidate that empties
 // the bag is valued like any other, since the value network trains on every turn the
@@ -173,12 +175,18 @@ class DeepBot : public Agent {
   static constexpr size_t kLeavesPerCall = 16384;
 
   // A test turn's moves: every legal move in static equity's order, with its
-  // value where the blank rule kept it (`kept[i]`) and 0 where it did not.
-  // prefilter_test's record is made from it; public for the prefilter viewer
-  // (search_budget_tool --measure prefilter), which shows the moves.
+  // value where the blank rule kept it (`kept[i]`) and 0 where it did not. A
+  // test turn's record and labels are made from it; public for the prefilter
+  // viewer (search_budget_tool --measure prefilter), which shows the moves.
   struct PrefilterRanking {
     std::vector<CandidateValue> moves;
     std::vector<bool> kept;
+
+    // The turn's prefilter record.
+    PrefilterTurn record() const;
+    // The moves valued, with their values: the turn's action-value labels;
+    // none at a lone legal move.
+    std::vector<CandidateValue> valued() const;
   };
   PrefilterRanking prefilter_ranking(const MoveRequest& req, const belief::LeaveQuery& q) const;
 
@@ -195,15 +203,14 @@ class DeepBot : public Agent {
   std::vector<WeightedLeave> opp_leaves(const belief::LeaveQuery& q) const;
   // This turn's params_.opp_leaves draws of the opponent's leave.
   std::vector<Rack> opp_draws(const belief::LeaveQuery& q) const;
-  // The prefilter record of the turn `decision` decided at `req`, whose
-  // belief query was `q`; an empty one at a turn that has none.
-  PrefilterTurn prefilter_record(const MoveRequest& req, const belief::LeaveQuery& q,
-                                 const MoveDecision& decision) const;
+  // Add to `decision`, decided at `req` with the belief query `q`, the turn's
+  // prefilter record and, at a test turn, its action-value labels; nothing at
+  // a turn that has neither.
+  void record_test(const MoveRequest& req, const belief::LeaveQuery& q,
+                   MoveDecision& decision) const;
   // Whether this turn is a test turn: drawn by its seed, never with both
   // blanks on the rack.
   bool tests_this_turn(const MoveRequest& req) const;
-  // A test turn's record: every legal move the blank rule keeps, valued.
-  PrefilterTurn prefilter_test(const MoveRequest& req, const belief::LeaveQuery& q) const;
   // The search's best move over `values`, the turn's candidates valued at
   // `req`, whose belief query was `q`.
   Move searched_move(const MoveRequest& req, const belief::LeaveQuery& q,

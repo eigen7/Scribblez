@@ -1,5 +1,6 @@
 #pragma once
 
+#include "agent/candidate_value.h"
 #include "agent/prefilter_turn.h"
 #include "game/board.h"
 #include "game/move.h"
@@ -63,13 +64,6 @@ std::vector<Move> generate_legal_exchanges(const MoveRequest& req);
 // them out without prompting the agents again, so self-play stops spending
 // compute on decided games. If the game is not over when the list runs out,
 // the loop resumes prompting.
-// A move the agent weighed and its value to the agent, in the agent's own
-// scale (DeepBot's: the value network's win value).
-struct CandidateValue {
-  Move move;
-  double value = 0;
-};
-
 struct MoveDecision {
   Move move;
   std::vector<Move> projected_remaining_moves;
@@ -80,6 +74,10 @@ struct MoveDecision {
   // move (agent/prefilter_turn.h); legal == 0 otherwise. Game records it with
   // the turn (GameLogStorage::prefilter).
   PrefilterTurn prefilter{};
+  // At a prefilter test turn, the moves the agent valued and their values: the
+  // action-value network's labels (docs/plans/deep_bot_action_values.md).
+  // Game records them with the turn (GameLogStorage::action_values).
+  std::vector<CandidateValue> action_values;
 
   // Implicit, so an agent without proof machinery can return a plain Move.
   MoveDecision(const Move& m) : move(m) {}

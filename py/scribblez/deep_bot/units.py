@@ -1,4 +1,4 @@
-"""A multi-model trainer's units (deep_bot's two), built from the
+"""A multi-model trainer's units (deep_bot's four), built from the
 tag's seeds (docs/plans/subtree_bot_generations.md, "Seeds and warm start").
 
 A seed is a rolling checkpoint copied to seeds/<kind>.pt under the tag
@@ -10,10 +10,10 @@ from the tag's params: `<kind>_window`, `<kind>_turns_per_game`, `<kind>_lr`,
 `games_per_generation`, `warmup_generations` and `averaging_generations`. The
 models start from the seeds' weights with fresh optimizers.
 
-The draw network has no seed of its own: it takes the value network's. A
-multi-model trainer's checkpoint holds a draw unit, which it starts from; any
-other seed gives it the value network's shape and trunk under a new head,
-which rates as the luck correction's baseline does (draw_net/unit.py).
+The draw and action-value networks have no seed of their own: they take the
+value network's. A multi-model trainer's checkpoint that holds such a unit
+starts it from its own weights; any other seed gives it the value network's
+shape and trunk under a new head (draw_net/unit.py, action_value/unit.py).
 """
 
 from dataclasses import fields, replace
@@ -21,7 +21,8 @@ from pathlib import Path
 
 import torch
 
-from scribblez.deep_bot import DRAW, RACK, VALUE
+from scribblez.action_value.unit import ActionValueParams, ActionValueUnit
+from scribblez.deep_bot import ACTION, DRAW, RACK, VALUE
 from scribblez.deep_bot.seeds import seed_path
 from scribblez.draw_net.unit import DrawNetParams, DrawNetUnit
 from scribblez.paths import TagPaths
@@ -33,10 +34,20 @@ from scribblez.workloads.value_net import ValueNetParams
 # A game's eligible turns, for sizing a rows-clock when a unit trains them all.
 TURNS_PER_GAME = 20
 
-UNIT_CLASSES = {RACK: RackInferenceUnit, VALUE: ValueNetUnit, DRAW: DrawNetUnit}
-PARAMS_CLASSES = {RACK: RackInferenceParams, VALUE: ValueNetParams, DRAW: DrawNetParams}
+UNIT_CLASSES = {
+    RACK: RackInferenceUnit,
+    VALUE: ValueNetUnit,
+    DRAW: DrawNetUnit,
+    ACTION: ActionValueUnit,
+}
+PARAMS_CLASSES = {
+    RACK: RackInferenceParams,
+    VALUE: ValueNetParams,
+    DRAW: DrawNetParams,
+    ACTION: ActionValueParams,
+}
 # The seed each model starts from, by kind.
-SEED_OF = {RACK: RACK, VALUE: VALUE, DRAW: VALUE}
+SEED_OF = {RACK: RACK, VALUE: VALUE, DRAW: VALUE, ACTION: VALUE}
 
 
 def window(params, kind: str) -> int:
@@ -44,11 +55,18 @@ def window(params, kind: str) -> int:
     return getattr(params, f"{kind}_window")
 
 
+def turns_per_game(params, kind: str) -> float:
+    """About how many rows of a game `kind` trains: its turns per game, or
+    with 0 every one it has, which for the action-value network are the
+    labeled turns, self-play's test turns."""
+    every = TURNS_PER_GAME * (params.prefilter_probability if kind == ACTION else 1)
+    return getattr(params, f"{kind}_turns_per_game") or every
+
+
 def rows_per_generation(params, kind: str) -> int:
     """About how many rows `kind` trains each generation, the unit of its
     rows-clock: every game of its window, at its turns per game."""
-    per_game = getattr(params, f"{kind}_turns_per_game") or TURNS_PER_GAME
-    return params.games_per_generation * window(params, kind) * per_game
+    return int(params.games_per_generation * window(params, kind) * turns_per_game(params, kind))
 
 
 def unit_params(kind: str, seed_config: dict, params):
@@ -110,15 +128,20 @@ def seed_part(seed: dict, kind: str) -> tuple[dict, dict]:
 
 
 def build_unit(kind: str, paths: TagPaths, params, device):
-    """`kind`'s unit at its seed's weights, with a fresh optimizer; a draw
-    network its seed does not hold, at the value network's trunk."""
+    """`kind`'s unit at its seed's weights, with a fresh optimizer; a draw or
+    action-value network its seed does not hold, at the value network's
+    trunk, a new action-value network's head of the tag's
+    `action_head_layers`."""
     path = seed_path(paths, SEED_OF[kind])
     seed = torch.load(path, map_location=device, weights_only=False)
-    new_draw = kind == DRAW and not holds(seed, DRAW)
-    config, weights = seed_part(seed, VALUE if new_draw else kind)
-    unit = UNIT_CLASSES[kind](unit_params(kind, config, params), device)
+    new = SEED_OF[kind] != kind and not holds(seed, kind)
+    config, weights = seed_part(seed, SEED_OF[kind] if new else kind)
+    built = unit_params(kind, config, params)
+    if new and kind == ACTION:
+        built = replace(built, head_layers=params.action_head_layers)
+    unit = UNIT_CLASSES[kind](built, device)
     check_seed(unit, config, path)
-    if new_draw:
+    if new:
         unit.model.load_value_trunk(weights)
     else:
         unit.model.load_state_dict(weights)

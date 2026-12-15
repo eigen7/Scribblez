@@ -402,7 +402,12 @@ TASK_CODES = {
     "public_rack_inference": 2,
     "value_net": 3,
     "draw_value": 4,
+    "action_value": 5,
+    "action_value_eval": 6,
 }
+# The tasks whose rows always read the .belief sidecar: an action-value row is
+# in belief mode, as its labels were valued.
+BELIEF_TASKS = ("action_value", "action_value_eval")
 
 
 def _task_code(task: str) -> int:

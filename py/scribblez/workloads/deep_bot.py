@@ -33,9 +33,15 @@ by the baseline and, where the release holds one, by its draw network, a
 third model that starts from the value network and trains beside it; the
 chunk's .luck sidecar files both.
 
+The prefilter test turns' valued moves, each with the value network's value
+in belief mode, are the labels of a fourth model, the action-value network
+(docs/plans/deep_bot_action_values.md): the value network's student, which
+values a position's every move in one pass, and which starts from the value
+network too. The chunk's .actionvalues sidecar files them.
+
 The singleton trainer (scribblez/deep_bot/trainer.py) hosts the
 data home, scores each generation under its newest release and release 0,
-trains the three models on it, and publishes them together as the next release
+trains the four models on it, and publishes them together as the next release
 (deep_bot/release.py).
 
 The measure role's slots, any number of them, play each due release as
@@ -96,10 +102,11 @@ from scribblez.workloads.selfplay_gen import (
 CHUNK_SIDECARS = (forgone.SUFFIX, beliefs.SUFFIX)
 # The sidecars a chunk carries where its games made what they hold, which the
 # .slog writer files beside the .slog: the test turns' prefilter records
-# (engine data/prefilter_log.h) and the refills' luck (engine
-# data/luck_log.h).
+# (engine data/prefilter_log.h), the refills' luck (engine data/luck_log.h),
+# and the test turns' action-value labels (engine data/action_value_log.h).
 LUCK_SUFFIX = ".luck"
-OPTIONAL_CHUNK_SIDECARS = (prefilter.SUFFIX, LUCK_SUFFIX)
+ACTION_VALUES_SUFFIX = ".actionvalues"
+OPTIONAL_CHUNK_SIDECARS = (prefilter.SUFFIX, LUCK_SUFFIX, ACTION_VALUES_SUFFIX)
 # The samples the draw network rates each refill's draw against, beside the
 # actual draw: the engine's nn::kDrawRatings - 1 (nn/model_specs.h).
 DRAW_SAMPLES = 64
@@ -180,6 +187,15 @@ class DeepBotParams:
     draw_turns_per_game: int = param(
         5, "draw network: refills trained per game per generation; 0 = every one"
     )
+    action_window: int = param(4, "generations the action-value network trains over")
+    action_turns_per_game: int = param(
+        0, "action-value network: labeled turns trained per game per generation; 0 = every one"
+    )
+    action_head_layers: int = param(
+        1,
+        "a new action-value network's head: attention layers over the trunk's tokens; "
+        "0 = the factored head. A seed's network keeps its own.",
+    )
     value_belief_fraction: float = param(
         0.5,
         "the share of the value network's rows that read the belief rather than the true leave",
@@ -208,9 +224,12 @@ class DeepBotParams:
         choices=tuple(LUCK_SOURCES),
     )
     # The prefilter research (deep_bot/prefilter.py), in self-play only:
-    # about one test turn a game.
+    # about one test turn a game, whose valued moves are also the action-value
+    # network's labels.
     prefilter_probability: float = param(
-        0.048, "the share of self-play turns DeepBot tests for the prefilter research"
+        0.048,
+        "the share of self-play turns DeepBot tests, valuing every move, for the prefilter "
+        "research and the action-value network's labels",
     )
     prefilter_keep_k: int = param(
         50,
@@ -227,6 +246,9 @@ class DeepBotParams:
     rack_lr: float = param(0.0, "rack inference learning rate; 0 = its optimizer arm's default")
     value_lr: float = param(0.0, "value network learning rate; 0 = its optimizer arm's default")
     draw_lr: float = param(0.0, "draw network learning rate; 0 = its optimizer arm's default")
+    action_lr: float = param(
+        0.0, "action-value network learning rate; 0 = its optimizer arm's default"
+    )
     # The trainer's held-out scores of each generation, before it trains on it.
     score_games: int = param(
         1000, "games of each generation the trainer scores the newest release on; 0 = all"
@@ -257,7 +279,9 @@ class DeepBotParams:
     def __post_init__(self):
         if self.seed_tag and (self.seed_rack_tag or self.seed_value_tag):
             raise ParamsError("give seed_tag or seed_rack_tag and seed_value_tag, not both")
-        for name in ("rack_window", "value_window", "draw_window"):
+        if self.action_head_layers < 0:
+            raise ParamsError(f"action_head_layers must be >= 0, got {self.action_head_layers}")
+        for name in ("rack_window", "value_window", "draw_window", "action_window"):
             if getattr(self, name) < 1:
                 raise ParamsError(f"{name} must be >= 1, got {getattr(self, name)}")
         if self.match_games < 2 or self.match_games % 2:
@@ -309,7 +333,7 @@ class DeepBotParams:
         """The generations behind the cursor the tag keeps: the longer of the
         models' windows. The controller reads it for its copy of a remote
         trainer's generations."""
-        return max(self.rack_window, self.value_window, self.draw_window)
+        return max(self.rack_window, self.value_window, self.draw_window, self.action_window)
 
 
 def deepbot_spec(leaf: Path, leave: Path, params) -> str:

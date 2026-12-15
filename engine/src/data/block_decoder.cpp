@@ -1,9 +1,11 @@
 #include "data/block_decoder.h"
 
+#include "data/action_value_log.h"
 #include "data/binary_log.h"
 #include "data/data_loader.h"
 #include "data/forgone_play_log.h"
 #include "data/luck_log.h"
+#include "training/action_value_task.h"
 #include "training/draw_value_task.h"
 #include "training/rack_inference_task.h"
 #include "training/training_task.h"
@@ -41,6 +43,10 @@ int BlockDecoder::input_floats_for(DecodeTask task, const InputEncodingSpec& spe
       return ValueNetTask::kInputFloats;
     case DecodeTask::kDrawValue:
       return DrawValueTask::kInputFloats;
+    case DecodeTask::kActionValue:
+      return ActionValueTrainTask::kInputFloats;
+    case DecodeTask::kActionValueEval:
+      return ActionValueEvalTask::kInputFloats;
   }
   std::abort();  // unreachable: the switch covers every DecodeTask
 }
@@ -56,6 +62,10 @@ int BlockDecoder::label_floats_for(DecodeTask task) {
       return ValueNetTask::kLabelFloats;
     case DecodeTask::kDrawValue:
       return DrawValueTask::kLabelFloats;
+    case DecodeTask::kActionValue:
+      return ActionValueTrainTask::kLabelFloats;
+    case DecodeTask::kActionValueEval:
+      return ActionValueEvalTask::kLabelFloats;
   }
   std::abort();  // unreachable: the switch covers every DecodeTask
 }
@@ -69,6 +79,10 @@ EligibleSpan BlockDecoder::row_turns(DecodeTask task, const GameMetadata& meta) 
     case DecodeTask::kRackInference:
     case DecodeTask::kPublicRackInference:
     case DecodeTask::kDrawValue:
+    // The region the labeled turns are drawn from; the DataLoader's rows are
+    // the labeled turns themselves.
+    case DecodeTask::kActionValue:
+    case DecodeTask::kActionValueEval:
       return {meta.eligible_begin, meta.eligible_end};
   }
   std::abort();  // unreachable: the switch covers every DecodeTask
@@ -78,7 +92,13 @@ bool BlockDecoder::reads_forgone(DecodeTask task) {
   return task == DecodeTask::kRackInference || task == DecodeTask::kPublicRackInference;
 }
 
-bool BlockDecoder::has_belief_mode(DecodeTask task) { return task == DecodeTask::kValueNet; }
+bool BlockDecoder::reads_action_values(DecodeTask task) {
+  return task == DecodeTask::kActionValue || task == DecodeTask::kActionValueEval;
+}
+
+bool BlockDecoder::has_belief_mode(DecodeTask task) {
+  return task == DecodeTask::kValueNet || reads_action_values(task);
+}
 
 GameLog BlockDecoder::game_view(const char* buf, uint32_t game_idx, uint32_t* sampled_turn) {
   return make_game_view(buf, game_idx, scratch_, sampled_turn);
@@ -158,7 +178,31 @@ void BlockDecoder::decode_one(const char* buf, const std::string& path, uint32_t
     case DecodeTask::kDrawValue:
       decode_draw_row(g, game_idx, turn_idx, augment.transpose, out);
       return;
+    case DecodeTask::kActionValue:
+      decode_action_value_row<ActionValueTrainTask>(buf, path, g, game_idx, turn_idx, augment, out,
+                                                    sidecars);
+      return;
+    case DecodeTask::kActionValueEval:
+      decode_action_value_row<ActionValueEvalTask>(buf, path, g, game_idx, turn_idx, augment, out,
+                                                   sidecars);
+      return;
   }
+}
+
+template <typename Task>
+void BlockDecoder::decode_action_value_row(const char* buf, const std::string& path,
+                                           const GameLog& g, uint32_t game_idx, uint32_t turn_idx,
+                                           RowAugment augment, float* out,
+                                           const Sidecars& sidecars) {
+  RELEASE_ASSERT(sidecars.action_values && sidecars.belief);
+  // Always in belief mode: the labels were valued under the turn's belief.
+  pos_.encode_row<Task>(
+    g, int(turn_idx), /*post_move=*/false, augment, out, /*forgone=*/{},
+    opp_leave_override(buf, path, game_idx, turn_idx, kOppLeaveBelief, sidecars.belief));
+  const ActionValueSidecar& labels = *sidecars.action_values;
+  Task::encode_moves(labels.moves(labels.find(game_idx, int(turn_idx))),
+                     pos_.rack(g.records[turn_idx].player), pos_.enc().board(), augment.transpose,
+                     augment.seed, out);
 }
 
 void BlockDecoder::decode_draw_row(const GameLog& g, uint32_t game_idx, uint32_t turn_idx,

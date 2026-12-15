@@ -2387,7 +2387,7 @@ def _write_release(paths, number: int):
 
 
 RELEASE_0 = [f"releases/release_000000/{name}" for name in (
-    "rack.onnx", "value.onnx", "draw.onnx", "manifest.json"
+    "rack.onnx", "value.onnx", "draw.onnx", "action.onnx", "manifest.json"
 )]  # fmt: skip
 
 

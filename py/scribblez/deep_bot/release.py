@@ -2,9 +2,9 @@
 exports published together, under the tag at releases/release_<k>/<kind>.onnx,
 beside any files of the workload's own (a Layout names both), with a manifest
 written last, which names the models it holds. deep_bot's holds the rack
-inference model, the value network and the draw network; a release published
-before the workload had a draw network holds the other two, which is all a
-reader of it takes.
+inference model, the value network, the draw network and the action-value
+network; a release published before the workload had one of the last two
+holds the others, which is all a reader of it takes.
 A release exists once its manifest does, so a reader never takes two models
 of different releases. Release 0 is the seeds'; release k has trained
 through generation k - 1.

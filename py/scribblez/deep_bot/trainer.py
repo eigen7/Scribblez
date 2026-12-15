@@ -1,5 +1,6 @@
 """The deep_bot train role: one process over the rack inference
-model, the value network and the draw network, hosting the tag's data home.
+model, the value network, the draw network and the action-value network,
+hosting the tag's data home.
 
 It starts the units from the tag's seeds (deep_bot/units.py) and publishes
 them as release 0, which every generator plays. Per generation `g`, once
@@ -15,7 +16,7 @@ self-play has completed it:
    prefilter summary, and last the generation's record;
 4. it evicts the generations older than the longer window.
 
-Record keys carry their model's name (`rack_`, `value_`, `draw_`), and
+Record keys carry their model's name (`rack_`, `value_`, `draw_`, `action_`), and
 release 0's scores the further prefix `r0_`. The training losses are `loss_<model>`,
 the names the dashboard's Loss tab stacks. The rolling checkpoint is what a
 later tag of this workload seeds from (deep_bot/unit_set.py).
@@ -60,6 +61,7 @@ class DeepBotState(GenerationalState):
     rack_rows: int = 0
     value_rows: int = 0
     draw_rows: int = 0
+    action_rows: int = 0
 
 
 def evaluate_generation(by_kind: dict, slogs: list[Path], cpu) -> dict:

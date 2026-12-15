@@ -32,9 +32,12 @@ add_library(scribblez_core STATIC
   src/training/training_task.cpp
   src/encoding/position_encoder.cpp
   src/encoding/value_net_input_encoder.cpp
+  src/encoding/action_value_move_encoder.cpp
+  src/encoding/cross_check_changes.cpp
   src/encoding/rack_inference_input_encoder.cpp
   src/encoding/square_fates.cpp
   src/training/value_net_task.cpp
+  src/training/action_value_task.cpp
   src/training/square_fate_targets.cpp
   src/training/game_end_targets.cpp
   src/training/rack_inference_task.cpp
@@ -95,6 +98,7 @@ add_library(scribblez_core STATIC
   src/belief/macondo_rack_inference.cpp
   src/data/forgone_play_log.cpp
   src/data/belief_log.cpp
+  src/data/action_value_log.cpp
   src/data/prefilter_log.cpp
   src/data/luck_log.cpp
   src/data/sidecar_io.cpp
@@ -355,6 +359,15 @@ target_link_libraries(belief_sidecar_tool PRIVATE
   Boost::program_options
   Threads::Threads)
 
+# The cross-check gap check's rows (docs/plans/deep_bot_action_values.md,
+# "The cross-check gap").
+add_executable(crosscheck_gap_tool apps/crosscheck_gap_tool.cpp)
+target_link_libraries(crosscheck_gap_tool PRIVATE
+  scribblez_core
+  Boost::program_options
+  Boost::json
+  Threads::Threads)
+
 # Measurements for DeepBot's labeled-turn search (docs/plans/deep_bot.md): phase 0's
 # legal-move counts, cutoff value spread across deals and value network throughput, and the
 # search itself at recorded turns.
@@ -448,6 +461,8 @@ if(SCRIBBLEZ_BUILD_TESTS)
     tests/test_gcg_reader.cpp
     tests/test_hasty_rollout_task.cpp
     tests/test_leave_sampler.cpp
+    tests/test_action_value_log.cpp
+    tests/test_cross_check_changes.cpp
     tests/test_belief_log.cpp
     tests/test_prefilter_log.cpp
     tests/test_luck_log.cpp
