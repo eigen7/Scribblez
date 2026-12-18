@@ -1,10 +1,12 @@
 # DeepBot: an action-value network
 
 **Status: proposed 2026-12-08; phase 1 built into the `deep_bot` workload
-2026-12-13, its cross-check input 2026-12-14.** This adds
-a network to [deep_bot.md](deep_bot.md)'s DeepBot that values every legal
-move of a position in one call. Phase 0's profiles wait for the container to
-be allowed the GPU's performance counters and `perf_event`. What each phase measures shapes the next one. No pass or kill
+2026-12-13, its cross-check input 2026-12-14; phase 0's readings taken
+2026-12-18 ([deep_bot_action_values_phase0_results.md](../deep_bot_action_values_phase0_results.md)).**
+This adds a network to [deep_bot.md](deep_bot.md)'s DeepBot that values
+every legal move of a position in one call. Phase 0's two profiler readings
+wait for the container to be allowed the GPU's performance counters and
+`perf_event`. What each phase measures shapes the next one. No pass or kill
 thresholds are fixed in advance.
 
 **Decision.**
@@ -327,6 +329,8 @@ network call, then finish every line.
 ## Phases
 
 0. **Measure** (after Match 1). Each reading is a constant of the cost model.
+   All but the CPU sampling and the stub head were taken 2026-12-18
+   ([deep_bot_action_values_phase0_results.md](../deep_bot_action_values_phase0_results.md)).
    - **Profile today's self-play and search** with Nsight Systems: per CPU
      thread and GPU stream, the time in move generation, encoding, copies,
      value network and rack inference calls, endgame solving and waiting.
