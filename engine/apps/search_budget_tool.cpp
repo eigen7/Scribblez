@@ -2,7 +2,9 @@
 // (docs/plans/deep_bot.md, "Phases"), taken at turns of recorded games, such
 // as a value_net tag's HastyBot self-play: phase 0's (moves, spread,
 // throughput), which py/scripts/deep_bot/search_budget_report.py summarizes,
-// and the search itself (search). Each writes JSON lines.
+// the search itself (search), and the CPU's cost of an action-value decision
+// (decision; docs/plans/deep_bot_action_values.md, "Phases"). Each writes
+// JSON lines.
 //
 //   search_budget_tool --measure moves --slog-dir holdout/ --out moves.jsonl
 //   search_budget_tool --measure spread --slog-dir holdout/ --games 400
@@ -15,6 +17,8 @@
 //     --value-model value.onnx --rack-inference rack.onnx --out search.jsonl
 //   search_budget_tool --measure prefilter --positions list.txt
 //     --value-model value.onnx --rack-inference rack.onnx --out prefilter.jsonl
+//   search_budget_tool --measure decision --slog-dir holdout/ --games 200
+//     --out decision.jsonl
 //
 // --positions names a file of lines "<.slog path> <game> <turn>", as
 // position_pick_tool reads it, and the turns measured are those, in its order,
@@ -72,6 +76,22 @@
 // move at one turn per game, the opponent's leave empty (its content does not
 // change the cost). A line per batch size, each with the host's rate of
 // building those leaves on one thread.
+//
+// --measure decision: at one turn per game, the CPU's stages of an
+// action-value decision, each the least of three timings on one thread: move
+// generation (every legal play and exchange, the board's movegen caches
+// already built, as play keeps them), the position's row (the value
+// network's input, in known mode: belief mode adds a few per-tile floats),
+// and every move's row (its cross-check changes and its
+// ActionValueMoveEncoder floats), of which finding the changes alone is
+// timed too; and beside them, today's greedy turn's host work, a host leaf
+// (make_rollout_start) per move. A line per turn: its "file", "game",
+// "turn", "bag", "blanks", "moves" and the seconds of "movegen", "position",
+// "move_rows", "cross_checks" and "host_leaves", and the moves'
+// "cross_check_changes". Then a line per
+// thread count, 1 and --threads: "threads", and the "decisions_per_s" and
+// "moves_per_s" of the three stages together, every turn decided over and
+// over in one parallel loop about --seconds long.
 
 #include "agent/agent.h"
 #include "agent/deep_bot.h"
@@ -84,6 +104,9 @@
 #include "data/gcg_writer.h"
 #include "data/slog_position_gcg.h"
 #include "data/slog_sampling.h"
+#include "encoding/action_value_move_encoder.h"
+#include "encoding/cross_check_changes.h"
+#include "encoding/value_net_input_encoder.h"
 #include "game/game.h"
 #include "gpu/rollout_backend.h"
 #include "lexicon/hasty_equity.h"
@@ -103,11 +126,16 @@
 #include <boost/json.hpp>
 #include <boost/program_options.hpp>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <random>
@@ -148,7 +176,8 @@ struct Options {
 void add_options(boost::program_options::options_description& desc, Options& opt) {
   namespace po = boost::program_options;
   desc.add_options()("help,h", "show this help message and exit")(
-    "measure", po::value<std::string>(&opt.measure), "moves, spread, search or throughput")(
+    "measure", po::value<std::string>(&opt.measure),
+    "moves, spread, search, prefilter, throughput or decision")(
     "slog-dir", po::value<std::string>(&opt.slog_dir), "directory of .slog files")(
     "slog-file", po::value<std::vector<std::string>>(&opt.slog_files),
     "explicit .slog file (repeatable; overrides --slog-dir)")(
@@ -171,7 +200,7 @@ void add_options(boost::program_options::options_description& desc, Options& opt
     "batch-sizes", po::value<std::vector<int>>(&opt.batch_sizes)->multitoken(),
     "leaf rows per network call (default: 256 ... 8192); throughput")(
     "seconds", po::value<double>(&opt.seconds)->default_value(opt.seconds),
-    "time per batch size; throughput")(
+    "time per batch size; throughput, and per thread count; decision")(
     "seed", po::value<uint64_t>(&opt.seed)->default_value(opt.seed), "the turns and deals drawn")(
     "out", po::value<std::string>(&opt.out), "the JSON-lines file to write (default: stdout)")(
     "threads", po::value<int>(&opt.threads)->default_value(opt.threads), "CPU threads")(
@@ -184,13 +213,14 @@ void add_options(boost::program_options::options_description& desc, Options& opt
 
 void validate(const Options& opt) {
   if (opt.measure != "moves" && opt.measure != "spread" && opt.measure != "search" &&
-      opt.measure != "prefilter" && opt.measure != "throughput")
-    throw util::CleanException("--measure must be moves, spread, search, prefilter or throughput");
+      opt.measure != "prefilter" && opt.measure != "throughput" && opt.measure != "decision")
+    throw util::CleanException(
+      "--measure must be moves, spread, search, prefilter, throughput or decision");
   if (opt.measure == "prefilter" && opt.positions.empty())
     throw util::CleanException("--measure prefilter values the --positions turns");
   if (opt.measure == "moves" && !opt.positions.empty())
     throw util::CleanException("--measure moves counts whole games, not --positions");
-  if (opt.measure != "moves" && opt.value_model.empty())
+  if (opt.measure != "moves" && opt.measure != "decision" && opt.value_model.empty())
     throw util::CleanException("--measure {} needs --value-model", opt.measure);
   if ((opt.measure == "spread" || opt.measure == "search" || opt.measure == "prefilter") &&
       opt.rack_inference.empty())
@@ -767,6 +797,126 @@ void measure_throughput(const std::vector<SampledTurn>& turns, const Options& op
   }
 }
 
+// --- decision ----------------------------------------------------------------
+
+// Scratch an action-value decision's stages write into, reused across turns.
+struct DecisionScratch {
+  std::vector<Move> moves;
+  std::vector<float> position = std::vector<float>(ValueNetInputEncoder::kInputFloats);
+  std::vector<float> move_rows;
+  std::vector<RolloutStart> leaves;
+};
+
+void generate_moves(const MoveRequest& req, DecisionScratch& s) {
+  s.moves = generate_legal_plays(req);
+  const std::vector<Move> exchanges = generate_legal_exchanges(req);
+  s.moves.insert(s.moves.end(), exchanges.begin(), exchanges.end());
+}
+
+void encode_position(const MoveRequest& req, const Dictionary& dict, DecisionScratch& s) {
+  const ValueNetInput in{&req.board, req.my_rack, Rack{}, req.my_score - req.opp_score};
+  ValueNetInputEncoder::encode(in, dict, HastyEquity::instance().leave_values(), s.position.data());
+}
+
+void encode_move_rows(const MoveRequest& req, DecisionScratch& s) {
+  using Enc = ActionValueMoveEncoder;
+  s.move_rows.resize(s.moves.size() * Enc::kFloats);
+  CrossCheckChangeFinder finder(req.board);
+  const LeaveValues& leave_values = HastyEquity::instance().leave_values();
+  for (size_t i = 0; i < s.moves.size(); ++i)
+    Enc::encode(s.moves[i], req.my_rack, leave_values, finder.find(s.moves[i]),
+                s.move_rows.data() + i * Enc::kFloats);
+}
+
+// The moves' cross-check changes, counted.
+int find_cross_checks(const MoveRequest& req, const DecisionScratch& s) {
+  CrossCheckChangeFinder finder(req.board);
+  int changes = 0;
+  for (const Move& m : s.moves) changes += finder.find(m).size;
+  return changes;
+}
+
+void build_host_leaves(const MoveRequest& req, DecisionScratch& s) {
+  s.leaves.clear();
+  for (const Move& m : s.moves)
+    s.leaves.push_back(
+      make_rollout_start(req.board, req.my_rack, req.my_score, req.opp_score, m, 0));
+}
+
+// The least of three timings of `stage`, in seconds.
+double least_seconds(const std::function<void()>& stage) {
+  double best = std::numeric_limits<double>::infinity();
+  for (int rep = 0; rep < 3; ++rep) {
+    const auto t0 = Clock::now();
+    stage();
+    best = std::min(best, std::chrono::duration<double>(Clock::now() - t0).count());
+  }
+  return best;
+}
+
+json::object decision_line(const SampledTurn& t, const Dictionary& dict, DecisionScratch& s) {
+  const MoveRequest req = request_at(t.pos, dict);
+  req.board.ensure_movegen_caches(dict);
+  const double movegen = least_seconds([&] { generate_moves(req, s); });
+  int changes = 0;
+  return {{"file", t.ref.file},
+          {"game", t.ref.game},
+          {"turn", t.turn},
+          {"bag", t.pos.bag},
+          {"blanks", req.my_rack.blanks()},
+          {"moves", s.moves.size()},
+          {"movegen", movegen},
+          {"position", least_seconds([&] { encode_position(req, dict, s); })},
+          {"move_rows", least_seconds([&] { encode_move_rows(req, s); })},
+          {"cross_checks", least_seconds([&] { changes = find_cross_checks(req, s); })},
+          {"cross_check_changes", changes},
+          {"host_leaves", least_seconds([&] { build_host_leaves(req, s); })}};
+}
+
+// An action-value decision's CPU stages at turn `t`; its move count.
+size_t decide(const SampledTurn& t, const Dictionary& dict) {
+  thread_local DecisionScratch s;
+  const MoveRequest req = request_at(t.pos, dict);
+  generate_moves(req, s);
+  encode_position(req, dict, s);
+  encode_move_rows(req, s);
+  return s.moves.size();
+}
+
+// Seconds to decide every turn of `turns` `rounds` times over, in one parallel
+// loop, so only its last few turns wait on stragglers; and the moves decided.
+std::pair<double, int64_t> decide_rounds(const std::vector<SampledTurn>& turns,
+                                         const Dictionary& dict, size_t rounds) {
+  std::atomic<int64_t> moves = 0;
+  const auto t0 = Clock::now();
+  util::parallel_for(turns.size() * rounds,
+                     [&](size_t i) { moves += int64_t(decide(turns[i % turns.size()], dict)); });
+  return {std::chrono::duration<double>(Clock::now() - t0).count(), moves.load()};
+}
+
+// Decisions a second over `turns` on `threads` threads, for about `seconds`.
+json::object decision_rate(const std::vector<SampledTurn>& turns, const Dictionary& dict,
+                           int threads, double seconds) {
+  util::set_worker_count(threads);
+  const double round = decide_rounds(turns, dict, 1).first;
+  const size_t rounds = size_t(std::max(1.0, std::ceil(seconds / round)));
+  const auto [secs, moves] = decide_rounds(turns, dict, rounds);
+  return {{"threads", threads},
+          {"decisions_per_s", double(turns.size() * rounds) / secs},
+          {"moves_per_s", double(moves) / secs}};
+}
+
+void measure_decision(const std::vector<SampledTurn>& turns, const Options& opt,
+                      const Dictionary& dict, std::ostream& out) {
+  DecisionScratch scratch;
+  for (const SampledTurn& t : turns) {
+    t.pos.board.ensure_movegen_caches(dict);
+    out << json::serialize(decision_line(t, dict, scratch)) << "\n";
+  }
+  for (int threads : {1, opt.threads})
+    out << json::serialize(decision_rate(turns, dict, threads, opt.seconds)) << "\n" << std::flush;
+}
+
 // The turns measured: those --positions names, or one drawn per game of the
 // slogs, which `named` and `slogs` hold.
 std::vector<SampledTurn> measured_turns(const Options& opt, const std::vector<GameRef>& games,
@@ -800,6 +950,7 @@ void run(const Options& opt) {
   if (opt.measure == "spread") return measure_spread(turns, opt, dict, out);
   if (opt.measure == "search") return measure_search(turns, opt, dict, out);
   if (opt.measure == "prefilter") return measure_prefilter(turns, opt, dict, out);
+  if (opt.measure == "decision") return measure_decision(turns, opt, dict, out);
   measure_throughput(turns, opt, dict, out);
 }
 
